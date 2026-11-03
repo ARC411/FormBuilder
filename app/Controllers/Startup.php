@@ -41,93 +41,27 @@ class Startup extends BaseController
         return 'startup';
     }
 
-    /**
-     * Mengambil daftar email semua user yang memiliki role Foreman dari DB Secondary (EmpModel) & fallback .env
-     */
-    /**
-     * Mengambil daftar email tujuan Request Reject
-     */
-    private function getForemanEmails(): array
-    {
-        // =================================================================
-        // MODE UJI COBA (TESTING): Hanya kirim ke 1 email ini dulu.
-        // Jika nanti sudah siap dipakai semua Foreman, cukup beri tanda // 
-        // di depan baris return di bawah ini.
-        // =================================================================
-        return ['yusup.alhusaeni@fti-foxconn.com'];
-
-        // =================================================================
-        // MODE PRODUCTION (SEMUA FOREMAN) - Aktif otomatis saat baris return di atas di-comment
-        // =================================================================
-        $emails = [];
-
-        try {
-            $empModel = new EmpModel();
-            $rows = [];
-            if (method_exists($empModel, 'getForemanEmails')) {
-                $rows = (array) $empModel->getForemanEmails();
-            } elseif (method_exists($empModel, 'testing')) {
-                $rows = (array) $empModel->testing();
-            }
-
-            foreach ($rows as $r) {
-                $r = (array) $r;
-                $roleStr = implode(' ', [
-                    (string)($r['positionid'] ?? ''),
-                    (string)($r['position'] ?? ''),
-                    (string)($r['position_name'] ?? ''),
-                    (string)($r['jabatan'] ?? ''),
-                    (string)($r['role'] ?? ''),
-                ]);
-
-                $isForeman = (stripos($roleStr, 'foreman') !== false);
-                if (!$isForeman && preg_match('/\b14\b/', (string)($r['positionid'] ?? ''))) {
-                    $isForeman = true;
-                }
-
-                if ($isForeman) {
-                    foreach (['email', 'mail', 'email_address', 'user_email', 'work_email'] as $col) {
-                        if (!empty($r[$col]) && filter_var(trim((string)$r[$col]), FILTER_VALIDATE_EMAIL)) {
-                            $emails[] = strtolower(trim((string)$r[$col]));
-                        }
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            log_message('error', 'Gagal mengambil email Foreman dari EmpModel: ' . $e->getMessage());
-        }
-
-        $envEmails = env('email.foremanEmails', '');
-        if (!empty($envEmails)) {
-            foreach (explode(',', (string)$envEmails) as $em) {
-                $em = strtolower(trim($em));
-                if (filter_var($em, FILTER_VALIDATE_EMAIL)) {
-                    $emails[] = $em;
-                }
-            }
-        }
-
-        return array_values(array_unique($emails));
-    }
-
     public function index()
     {
         if (!$this->session->has('empid')) {
             return redirect()->to(base_url('login'));
         }
 
-        // Poin 1: Jika Operator biasa, hanya tampilkan data dari inputan operator itu sendiri
         $empFilter  = $this->isRegularOperator() ? (string) $this->session->get('empid') : null;
         $nameFilter = $this->isRegularOperator() ? (string) $this->session->get('name') : null;
 
+        $dateStart = $this->request->getGet('dateStart');
+        $dateEnd   = $this->request->getGet('dateEnd');
+
         $data = [
             'title'      => 'Data Startup | Startup Management',
-            'alldata'    => $this->StartupModel->getAllData($empFilter, $nameFilter),
+            'alldata'    => $this->StartupModel->getAllData($empFilter, $nameFilter, $dateStart, $dateEnd),
             'isOperator' => $this->isRegularOperator(),
+            'dateStart'  => $dateStart,
+            'dateEnd'    => $dateEnd,
         ];
         return view('startup', $data);
     }
-
     public function formInputStartup()
     {
         if (!$this->session->has('empid')) {
@@ -193,7 +127,6 @@ class Startup extends BaseController
             return redirect()->to(base_url('startup'))->with('message', 'Data tidak ditemukan.');
         }
 
-        // Perbaikan Poin 2: Operator bisa mengedit form miliknya jika berstatus 'Reject'
         if ($this->isRegularOperator()) {
             $docEmp  = trim((string)($alldata[0]['empid'] ?? ''));
             $docName = trim((string)($alldata[0]['name'] ?? ''));
@@ -221,7 +154,7 @@ class Startup extends BaseController
     }
 
     /**
-     * Poin 3 & 4: Mengirim email permohonan Reject ke semua Foreman di latar belakang
+     * MENYIMPAN ALASAN REJECT DAN MEMBERIKAN NOTIFIKASI KE FOREMAN (Tanpa Email)
      */
     public function requestReject($number)
     {
@@ -234,96 +167,18 @@ class Startup extends BaseController
             return $this->response->setStatusCode(404)->setJSON(['status' => 'error', 'message' => 'Data checksheet tidak ditemukan.']);
         }
 
-        $row = $alldata[0];
         $note = trim((string)$this->request->getPost('reason'));
         if ($note === '') {
             return $this->response->setStatusCode(400)->setJSON(['status' => 'error', 'message' => 'Alasan / catatan pengajuan reject wajib diisi.']);
         }
 
-        $foremanEmails = $this->getForemanEmails();
-        if (empty($foremanEmails)) {
-            // Tetap tandai di sistem meskipun daftar email belum ditemukan
-            $this->StartupModel->markRejectRequested($number);
-            return $this->response->setStatusCode(500)->setJSON([
-                'status'  => 'error',
-                'message' => 'Alamat email Foreman tidak ditemukan di database. Pastikan data email Foreman tersedia atau isi email.foremanEmails di file .env.'
-            ]);
-        }
+        // Kirim note ke Model untuk disimpan di database dan mengubah status
+        $this->StartupModel->markRejectRequested($number, $note);
 
-        $tanggalInput = !empty($row['created_at']) ? date('d/m/Y H:i', strtotime($row['created_at'])) : date('d/m/Y H:i');
-        $operatorName = !empty($row['name']) ? $row['name'] : ($this->session->get('name') ?: '-');
-        $empId        = !empty($row['empid']) ? $row['empid'] : ($this->session->get('empid') ?: '-');
-        $shiftGroup   = ($row['shift'] ?? '-') . ' / ' . ($row['group'] ?? '-');
-        $deviceName   = $row['device_name'] ?? $row['device'] ?? '-';
-        $processName  = $row['process_name'] ?? $row['process'] ?? '-';
-        $docNo        = $row['docno'] ?? '-';
-        $machNo       = !empty($row['machno']) ? $row['machno'] : '-';
-        $modelName    = !empty($row['model']) ? $row['model'] : '-';
-        $lotNo        = !empty($row['lotno']) ? $row['lotno'] : '-';
-        $approvalUrl  = base_url('approve');
-
-        $subject = "[Request Reject Startup] {$processName} - Mesin {$machNo} - Lot {$lotNo} ({$operatorName})";
-
-        $htmlMessage = "
-        <div style='font-family: Arial, sans-serif; font-size: 14px; color: #333;'>
-            <h3 style='color: #d9534f; margin-bottom: 5px;'>Permohonan Reject Checksheet Startup</h3>
-            <p>Halo Foreman,</p>
-            <p>Operator berikut mengajukan permohonan <strong>Reject</strong> pada dokumen <strong>Startup Checksheet</strong> agar data dapat diperbaiki:</p>
-            <table style='border-collapse: collapse; width: 100%; max-width: 600px; margin-bottom: 15px;' border='1' cellpadding='8'>
-                <tr style='background-color: #f8f9fa;'><td style='width: 180px;'><strong>Kategori</strong></td><td>Startup Checksheet (#{$number})</td></tr>
-                <tr><td><strong>Tanggal Input</strong></td><td>{$tanggalInput}</td></tr>
-                <tr style='background-color: #f8f9fa;'><td><strong>Nama Operator</strong></td><td>" . esc($operatorName) . "</td></tr>
-                <tr><td><strong>Emp. ID</strong></td><td>" . esc($empId) . "</td></tr>
-                <tr style='background-color: #f8f9fa;'><td><strong>Shift / Group</strong></td><td>" . esc($shiftGroup) . "</td></tr>
-                <tr><td><strong>Device</strong></td><td>" . esc($deviceName) . "</td></tr>
-                <tr style='background-color: #f8f9fa;'><td><strong>Process / Doc. No</strong></td><td>" . esc($processName) . " (" . esc($docNo) . ")</td></tr>
-                <tr><td><strong>Machine Number</strong></td><td>" . esc($machNo) . "</td></tr>
-                <tr style='background-color: #f8f9fa;'><td><strong>Model</strong></td><td>" . esc($modelName) . "</td></tr>
-                <tr><td><strong>Lot Number</strong></td><td>" . esc($lotNo) . "</td></tr>
-                <tr style='background-color: #fff3cd;'><td><strong>Alasan Minta Reject (Note Operator)</strong></td><td><strong>" . nl2br(esc($note)) . "</strong></td></tr>
-            </table>
-            <p>Silakan buka halaman <a href='{$approvalUrl}' style='color: #0d6efd; font-weight: bold;'>Approval Checksheet</a> untuk melakukan Reject pada dokumen tersebut.</p>
-        </div>";
-
-        try {
-            $emailConfig = new \Config\Email();
-            $email = \Config\Services::email($emailConfig);
-
-            $senderEmail = !empty($emailConfig->fromEmail) ? $emailConfig->fromEmail : $emailConfig->SMTPUser;
-            $senderName  = !empty($emailConfig->fromName) ? $emailConfig->fromName : 'Checksheet Management System';
-
-            $email->setFrom($senderEmail, $senderName);
-            $email->setTo($foremanEmails);
-            $email->setMailType('html');
-            $email->setNewline("\r\n");
-            $email->setCRLF("\r\n");
-            $email->setSubject($subject);
-            $email->setMessage($htmlMessage);
-
-            if ($email->send(false)) {
-                $this->StartupModel->markRejectRequested($number); // Untuk Foregoing.php gunakan: $this->ForegoingModel->markRejectRequested($number);
-                return $this->response->setJSON([
-                    'status'  => 'success',
-                    'message' => 'Permintaan Reject berhasil dikirim ke email: ' . implode(', ', $foremanEmails)
-                ]);
-            } else {
-                $debug = strip_tags((string) $email->printDebugger(['headers']));
-                log_message('error', 'Gagal kirim email Request Reject: ' . $debug);
-
-                // Potong pesan debug agar ringkas saat ditampilkan di alert browser
-                $shortDebug = trim(preg_replace('/\s+/', ' ', substr($debug, 0, 350)));
-                return $this->response->setStatusCode(500)->setJSON([
-                    'status'  => 'error',
-                    'message' => "Gagal mengirim email.\nDetail Server: " . ($shortDebug ?: 'Konfigurasi SMTP belum sesuai.')
-                ]);
-            }
-        } catch (\Throwable $e) {
-            log_message('error', 'Exception Request Reject: ' . $e->getMessage());
-            return $this->response->setStatusCode(500)->setJSON([
-                'status'  => 'error',
-                'message' => 'Terjadi kesalahan saat mengirim email: ' . $e->getMessage()
-            ]);
-        }
+        return $this->response->setJSON([
+            'status'  => 'success',
+            'message' => 'Notifikasi permintaan reject berhasil dikirim dan akan muncul di layar Approval Foreman.'
+        ]);
     }
 
     public function startupByNumber($number)
@@ -341,7 +196,7 @@ class Startup extends BaseController
             $machnoHidden = '<input type="hidden" id="detail-machno" value="' . $machno . '">';
             $fb = new \App\Controllers\FormBuilder();
             $tableHtml = $fb->renderDetailTableByRows($data['alldata'][0]['process'], 'startup', $data['alldata']);
-           
+
             if ($this->request->isAJAX()) {
                 return $machnoHidden . $tableHtml;
             }
@@ -450,6 +305,7 @@ class Startup extends BaseController
                 'process' => (string)$this->request->getVar('process-txt'),
                 'lotno'   => (string)$this->request->getVar('lotno-txt'),
                 'machno'  => (string)$this->request->getVar('machno-txt'),
+                'revisi'  => (string)($this->request->getVar('revisi-txt') ?: ''), // <-- Tambahkan baris ini
                 'empid'   => (string)$this->request->getVar('empid-txt'),
                 'group'   => (string)$this->request->getVar('group-txt'),
                 'shift'   => (string)$this->request->getVar('shift-txt'),
@@ -461,7 +317,6 @@ class Startup extends BaseController
                 $valSfx = $this->request->getVar($key . $sfx);
                 if ($blockNo === 1) {
                     $finalVal = ($valSfx !== null) ? $valSfx : $this->request->getVar($key);
-                    // Fallback anti-gagal: jika input hidden kosong tapi _val diisi operator, gabungkan langsung di server!
                     if (($finalVal === null || trim((string)$finalVal) === '') && $this->request->getVar($key . '_val') !== null) {
                         $rawNum = str_replace(',', '.', trim((string)$this->request->getVar($key . '_val')));
                         $rawUnit = trim((string)($this->request->getVar($key . '_unit') ?? ''));
