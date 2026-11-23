@@ -62,6 +62,13 @@ class Startup extends BaseController
         ];
         return view('startup', $data);
     }
+
+    // PENAMBAHAN METHOD ALIAS PENTING: Mencegah 500 Method Not Found jika sistem auto-routing mencari "Startup::form()"
+    public function form()
+    {
+        return $this->formInputStartup();
+    }
+
     public function formInputStartup()
     {
         if (!$this->session->has('empid')) {
@@ -72,23 +79,25 @@ class Startup extends BaseController
             'title' => 'Input | Startup Management',
             'validation' => \Config\Services::validation()
         ];
+        $device  = $this->request->getGet('device') ?? ($_GET['device'] ?? '');
+        $process = $this->request->getGet('process') ?? ($_GET['process'] ?? '');
 
-        if (empty($_GET['device']) || empty($_GET['process'])) {
+        if (empty($device) || empty($process)) {
             return "";
         }
 
-        $folder = $this->getFolderType($_GET['process']);
+        $folder = $this->getFolderType($process);
 
         try {
-            return view('/layout/' . $_GET['device'] . "/input/" . $folder . "/" . $_GET['process'], $data);
-        } catch (\CodeIgniter\View\Exceptions\ViewException $e) {
-            return "<div class='alert alert-danger'>Maaf, form input belum tersedia.</div>";
+            return view('/layout/' . $device . "/input/" . $folder . "/" . $process, $data);
+        } catch (\Throwable $e) {
+            return "<div class='alert alert-danger shadow-sm' style='border-left:5px solid #dc3545;'><b>Form Belum Tersedia / Error:</b><br> " . $e->getMessage() . "</div>";
         }
-    }
+        }
 
     public function formEdit()
     {
-        $number  = $this->request->getGet('number');
+        $number  = $this->request->getGet('number') ?? ($_GET['number'] ?? '');
         $alldata = $this->StartupModel->getByNumber($number);
 
         if (empty($alldata)) {
@@ -109,11 +118,15 @@ class Startup extends BaseController
         }
 
         $folder = $this->getFolderType($process);
-        return view("/layout/" . $alldata[0]['device'] . "/input/" . $folder . "/" . $process, [
-            'title'   => 'History | Startup Management',
-            'alldata' => $alldata,
-            'number'  => $number
-        ]);
+        try {
+            return view("/layout/" . $alldata[0]['device'] . "/input/" . $folder . "/" . $process, [
+                'title'   => 'History | Startup Management',
+                'alldata' => $alldata,
+                'number'  => $number
+            ]);
+        } catch (\Throwable $e) {
+            return "<div class='alert alert-danger'>Maaf, form edit belum tersedia.</div>";
+        }
     }
 
     public function edit($number)
@@ -153,9 +166,6 @@ class Startup extends BaseController
         return view('edit-startup', $data);
     }
 
-    /**
-     * MENYIMPAN ALASAN REJECT DAN MEMBERIKAN NOTIFIKASI KE FOREMAN (Tanpa Email)
-     */
     public function requestReject($number)
     {
         if (!$this->session->has('empid')) {
@@ -172,7 +182,6 @@ class Startup extends BaseController
             return $this->response->setStatusCode(400)->setJSON(['status' => 'error', 'message' => 'Alasan / catatan pengajuan reject wajib diisi.']);
         }
 
-        // Kirim note ke Model untuk disimpan di database dan mengubah status
         $this->StartupModel->markRejectRequested($number, $note);
 
         return $this->response->setJSON([
@@ -210,6 +219,7 @@ class Startup extends BaseController
                 'lotno'       => $firstRow['lotno'] ?? '',
                 'number'      => $firstRow['number'] ?? $number,
                 'created_at'  => $firstRow['created_at'] ?? '',
+                'shift'       => $firstRow['shift'] ?? '',
                 'status'      => $firstRow['status'] ?? '-',
                 'tableHtml'   => $tableHtml,
                 'machnoHidden' => $machnoHidden,
@@ -278,10 +288,6 @@ class Startup extends BaseController
         if (!$this->session->has('empid')) {
             return redirect()->to(base_url() . "login");
         }
-        $data = [
-            'title' => 'Create Startup',
-            'validation' => \Config\Services::validation()
-        ];
 
         $isEdit = !empty($this->request->getVar('number-edit'));
         $number = $isEdit ? $this->request->getVar('number-edit') : ($this->StartupModel->getLatestId() + 1);
@@ -292,7 +298,20 @@ class Startup extends BaseController
             $operatorName = trim((string)($this->session->get('name') ?? $this->session->get('username') ?? $this->session->get('empid') ?? ''));
         }
 
+        $shiftVal = strtoupper(trim((string)$this->request->getVar('shift-txt')));
+        if ($shiftVal === '3') $shiftVal = 'C';
+        $inputDate = trim((string)$this->request->getVar('date'));
+
+        // === LOGIKA ROLLBACK REALTIME ===
+        // Selalu gunakan jam aktual (H:i:s) sesuai tanggal input untuk seluruh shift
+        $customCreatedAt = null;
+        if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
+            $customCreatedAt = $inputDate . ' ' . date('H:i:s');
+        }
+
         $redirectUrl = $isEdit ? base_url('startup') : base_url('input');
+        $rowCreatedAt = (!$isEdit && $customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
+        $workDate = calculateWorkDate($rowCreatedAt, $shiftVal);
 
         $suffixes = ['a', 'b', 'c', 'd', 'e'];
         foreach ($suffixes as $idx => $sfx) {
@@ -308,11 +327,13 @@ class Startup extends BaseController
                 'revisi'  => (string)($this->request->getVar('revisi-txt') ?: ''), // <-- Tambahkan baris ini
                 'empid'   => (string)$this->request->getVar('empid-txt'),
                 'group'   => (string)$this->request->getVar('group-txt'),
-                'shift'   => (string)$this->request->getVar('shift-txt'),
+                'shift'   => $shiftVal,
+                'work_date' => $workDate,
                 'name'    => $operatorName,
+                'created_at' => $rowCreatedAt,
             ];
 
-            for ($p = 1; $p <= 44; $p++) {
+            for ($p = 1; $p <= 46; $p++) {
                 $key = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
                 $valSfx = $this->request->getVar($key . $sfx);
                 if ($blockNo === 1) {
@@ -325,6 +346,10 @@ class Startup extends BaseController
                         }
                     }
                     $rowPayload[$key] = $finalVal;
+
+                    if (in_array($key . '_unit', ['par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 'par021_unit']) && $this->request->getVar($key . '_unit') !== null) {
+                        $rowPayload[$key . '_unit'] = trim((string)$this->request->getVar($key . '_unit'));
+                    }
                 } else {
                     $rowPayload[$key] = $valSfx;
                 }

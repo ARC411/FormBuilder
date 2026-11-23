@@ -16,6 +16,9 @@ class ProductionModel extends Model
     {
         try {
             $db = \Config\Database::connect();
+            if ($db->tableExists($this->table) && !$db->fieldExists('work_date', $this->table)) {
+                $db->query("ALTER TABLE `production` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_prod_work_date` (`work_date`)");
+            }
             if ($db->tableExists($this->table) && !$db->fieldExists('weekly_id', $this->table)) {
                 $db->query("ALTER TABLE `production` ADD COLUMN `weekly_id` INT(11) UNSIGNED NULL DEFAULT NULL AFTER `revisi`, ADD INDEX `idx_prod_weekly_id` (`weekly_id`)");
             }
@@ -28,14 +31,15 @@ class ProductionModel extends Model
     protected $useTimestamps = true;
     protected $allowedFields = [
         'id', 'number', 'device', 'process', 'model', 'lotno', 'machno',
-        'empid', 'group', 'shift', 'name', 'empid2', 'group2', 'shift2', 'name2', 'std_die_bond',
+        'empid', 'group', 'shift', 'work_date', 'name', 'empid2', 'group2', 'shift2', 'name2', 'std_die_bond',
         'par001', 'par002', 'par003', 'par004', 'par005', 'par006', 'par007',
         'par008', 'par009', 'par010', 'par011', 'par012', 'par013', 'par014',
         'par015', 'par016', 'par017', 'par018', 'par019', 'par020', 'par021',
         'par022', 'par023', 'par024', 'par025', 'par026', 'par027', 'par028',
         'par029', 'par030', 'par031', 'par032', 'par033', 'par034', 'par035',
         'par036', 'par037', 'par038', 'par039', 'par040', 'par041', 'par042',
-        'par043', 'par044', 'par045', 'foreman', 'leader', 'supervisor', 'docno', 'revisi', 'weekly_id'
+        'par043', 'par044', 'par045', 'foreman', 'leader', 'supervisor', 'docno', 'revisi', 'weekly_id',
+        'created_at'
     ];
 
     public function getCsheet($slug = false)
@@ -92,12 +96,20 @@ class ProductionModel extends Model
         return ['total' => $total, 'filtered' => $filtered, 'rows' => $rows];
     }
 
-    public function getAll($dateStart = '1970-1-1', $dateEnd = '2070-1-1', $process = '', $model = '', $lotno = '', $machno = '', $revisi = '')
+    public function getAll($dateStart = '1970-1-1', $dateEnd = '2070-1-1', $process = '', $model = '', $lotno = '', $machno = '')
     {
         $builder = $this->db->table('production')
-            ->where('created_at >=', $dateStart)
-            ->where('created_at <=', $dateEnd)
             ->where('process', $process);
+
+        // Filter tanggal berdasarkan tanggal operasional (work_date)
+        if (!empty($dateStart)) {
+            $startDateOnly = date('Y-m-d', strtotime($dateStart));
+            $builder->where("COALESCE(work_date, DATE(created_at)) >= '" . $startDateOnly . "'", null, false);
+        }
+        if (!empty($dateEnd)) {
+            $endDateOnly = date('Y-m-d', strtotime($dateEnd));
+            $builder->where("COALESCE(work_date, DATE(created_at)) <= '" . $endDateOnly . "'", null, false);
+        }
 
         if ($model !== '' && $model !== null) {
             $builder->like('model', $model);
@@ -105,24 +117,11 @@ class ProductionModel extends Model
         if ($lotno !== '' && $lotno !== null) {
             $builder->like('lotno', $lotno);
         }
-        if (!in_array($machno, ['', 'ALL', null, '-', 'undefined'], true)) {
+        if (!in_array($machno, ['', 'ALL', null], true)) {
             $builder->where('machno', $machno);
         }
 
-        // KUNCI REVISI DATABASE LEVEL
-        if ($revisi !== '' && strtoupper($revisi) !== 'ALL') {
-            $revInt = is_numeric($revisi) ? (int)$revisi : -1;
-            $revPad = str_pad((string)$revisi, 2, '0', STR_PAD_LEFT);
-            $builder->groupStart()
-                ->where('revisi', (string)$revisi)
-                ->orWhere('revisi', $revPad);
-            if ($revInt > 0) {
-                $builder->orWhere('revisi', (string)$revInt);
-            }
-            $builder->groupEnd();
-        }
-
-        return $builder->orderBy('created_at', 'ASC')
+        return $builder->orderBy('COALESCE(work_date, DATE(created_at)) ASC, created_at ASC', '', false)
             ->get()
             ->getResultArray();
     }
@@ -186,26 +185,21 @@ class ProductionModel extends Model
         ])->getResultArray();
     }
 
-   public function addProses($data)
-    {
-        $prosesMaster = $this->db->table('proses')
-            ->where('process_code', $data['process'])
-            ->get()
-            ->getRowArray();
+    public function addProses($data)
+{
+    // Snapshot revisi & berlaku dari master proses
+    $prosesMaster = $this->db->table('proses')
+        ->where('process_code', $data['process'])
+        ->get()
+        ->getRowArray();
 
-        // Ambil revisi terbaru dari form_revisions jika ada
-        $latestRevRow = $this->db->table('form_revisions')
-            ->where('process_code', $data['process'])
-            ->orderBy('id', 'DESC')
-            ->get()
-            ->getRowArray();
+    if ($prosesMaster) {
 
-        $activeRevisi = $data['revisi'] ?? ($latestRevRow['revisi'] ?? ($prosesMaster['revisi'] ?? '0'));
-
-        if ($prosesMaster) {
-            $data['docno'] = $prosesMaster['docno'];
-        }
-        $data['revisi'] = (string)$activeRevisi;
+        // --- TAMBAHAN BARU: Stempel Otomatis ---
+        $data['docno']  = $prosesMaster['docno'];
+        $data['revisi'] = $prosesMaster['revisi'];
+        // --------------------------------------
+    }
 
         $result = $this->query(
             "SELECT * FROM production WHERE `number` = ? AND `par001` = ?",
@@ -213,22 +207,18 @@ class ProductionModel extends Model
         )->getRow();
 
         if ($result == null) {
-            $data['empid2'] = null;
-            $data['group2'] = null;
-            $data['shift2'] = null;
-            $data['name2']  = null;
-            $data['par009'] = null;
-            $data['par045'] = 'Process Start';
+            $data['empid2']  = null;
+            $data['group2']  = null;
+            $data['shift2']  = null;
+            $data['name2']   = null;
+            $data['par009']  = null;
+            $data['par045']  = 'Process Start';
             $this->insert($data);
             return 'Add Production (Process Start)';
         }
 
-        // PENTING: Saat Edit / Complete dokumen yang sudah ada, PERTAHANKAN nomor revisi aslinya!
-        if (!empty($result->revisi) && $result->revisi !== '-') {
-            $data['revisi'] = $result->revisi;
-        }
-
         if ($result->par045 == 'Process Complete') {
+            unset($data['created_at']);
             $this->update($result->id, $data);
             return 'Update Production';
         }
@@ -239,6 +229,7 @@ class ProductionModel extends Model
         $data['name']   = $result->name;
         $data['par008'] = $result->par008;
         $data['par045'] = 'Process Complete';
+        unset($data['created_at']);
         $this->update($result->id, $data);
         return 'Add Production (Process Complete)';
     }

@@ -219,10 +219,12 @@ class History extends BaseController
         $weeklyIdParam = null,
         string $selectedRevisi = ''
     ): array {
+        $weeklyId = (int) $weeklyIdParam;
         $alldata = [];
         if ($typeProcess === 'production') {
-            if (!empty($weeklyIdParam)) {
-                $alldata = $this->ProductionModel->getByWeeklyId($weeklyIdParam);
+            if ($weeklyId > 0) {
+                // Export 1 lembar (batch weekly_id) -> sama persis dengan halaman detail_production
+                $alldata = $this->ProductionModel->getByWeeklyId($weeklyId);
             } else {
                 $alldata = $this->ProductionModel->getAll(
                     $dateStart,
@@ -230,8 +232,7 @@ class History extends BaseController
                     $process,
                     $model,
                     $lotno,
-                    $machno,
-                    $selectedRevisi
+                    $machno
                 );
             }
         } elseif ($typeProcess === 'foregoing') {
@@ -387,18 +388,22 @@ class History extends BaseController
 
         $weeklyInfo = null;
         try {
+            $weeklyId = (int) ($this->request->getGet('weekly_id') ?? 0);
+            if ($weeklyId <= 0 && !empty($weeklyIdParam)) {
+                $weeklyId = (int) $weeklyIdParam;
+            }
+
             if ($typeProcess === 'startup') {
                 $weeklyModel = new \App\Models\WeeklyApprovalModel();
-                $weeklyId    = null;
-                if (!empty($alldata)) {
+                if ($weeklyId <= 0 && !empty($alldata)) {
                     foreach ($alldata as $r) {
                         if (!empty($r['weekly_id']) && $r['weekly_id'] !== '-') {
-                            $weeklyId = $r['weekly_id'];
+                            $weeklyId = (int) $r['weekly_id'];
                             break;
                         }
                     }
                 }
-                if ($weeklyId) {
+                if ($weeklyId > 0) {
                     $weeklyInfo = $weeklyModel->find($weeklyId);
                 }
 
@@ -433,17 +438,72 @@ class History extends BaseController
                 }
             } elseif ($typeProcess === 'production') {
                 $weeklyModel    = new \App\Models\WeeklyApprovalModel();
-                $targetWeeklyId = !empty($weeklyIdParam) ? $weeklyIdParam : null;
+                $targetWeeklyId = ($weeklyId > 0) ? $weeklyId : null;
                 if (!$targetWeeklyId && !empty($alldata)) {
                     foreach ($alldata as $r) {
                         if (!empty($r['weekly_id']) && $r['weekly_id'] !== '-') {
-                            $targetWeeklyId = $r['weekly_id'];
+                            $targetWeeklyId = (int) $r['weekly_id'];
                             break;
                         }
                     }
                 }
                 if ($targetWeeklyId) {
                     $weeklyInfo = $weeklyModel->find($targetWeeklyId);
+                    $weeklyId   = $targetWeeklyId;
+                }
+            }
+
+            if ($weeklyInfo && $weeklyId <= 0) {
+                $weeklyId = (int) ($weeklyInfo['id'] ?? 0);
+            }
+
+            // Integrasi Status Approval Khusus Dokumen (weekly_document_approvals)
+            $actualDevice  = !empty($device) ? $device : ($alldata[0]['device'] ?? '');
+            $actualProcess = !empty($process) ? $process : ($alldata[0]['process'] ?? '');
+            $actualMach    = ($machno !== '' && $machno !== 'ALL' && $machno !== 'null' && $machno !== '-') ? $machno : ($alldata[0]['machno'] ?? '');
+
+            if ($weeklyId > 0 && !empty($actualDevice) && !empty($actualProcess)) {
+                $docModel = new \App\Models\WeeklyDocumentApprovalModel();
+                $docApproval = $docModel->getDocApproval($weeklyId, $actualDevice, $actualProcess, $actualMach);
+                if (!$docApproval && ($actualMach === '-' || $actualMach === '' || $actualMach === 'null')) {
+                    $docApproval = $docModel->getDocApproval($weeklyId, $actualDevice, $actualProcess, '');
+                    if (!$docApproval) {
+                        $docApproval = $docModel->getDocApproval($weeklyId, $actualDevice, $actualProcess, '-');
+                    }
+                }
+                if (!$docApproval && $actualMach !== '') {
+                    $docApproval = $docModel->getDocApproval($weeklyId, $actualDevice, $actualProcess, '');
+                }
+
+                if ($docApproval) {
+                    if (!$weeklyInfo) {
+                        $weeklyInfo = [
+                            'id'                  => $weeklyId,
+                            'status_qc'           => $docApproval['status_qc'] ?? 'Pending',
+                            'approver_qc'         => $docApproval['approver_qc'] ?? null,
+                            'date_qc'             => $docApproval['date_qc'] ?? null,
+                            'status_production'   => $docApproval['status_production'] ?? 'Pending',
+                            'approver_production' => $docApproval['approver_production'] ?? null,
+                            'date_production'     => $docApproval['date_production'] ?? null,
+                        ];
+                    } else {
+                        if (in_array(strtolower((string)($docApproval['status_qc'] ?? '')), ['approve', 'approved'])) {
+                            $weeklyInfo['status_qc']   = $docApproval['status_qc'];
+                            $weeklyInfo['approver_qc'] = $docApproval['approver_qc'];
+                            $weeklyInfo['date_qc']     = $docApproval['date_qc'];
+                        }
+                        if (in_array(strtolower((string)($docApproval['status_production'] ?? '')), ['approve', 'approved'])) {
+                            $weeklyInfo['status_production']   = $docApproval['status_production'];
+                            $weeklyInfo['approver_production'] = $docApproval['approver_production'];
+                            $weeklyInfo['date_production']     = $docApproval['date_production'];
+                        }
+                    }
+                }
+            }
+
+            if ($weeklyInfo) {
+                if (!empty($weeklyInfo['approver_qc'])) {
+                    $weeklyInfo['approver_qc'] = $this->resolveNameToEmpId((string) $weeklyInfo['approver_qc']);
                 }
             }
         } catch (\Throwable $e) {
@@ -531,6 +591,7 @@ class History extends BaseController
                     'judul_proses'  => $context['judulProses'] ?? $process,
                     'kategori_form' => $katForm,
                     'revisi_label'  => $context['revisi'] ?? '00',
+                    'revision'      => $activeRevRow,
                     'treeParams'    => $treeParams,
                     'alldata'       => $context['alldata'],
                     'is_export'     => $isExport

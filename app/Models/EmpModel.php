@@ -30,20 +30,29 @@ class EmpModel extends Model
         // 1. Cek di tabel users lokal (jika ada)
         try {
             if ($db->tableExists('users')) {
-                $u = $db->table('users')
-                    ->groupStart()
-                        ->where('empid', $empid)
-                        ->orWhere('username', $empid)
-                    ->groupEnd()
-                    ->get()
-                    ->getRowArray();
+                $fields = $db->getFieldNames('users');
+                $builder = $db->table('users');
+                if (in_array('empid', $fields, true)) {
+                    $builder->groupStart()->where('empid', $empid)->orWhere('username', $empid)->groupEnd();
+                } else {
+                    $builder->where('username', $empid);
+                }
+                $u = $builder->get()->getRowArray();
 
                 if ($u) {
+                    $sec = strtoupper(trim((string)($u['section'] ?? $u['dept'] ?? $u['deptid'] ?? '')));
+                    $dept = 'ALL';
+                    if (strpos($sec, 'FRAME') !== false || strpos($sec, 'FL') !== false || strpos($sec, '017') !== false) {
+                        $dept = '017,FRAME LASER 1.8';
+                    } elseif (strpos($sec, 'SINGLE') !== false || strpos($sec, 'SL') !== false || strpos($sec, '044') !== false) {
+                        $dept = '044,SINGLE LASER 5.6';
+                    }
+
                     return (object) [
                         'empid'      => $u['empid'] ?? $u['username'] ?? $empid,
                         'cardid'     => $empid,
                         'name'       => $u['name'] ?? $u['fullname'] ?? $u['username'] ?? strtoupper($empid),
-                        'deptid'     => $u['dept'] ?? $u['deptid'] ?? 'ALL',
+                        'deptid'     => $dept,
                         'positionid' => $u['position'] ?? $u['role'] ?? 'Operator',
                         'groupid'    => $u['group'] ?? $u['groupid'] ?? '',
                         'acc'        => $u['shift'] ?? '',
@@ -145,7 +154,31 @@ class EmpModel extends Model
             }
         }
 
-        return $this->getLocalEmpFallback((string)$empid);
+        $sql = "
+            SELECT TOP 1
+                c.empid,
+                c.cardid,
+                LTRIM(RTRIM(
+                    ISNULL(i.firstname, '') + ' ' + ISNULL(i.midname, '') + ' ' + ISNULL(i.lastname, '')
+                )) AS name,
+                i.positionid,
+                s.groupid,
+                (
+                    SELECT TOP 1 RIGHT(a.acc, 1)
+                    FROM tbarawdata a
+                    WHERE a.empid = c.empid
+                      AND a.datet >= DATEADD(day, -1, CAST(GETDATE() AS date))
+                    ORDER BY a.datet DESC
+                ) AS acc
+            FROM tbtcardemp c
+            INNER JOIN tbempinfa i ON c.empid = i.empid
+            LEFT JOIN tbtschemp s ON c.empid = s.empid AND s.datetl = '1900-01-01'
+            WHERE (c.empid = ? OR c.cardid = ?)
+              AND i.empstsid <> '3,Not Active'
+              AND c.datetl = '1900-01-01'
+        ";
+
+        return $db->query($sql, [$empid, $empid])->getRow();
     }
 
     public function getDataEmp($empid)
@@ -168,6 +201,40 @@ class EmpModel extends Model
         return $this->getLocalEmpFallback((string)$empid);
     }
 
+    public static function determineDepartmentCategory(?string $deptid): string
+    {
+        if (empty($deptid)) {
+            return 'OTHER';
+        }
+        $d = strtoupper(trim($deptid));
+
+        // QC / QA keywords
+        if (
+            strpos($d, 'QUALITY') !== false ||
+            strpos($d, 'QC') !== false ||
+            strpos($d, 'QA') !== false
+        ) {
+            return 'QC';
+        }
+
+        // Production keywords (FL, SL, Opto, Compound, Production, dll)
+        if (
+            strpos($d, 'PRODUCTION') !== false ||
+            strpos($d, 'PRODUKSI') !== false ||
+            strpos($d, 'FRAME LASER') !== false ||
+            strpos($d, 'SINGLE LASER') !== false ||
+            strpos($d, 'CHIP MAKING') !== false ||
+            strpos($d, 'HOLOGRAM') !== false ||
+            strpos($d, 'LED') !== false ||
+            strpos($d, 'REGULATOR') !== false ||
+            strpos($d, 'OPTO') !== false
+        ) {
+            return 'PRODUCTION';
+        }
+
+        return 'OTHER';
+    }
+
     public function login($empid, $password)
     {
         $empid    = trim((string)$empid);
@@ -180,7 +247,9 @@ class EmpModel extends Model
                 'name'       => 'admin',
                 'positionid' => 'admin',
                 'role'       => 'all',
-                'level'      => 1,
+                'deptid'     => 'ADMIN',
+                'department' => 'ADMIN',
+                'level'      => 99,
                 'isadmin'    => true
             ];
         }
@@ -189,13 +258,14 @@ class EmpModel extends Model
         try {
             $db = \Config\Database::connect('default');
             if ($db->tableExists('users')) {
-                $userRow = $db->table('users')
-                    ->groupStart()
-                        ->where('empid', $empid)
-                        ->orWhere('username', $empid)
-                    ->groupEnd()
-                    ->get()
-                    ->getRowArray();
+                $fields = $db->getFieldNames('users');
+                $builder = $db->table('users');
+                if (in_array('empid', $fields, true)) {
+                    $builder->groupStart()->where('empid', $empid)->orWhere('username', $empid)->groupEnd();
+                } else {
+                    $builder->where('username', $empid);
+                }
+                $userRow = $builder->get()->getRowArray();
 
                 if ($userRow) {
                     $dbPass = $userRow['password'] ?? '';
@@ -206,17 +276,26 @@ class EmpModel extends Model
                     if ($passMatch) {
                         $uId   = $userRow['empid'] ?? $userRow['username'] ?? $empid;
                         $uName = $userRow['name'] ?? $userRow['fullname'] ?? $userRow['username'] ?? $uId;
-                        $uRole = strtolower((string)($userRow['role'] ?? 'all'));
-                        if (!in_array($uRole, ['sl', 'fl', 'all'])) {
+                        $sec   = strtoupper(trim((string)($userRow['section'] ?? $userRow['role'] ?? '')));
+                        $uRole = 'all';
+                        if (strpos($sec, 'FRAME') !== false || strpos($sec, 'FL') !== false || strpos($sec, '017') !== false) {
+                            $uRole = 'fl';
+                        } elseif (strpos($sec, 'SINGLE') !== false || strpos($sec, 'SL') !== false || strpos($sec, '044') !== false) {
+                            $uRole = 'sl';
+                        }
+
+                        $isAdmin = (strtolower((string)($userRow['role'] ?? '')) === 'admin' || strtolower((string)($userRow['state'] ?? '')) === 'admin');
+                        if ($isAdmin) {
                             $uRole = 'all';
                         }
+
                         return [
                             'empid'      => $uId,
                             'name'       => $uName,
                             'positionid' => $userRow['position'] ?? $userRow['role'] ?? 'Operator',
                             'role'       => $uRole,
                             'level'      => (int)($userRow['level'] ?? 15),
-                            'isadmin'    => (strtolower((string)($userRow['role'] ?? '')) === 'admin')
+                            'isadmin'    => $isAdmin
                         ];
                     }
                 }
@@ -247,12 +326,15 @@ class EmpModel extends Model
             $posParts = preg_split('/,/', (string)($q->positionid ?? ''), -1, PREG_SPLIT_NO_EMPTY);
             $level    = isset($posParts[0]) && is_numeric($posParts[0]) ? (int)$posParts[0] : 15;
 
-            $role = 'all';
-            $dept = strtoupper((string)($q->deptid ?? ''));
-            if (strpos($dept, 'FRAME LASER') !== false || $dept === 'FL') {
+            $department = self::determineDepartmentCategory($q->deptid);
+
+            $role = 'bebas';
+            if (strpos(strtoupper((string)$q->deptid), 'FRAME LASER') !== false) {
                 $role = 'fl';
-            } elseif (strpos($dept, 'SINGLE LASER') !== false || $dept === 'SL') {
+            } elseif (strpos(strtoupper((string)$q->deptid), 'SINGLE LASER') !== false) {
                 $role = 'sl';
+            } elseif ($department === 'QC') {
+                $role = 'qc';
             }
 
             if ($level > 0 && $level <= 7) {
@@ -261,10 +343,10 @@ class EmpModel extends Model
 
             return [
                 'empid'      => $empid,
-                'name'       => !empty($q->name) ? $q->name : strtoupper($empid),
-                'positionid' => $q->positionid ?? 'Operator',
-                ' shift'      => $q->acc ?? '',
-                'groupid'    => $q->groupid ?? '',
+                'name'       => $q->name,
+                'positionid' => $q->positionid,
+                'deptid'     => $q->deptid,
+                'department' => $department,
                 'role'       => $role,
                 'level'      => $level,
                 'isadmin'    => false

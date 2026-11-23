@@ -20,7 +20,7 @@
   </section>
 
   <section class="container-fluid">
-    <form name="checksheet" action="<?= base_url('startup/update'); ?>" method="POST">
+    <form name="checksheet" action="<?= base_url('startup/update'); ?>" method="POST" novalidate>
       <?= csrf_field(); ?>
       <input type="hidden" name="type-input" value="manual">
       <input type="hidden" id="number-edit" name="number-edit" value="<?= htmlspecialchars($alldata[0]["number"] ?? '') ?>">
@@ -130,6 +130,7 @@
             <button type="submit" class="btn btn-lg btn-primary mx-auto" id="submit" onclick="return confirm('Simpan perubahan?');">Submit</button>
           </div>
         </div>
+
       </div>
     </form>
   </section>
@@ -154,6 +155,17 @@
         }
     });
 
+    function checkEditSubmit()
+    {
+        $('input[id$="_val"]').each(function() {
+            var baseId = this.id.replace(/_val$/, '');
+            if (typeof combineData === 'function') {
+                combineData(baseId);
+            }
+        });
+        return confirm('Apakah kamu yakin ingin menyimpan perubahan?');
+    }
+
     function updateMachineList() {
         var processCode = $('#process-txt').val();
         if(!processCode) return;
@@ -173,5 +185,6 @@
         });
     }
   </script>
+  <script src="<?= base_url('assets/js/form/test.js?v=' . (file_exists(FCPATH . 'assets/js/form/test.js') ? filemtime(FCPATH . 'assets/js/form/test.js') : '20261103')); ?>"></script>
 </main>
 <?= $this->endSection(); ?>
