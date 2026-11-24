@@ -41,9 +41,6 @@ class Auth extends BaseController
     /**
      * Memproses Data Form Login dari view (POST)
      */
-    /**
-     * Memproses Data Form Login dari view (POST)
-     */
     public function login()
     {
         // 1. Log bahwa fungsi login mulai dipanggil
@@ -75,8 +72,7 @@ class Auth extends BaseController
             
             $isAdmin = $this->AdminModel->getById($empid);
             if ($isAdmin) {
-                $result['isadmin'] = true;
-                $result['role']    = 'all';
+                $result['isadmin'] = $isAdmin;
                 log_message('info', 'Status User: ADMIN.');
             } else {
                 log_message('info', 'Status User: BUKAN ADMIN.');
@@ -92,7 +88,7 @@ class Auth extends BaseController
         }
         
         // 5. Log gagal karena data tidak cocok
-        log_message('error', 'Pencocokan GAGAL. ID atau password salah di database.');
+        log_message('error', 'Pencocokan GAGAL. ID atau password salah di database lokal.');
         return redirect()->to(base_url('login'))
             ->with('message', 'Invalid credentials, please check your Employee ID and Password.');
     }
