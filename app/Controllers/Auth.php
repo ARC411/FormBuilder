@@ -92,7 +92,7 @@ class Auth extends BaseController
         }
         
         // 5. Log gagal karena data tidak cocok
-        log_message('error', 'Pencocokan GAGAL. ID atau password salah di database lokal.');
+        log_message('error', 'Pencocokan GAGAL. ID atau password salah di database.');
         return redirect()->to(base_url('login'))
             ->with('message', 'Invalid credentials, please check your Employee ID and Password.');
     }
