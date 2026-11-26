@@ -85,8 +85,8 @@ $routes->get('history/data', 'History::getDataTable');
 // ==========================================================
 $routes->get('/approve', 'Approval::index');
 $routes->get('/approve-form', 'Approval::formApproval');
-$routes->match(['post', 'put', 'patch'], '/approve', 'Approval::updateApproval');
-$routes->match(['post', 'put', 'patch'], '/approve/(:any)', 'Approval::updateApproval');
+$routes->match(['POST', 'PUT', 'PATCH'], '/approve', 'Approval::updateApproval');
+$routes->match(['POST', 'PUT', 'PATCH'], '/approve/(:any)', 'Approval::updateApproval');
 $routes->get('/approval/history/(:any)', 'Approval::approvalById/$1');
 $routes->get('/approval/weekly', 'Approval::weekly');
 $routes->get('/approval/getWeeklyMachines', 'Approval::getWeeklyMachines');
@@ -162,11 +162,16 @@ $routes->post('form-builder/up-revisi', 'FormBuilder::upRevisi');
 $routes->post('form-builder/row-save', 'FormBuilder::saveMatrixRow');
 $routes->post('form-builder/row-delete', 'FormBuilder::deleteMatrixRow');
 $routes->post('form-builder/row-move', 'FormBuilder::moveMatrixRow');
+$routes->post('form-builder/param-move', 'FormBuilder::moveParameter');
+$routes->get('form-builder/preview', 'FormBuilder::previewForm');
+$routes->post('form-builder/clone-from', 'FormBuilder::cloneFromProcess');
+$routes->post('form-builder/restore-revisi', 'FormBuilder::restoreRevision');
 $routes->post('form-builder/save-sop-note', 'FormBuilder::saveSopNote');
 $routes->post('form-builder/add-table', 'FormBuilder::addTable');
 $routes->post('form-builder/delete-table', 'FormBuilder::deleteTable');
 $routes->post('form-builder/import-csv', 'FormBuilder::importCsv');
 $routes->get('form-builder/export-csv', 'FormBuilder::exportCsv');
+$routes->get('form-builder/export-hardcode', 'FormBuilder::exportHardcode');
 $routes->match(['GET', 'POST'], 'form-builder/render-input', 'FormBuilder::renderOperatorForm');
 
 // ==========================================================
