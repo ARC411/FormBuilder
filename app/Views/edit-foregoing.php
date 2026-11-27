@@ -2,6 +2,18 @@
 
 <?= $this->section('content'); ?>
 <main>
+<?php
+  $session = \Config\Services::session();
+  $isRegularOp = !(bool)$session->get('isadmin') && (stripos((string)$session->get('positionid'), 'operator') !== false);
+  $canEditHeader = !$isRegularOp;
+  $roAttr = $canEditHeader ? '' : 'readonly';
+  $editDateVal = !empty($alldata[0]['created_at']) ? date('Y-m-d', strtotime($alldata[0]['created_at'])) : date('Y-m-d');
+  $curShiftRaw = strtoupper(trim((string)($alldata[0]['shift'] ?? '')));
+  if ($curShiftRaw === '1') $curShiftRaw = 'A';
+  elseif ($curShiftRaw === '2') $curShiftRaw = 'B';
+  elseif ($curShiftRaw === '3') $curShiftRaw = 'C';
+  $shiftLockStyle = $canEditHeader ? '' : 'style="pointer-events:none; background-color:#e9ecef;"';
+?>
 
 <?= $this->include('layout/navbar'); ?>
 
@@ -24,7 +36,11 @@
           <div class="mb-3 row">
             <label for="date" class="col-sm-2 col-form-label">Date</label>
             <div class="col-sm-6">
-              <input type="text" class="form-control-plaintext" id="date" name="date" value="<?= !empty($alldata[0]['created_at']) ? date('Y-m-d', strtotime($alldata[0]['created_at'])) : date('Y-m-d'); ?>" readonly>
+              <?php if ($canEditHeader): ?>
+              <input type="date" class="form-control font-weight-bold" id="date" name="date" value="<?= $editDateVal ?>" required>
+              <?php else: ?>
+              <input type="text" class="form-control-plaintext" id="date" name="date" value="<?= $editDateVal ?>" readonly>
+              <?php endif; ?>
             </div>
           </div>
 
@@ -48,7 +64,7 @@
             <label for="model-txt" class="col-sm-2 col-form-label">Model Name</label>
             <div class="col-sm-6">
               <input type="hidden" class="form-control" id="model-txt" name="model-txt" value="<?= htmlspecialchars($alldata[0]["model"] ?? '') ?>">
-              <input type="text" class="form-control" id="model-txt-name" name="model-txt-name" value="<?= htmlspecialchars($alldata[0]["model"] ?? '') ?>" oninput="document.getElementById('model-txt').value = this.value.toUpperCase(); this.value = this.value.toUpperCase();">
+              <input type="text" class="form-control" id="model-txt-name" name="model-txt-name" value="<?= htmlspecialchars($alldata[0]["model"] ?? '') ?>" <?= $roAttr ?> <?= $canEditHeader ? 'oninput="document.getElementById(\'model-txt\').value = this.value.toUpperCase(); this.value = this.value.toUpperCase();"' : '' ?>>
             </div>
           </div>
 
@@ -64,14 +80,14 @@
           <div class="mb-3 row">
             <label for="lotno-txt" class="col-sm-2 col-form-label">Lot Number</label>
             <div class="col-sm-6">
-              <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" value="<?= htmlspecialchars($alldata[0]["lotno"] ?? '') ?>" onkeyup="this.value = this.value.toUpperCase()">
+              <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" value="<?= htmlspecialchars($alldata[0]["lotno"] ?? '') ?>" <?= $roAttr ?> <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : '' ?>>
             </div>
           </div>
 
           <div class="mb-3 row">
             <label for="machno-txt" class="col-sm-2 col-form-label">Machine Number</label>
             <div class="col-sm-6">
-              <input type="text" class="form-control" id="machno-txt" name="machno-txt" value="<?= htmlspecialchars($alldata[0]["machno"] ?? '') ?>">
+              <input type="text" class="form-control" id="machno-txt" name="machno-txt" value="<?= htmlspecialchars($alldata[0]["machno"] ?? '') ?>" <?= $roAttr ?>>
             </div>
           </div>
 
@@ -80,19 +96,24 @@
             <div class="col-sm-6">
               <div class="input-group mb-1" id="empid-div1">
                 <span class="input-group-text" id="basic-addon1">Emp. ID :</span>
-                <input type="text" class="form-control" id="empid-txt" value="<?= htmlspecialchars($alldata[0]["empid"] ?? '') ?>" name="empid-txt" onkeyup="empAuto('#empid-txt','#shift-txt','#group-txt','#name-txt','empid-lbl')" onkeydown="return (event.keyCode!=13);" placeholder="Masukkan ID dalam 6 digit" required>           
+                <input type="text" class="form-control" id="empid-txt" value="<?= htmlspecialchars($alldata[0]["empid"] ?? '') ?>" name="empid-txt" <?= $canEditHeader ? 'onkeyup="empAuto(\'#empid-txt\',\'#shift-txt\',\'#group-txt\',\'#name-txt\',\'empid-lbl\')" onkeydown="return (event.keyCode!=13);"' : 'readonly' ?> placeholder="Masukkan ID dalam 6 digit" required>           
               </div>
               <div class="input-group mb-1">
                 <span class="input-group-text" id="basic-addon3">Name--:</span>
-                <input type="text" class="form-control" id="name-txt" name="name-txt" value="<?= htmlspecialchars($alldata[0]["name"] ?? '') ?>" placeholder="Masukkan nama anda" onkeyup="this.value = this.value.toUpperCase()">
+                <input type="text" class="form-control" id="name-txt" name="name-txt" value="<?= htmlspecialchars($alldata[0]["name"] ?? '') ?>" placeholder="Masukkan nama anda" <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : 'readonly' ?>>
               </div>
-              <div class="input-group mb-1">
-                <span class="input-group-text" id="basic-addon2">Shift----:</span>
-                <input type="number" class="form-control" id="shift-txt" name="shift-txt" value="<?= htmlspecialchars($alldata[0]["shift"] ?? '') ?>" placeholder="1 atau 2 atau 3">
+              <div class="input-group mb-1 border rounded" style="border-color: #dc3545 !important; border-width: 2px !important;">
+                <span class="input-group-text text-danger font-weight-bold" id="basic-addon2" style="background-color: #fff5f5;">Shift----:</span>
+                <select class="form-control font-weight-bold" id="shift-txt" name="shift-txt" required <?= $shiftLockStyle ?>>
+                  <option value="">Pilih Shift (Wajib)</option>
+                  <option value="A" <?= $curShiftRaw === 'A' ? 'selected' : '' ?>>A (Pagi)</option>
+                  <option value="B" <?= $curShiftRaw === 'B' ? 'selected' : '' ?>>B (Sore)</option>
+                  <option value="C" <?= $curShiftRaw === 'C' ? 'selected' : '' ?>>C (Malam)</option>
+                </select>
               </div>
               <div class="input-group mb-1">
                 <span class="input-group-text" id="basic-addon3">Group--:</span>
-                <input type="text" class="form-control" id="group-txt" name="group-txt" value="<?= htmlspecialchars($alldata[0]["group"] ?? '') ?>" placeholder="Contoh: 1S2GW1" onkeyup="this.value = this.value.toUpperCase()">
+                <input type="text" class="form-control" id="group-txt" name="group-txt" value="<?= htmlspecialchars($alldata[0]["group"] ?? '') ?>" placeholder="Contoh: 1S2GW1" <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : 'readonly' ?>>
               </div>
             </div>
           </div>
@@ -157,7 +178,13 @@
                 data:"empid-txt=" + empid,
                 success: function(data)
                 {
-                    $(shiftTag).val(data.acc);
+                    if (data.acc && !$(shiftTag).val()) {
+                        var sv = data.acc.toString();
+                        if (sv === '1') $(shiftTag).val('A');
+                        else if (sv === '2') $(shiftTag).val('B');
+                        else if (sv === '3') $(shiftTag).val('C');
+                        else $(shiftTag).val(sv);
+                    }
                     $(empIdTag).val(data.empid);            
                     $(groupTag).val(data.groupid);
                     $(nameTag).val(data.name);

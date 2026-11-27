@@ -4,6 +4,10 @@
 <main>
 <?php
   $session = \Config\Services::session();
+  $isRegularOp = !(bool)$session->get('isadmin') && (stripos((string)$session->get('positionid'), 'operator') !== false);
+  $canEditHeader = !$isRegularOp;
+  $roAttr = $canEditHeader ? '' : 'readonly';
+  $editDateVal = !empty($alldata[0]['created_at']) ? date('Y-m-d', strtotime($alldata[0]['created_at'])) : date('Y-m-d');
 ?>
 
 <?= $this->include('layout/navbar'); ?>
@@ -35,8 +39,11 @@
             <div class="mb-3 row">
               <label for="date" class="col-sm-2 col-form-label">Date</label>
               <div class="col-sm-6">
-                <!-- Lock data tanpa css custom agar natural seperti view input -->
-                <input type="text" class="form-control" id="date" name="date" value="<?= !empty($alldata[0]['created_at']) ? date('Y-m-d', strtotime($alldata[0]['created_at'])) : date('Y-m-d'); ?>" readonly>
+                <?php if ($canEditHeader): ?>
+                <input type="date" class="form-control font-weight-bold" id="date" name="date" value="<?= $editDateVal ?>" required>
+                <?php else: ?>
+                <input type="text" class="form-control" id="date" name="date" value="<?= $editDateVal ?>" readonly>
+                <?php endif; ?>
               </div>
             </div>
 
@@ -60,7 +67,7 @@
               <label for="model-txt" class="col-sm-2 col-form-label">Model Name</label>
               <div class="col-sm-6">
                 <input type="hidden" id="model-txt" name="model-txt" value="<?php echo $alldata[0]["model"] ?? '' ?>" >
-                <input type="text" class="form-control" id="model-txt-name" name="model-txt-name" value="<?php echo $alldata[0]["model"] ?? '' ?>" readonly>
+                <input type="text" class="form-control" id="model-txt-name" name="model-txt-name" value="<?php echo $alldata[0]["model"] ?? '' ?>" <?= $roAttr ?> <?= $canEditHeader ? 'oninput="document.getElementById(\'model-txt\').value = this.value.toUpperCase(); this.value = this.value.toUpperCase();"' : '' ?>>
               </div>
             </div>
 
@@ -76,15 +83,14 @@
             <div class="mb-3 row">
               <label for="lotno-txt" class="col-sm-2 col-form-label">Lot Number</label>
               <div class="col-sm-6">
-                <!-- Lot & Machine di Complete dibuat readonly karena hanya melanjutkan -->
-                <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" value="<?php echo $alldata[0]["lotno"] ?? '' ?>" readonly>
+                <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" value="<?php echo $alldata[0]["lotno"] ?? '' ?>" <?= $roAttr ?> <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : '' ?>>
               </div>
             </div>
 
             <div class="mb-3 row">
               <label for="machno-txt" class="col-sm-2 col-form-label">Machine Number</label>
               <div class="col-sm-6">
-                <input type="text" class="form-control" id="machno-txt" name="machno-txt" value="<?php echo $alldata[0]["machno"] ?? '' ?>" readonly>
+                <input type="text" class="form-control" id="machno-txt" name="machno-txt" value="<?php echo $alldata[0]["machno"] ?? '' ?>" <?= $roAttr ?>>
               </div>
             </div>
 
@@ -156,16 +162,21 @@
                   $sel2B = ($shift2 === 'B' || $shift2 == '2') ? 'selected' : '';
                   $sel2C = ($shift2 === 'C' || $shift2 == '3') ? 'selected' : '';
 
+                                    $shiftLockStyle = $canEditHeader ? '' : 'style="pointer-events:none; background-color:#e9ecef;"';
+                  $empAutoAttr    = $canEditHeader ? 'onkeyup="empAuto(\'#empid-txt\',\'#shift-txt\',\'#group-txt\',\'#name-txt\',\'#position-txt\',\'empid-lbl\')" onkeydown="return (event.keyCode!=13);"' : 'readonly';
+                  $nameEditAttr   = $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : 'readonly';
+                  $groupEditAttr  = $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : 'readonly';
+
                   $html = <<< "EOT"
                     <label for="empid-txt" class="col-sm-2 col-form-label">Operator Start</label>
                       <div class="col-sm-6">
                         <div class="input-group mb-1" id="empid-div1">
                           <span class="input-group-text" id="basic-addon1">Emp. ID :</span>
-                          <input type="text" value="$empid" class="form-control" id="empid-txt" name="empid-txt" readonly required>            
+                          <input type="text" value="$empid" class="form-control" id="empid-txt" name="empid-txt" $empAutoAttr required>            
                         </div>
                         <div class="input-group mb-1">
                           <span class="input-group-text" id="basic-addon2">Name---:</span>
-                          <input type="text" value="$name" class="form-control" id="name-txt" name="name-txt" readonly>
+                          <input type="text" value="$name" class="form-control" id="name-txt" name="name-txt" $nameEditAttr>
                         </div>
                         <div class="input-group mb-1">
                           <span class="input-group-text" id="basic-addon3">Position:</span>
@@ -174,8 +185,7 @@
 
                         <div class="input-group mb-1 border rounded" style="border-color: #dc3545 !important; border-width: 2px !important;">
                             <span class="input-group-text text-danger font-weight-bold" id="basic-addon4" style="background-color: #fff5f5;">Shift----:</span>
-                            <!-- Dibuat readonly untuk Operator Start saat Edit/Complete -->
-                            <select class="form-control font-weight-bold" id="shift-txt" name="shift-txt" required style="pointer-events:none; background-color:#e9ecef;">
+                            <select class="form-control font-weight-bold" id="shift-txt" name="shift-txt" required $shiftLockStyle>
                                 <option value="A" $selA>A (Pagi)</option>
                                 <option value="B" $selB>B (Sore)</option>
                                 <option value="C" $selC>C (Malam)</option>
@@ -184,8 +194,7 @@
 
                         <div class="input-group mb-1">
                           <span class="input-group-text" id="basic-addon5">Group---:</span>
-                          <!-- Dibekukan untuk Operator Start -->
-                          <input type="text" value="$group" class="form-control" id="group-txt" name="group-txt" readonly>
+                          <input type="text" value="$group" class="form-control" id="group-txt" name="group-txt" $groupEditAttr>
                         </div>
                         <input type="hidden" name="name-operator" id="name-operator">
                       </div>

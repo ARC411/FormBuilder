@@ -19,6 +19,15 @@ class ProductionModel extends Model
             if ($db->tableExists($this->table) && !$db->fieldExists('work_date', $this->table)) {
                 $db->query("ALTER TABLE `production` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_prod_work_date` (`work_date`)");
             }
+            // Penyelarasan work_date Shift C dini hari (< 08:00 WIB) yang masih NULL atau belum mundur ke H-1
+            $db->query("UPDATE `production` 
+                        SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY) 
+                        WHERE (`shift` = 'C' OR `shift` = '3') 
+                          AND TIME(`created_at`) < '08:00:00' 
+                          AND (`work_date` IS NULL OR `work_date` = DATE(`created_at`))");
+            $db->query("UPDATE `production` 
+                        SET `work_date` = DATE(`created_at`) 
+                        WHERE `work_date` IS NULL");
             if ($db->tableExists($this->table) && !$db->fieldExists('weekly_id', $this->table)) {
                 $db->query("ALTER TABLE `production` ADD COLUMN `weekly_id` INT(11) UNSIGNED NULL DEFAULT NULL AFTER `revisi`, ADD INDEX `idx_prod_weekly_id` (`weekly_id`)");
             }
@@ -101,14 +110,16 @@ class ProductionModel extends Model
         $builder = $this->db->table('production')
             ->where('process', $process);
 
+        $workDateSql = getWorkDateSql('');
+
         // Filter tanggal berdasarkan tanggal operasional (work_date)
         if (!empty($dateStart)) {
             $startDateOnly = date('Y-m-d', strtotime($dateStart));
-            $builder->where("COALESCE(work_date, DATE(created_at)) >= '" . $startDateOnly . "'", null, false);
+            $builder->where($workDateSql . " >= '" . $startDateOnly . "'", null, false);
         }
         if (!empty($dateEnd)) {
             $endDateOnly = date('Y-m-d', strtotime($dateEnd));
-            $builder->where("COALESCE(work_date, DATE(created_at)) <= '" . $endDateOnly . "'", null, false);
+            $builder->where($workDateSql . " <= '" . $endDateOnly . "'", null, false);
         }
 
         if ($model !== '' && $model !== null) {
@@ -121,9 +132,11 @@ class ProductionModel extends Model
             $builder->where('machno', $machno);
         }
 
-        return $builder->orderBy('COALESCE(work_date, DATE(created_at)) ASC, created_at ASC', '', false)
+        $rows = $builder->orderBy($workDateSql . ' ASC, created_at ASC', '', false)
             ->get()
             ->getResultArray();
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function getLatestId()
@@ -145,7 +158,9 @@ class ProductionModel extends Model
                   WHERE pr.`number` = ? 
                   ORDER BY pr.`par001` ASC";
                   
-        return $this->query($query, [$number])->getResultArray();
+        $rows = $this->query($query, [$number])->getResultArray();
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function getApprovalData($status = "PENDING")
@@ -218,7 +233,9 @@ class ProductionModel extends Model
         }
 
         if ($result->par045 == 'Process Complete') {
-            unset($data['created_at']);
+            if (empty($data['created_at'])) {
+                unset($data['created_at']);
+            }
             $this->update($result->id, $data);
             return 'Update Production';
         }
@@ -229,7 +246,9 @@ class ProductionModel extends Model
         $data['name']   = $result->name;
         $data['par008'] = $result->par008;
         $data['par045'] = 'Process Complete';
-        unset($data['created_at']);
+        if (empty($data['created_at'])) {
+            unset($data['created_at']);
+        }
         $this->update($result->id, $data);
         return 'Add Production (Process Complete)';
     }

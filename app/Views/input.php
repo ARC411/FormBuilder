@@ -19,10 +19,12 @@
   <form name="checksheet" id="form-action" action="<?= base_url('input') ?>" method="POST" novalidate>
   <?= csrf_field(); ?>
   <?php
+    helper('workdate');
     $session = \Config\Services::session();
     $today = date('Y-m-d');
     $yesterday = date('Y-m-d', strtotime('-1 day'));
     $initialDate = $today;
+    $autoShift = function_exists('getAutoShift') ? getAutoShift() : 'A';
   ?>
 
     <div class="container-fluid">
@@ -176,13 +178,13 @@
                     <input type="text" class="form-control" id="position-txt" name="position-txt" value="<?= $session->get('positionid') ?>" readonly>
                   </div>
                   
-                  <div class="input-group mb-1 border rounded" style="border-color: #dc3545 !important; border-width: 2px !important;">
-                    <span class="input-group-text text-danger font-weight-bold" id="basic-addon2" style="background-color: #fff5f5;">Shift----:</span>
+                  <div class="input-group mb-1 border rounded" style="border-color: #0d6efd !important; border-width: 2px !important;">
+                    <span class="input-group-text text-primary font-weight-bold" id="basic-addon2" style="background-color: #f0f7ff;">Shift----:</span>
                     <select class="form-control font-weight-bold" id="shift-txt" name="shift-txt" required>
                         <option value="">Pilih Shift (Wajib)</option>
-                        <option value="A">A (Pagi)</option>
-                        <option value="B">B (Sore)</option>
-                        <option value="C">C (Malam)</option>
+                        <option value="A" <?= $autoShift === 'A' ? 'selected' : '' ?>>A (Pagi: 07:01 - 15:40)</option>
+                        <option value="B" <?= $autoShift === 'B' ? 'selected' : '' ?>>B (Sore: 15:41 - 23:20)</option>
+                        <option value="C" <?= $autoShift === 'C' ? 'selected' : '' ?>>C (Malam: 23:21 - 07:00)</option>
                     </select>
                   </div>
 
@@ -267,6 +269,9 @@ $(document).ready(function()
         updateMachine();
     });
 
+    if (!$('#shift-txt').val()) {
+        $('#shift-txt').val(getAutoShift());
+    }
     empAuto('#empid-txt','#shift-txt','#group-txt','#name-txt','empid-lbl');
 });
 
@@ -309,7 +314,25 @@ function checkSubmit() {
     });
 
     $('#form-input input[name="machno-txt"]').remove();
+    if (!$('#shift-txt').val()) {
+        $('#shift-txt').val(getAutoShift());
+    }
     return confirm('Apakah kamu yakin data Shift Karyawan & Tanggal Input sudah BENAR?');
+}
+
+function getAutoShift() {
+    var now = new Date();
+    var h = String(now.getHours()).padStart(2, '0');
+    var m = String(now.getMinutes()).padStart(2, '0');
+    var hi = h + ':' + m;
+
+    if (hi >= '07:01' && hi <= '15:40') {
+        return 'A';
+    }
+    if (hi >= '15:41' && hi <= '23:20') {
+        return 'B';
+    }
+    return 'C';
 }
 
 function empAuto(empIdTag, shiftTag, groupTag, nameTag, empIdlTag) {
@@ -318,20 +341,20 @@ function empAuto(empIdTag, shiftTag, groupTag, nameTag, empIdlTag) {
 
     var warn = $('#' + empIdlTag);
 
+    if (!$(shiftTag).val()) {
+        $(shiftTag).val(getAutoShift());
+    }
+
     $.getJSON("<?= base_url('home/ajaxAutofill') ?>", { 'empid-txt': empid })
         .done(function (d) {
             if (d.found) {
-                if (d.acc && !$(shiftTag).val()) {
-                    var shiftVal = d.acc.toString();
-                    if(shiftVal === '1') $(shiftTag).val('A');
-                    else if(shiftVal === '2') $(shiftTag).val('B');
-                    else if(shiftVal === '3') $(shiftTag).val('C');
-                    else $(shiftTag).val(shiftVal);
+                if (!$(shiftTag).val()) {
+                    $(shiftTag).val(getAutoShift());
                 }
                 if (d.groupid && !$(groupTag).val()) $(groupTag).val(d.groupid);
                 if (d.name && (!$(nameTag).val() || $(nameTag).val() === '-')) $(nameTag).val(d.name);
                 
-                if (d.acc && d.groupid) {
+                if ($(shiftTag).val() && d.groupid) {
                     warn.removeClass('visible').addClass('invisible');
                 } else {
                     warn.removeClass('invisible').addClass('visible');

@@ -49,6 +49,15 @@ class ForegoingModel extends Model
                     $db->query($sql);
                 }
             }
+            // Penyelarasan work_date Shift C dini hari (< 08:00 WIB) yang masih NULL atau belum mundur ke H-1
+            $db->query("UPDATE `foregoing` 
+                        SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY) 
+                        WHERE (`shift` = 'C' OR `shift` = '3') 
+                          AND TIME(`created_at`) < '08:00:00' 
+                          AND (`work_date` IS NULL OR `work_date` = DATE(`created_at`))");
+            $db->query("UPDATE `foregoing` 
+                        SET `work_date` = DATE(`created_at`) 
+                        WHERE `work_date` IS NULL");
         } catch (\Throwable $e) {
             // Abaikan jika kolom sudah ada
         }
@@ -88,6 +97,7 @@ class ForegoingModel extends Model
         }
         unset($r);
 
+        normalizeChecksheetData($rows);
         return $rows;
     }
 
@@ -217,7 +227,9 @@ class ForegoingModel extends Model
                 $data['reject_date'] = null;
             }
             $data['edit_status'] = 0;
-            unset($data['created_at']);
+            if (empty($data['created_at'])) {
+                unset($data['created_at']);
+            }
             $this->update($result->id, $data);
             return "Update foregoing";
         }
@@ -244,6 +256,7 @@ class ForegoingModel extends Model
     ) {
         $startDateOnly = empty($dateStart) ? '1970-01-01' : date('Y-m-d', strtotime($dateStart));
         $endDateOnly   = empty($dateEnd)   ? '2070-01-01' : date('Y-m-d', strtotime($dateEnd));
+        $workDateSql   = getWorkDateSql('s');
 
         $machnoCondition = "";
         if ($machno !== "" && $machno !== "ALL" && $machno !== "null" && $machno !== "-") {
@@ -268,14 +281,14 @@ class ForegoingModel extends Model
                   FROM `foregoing` as s 
                   INNER JOIN `proses` as p ON s.process = p.process_code 
                   INNER JOIN `device` as d ON p.device = d.code 
-                  WHERE COALESCE(s.work_date, DATE(s.created_at)) >= '" . $startDateOnly . "' 
-                  AND COALESCE(s.work_date, DATE(s.created_at)) <= '" . $endDateOnly . "' 
+                  WHERE " . $workDateSql . " >= '" . $startDateOnly . "' 
+                  AND " . $workDateSql . " <= '" . $endDateOnly . "' 
                   AND s.device LIKE '%" . $device . "%' 
                   AND s.process LIKE '%" . $process . "%'"
                   . $modelCondition
                   . $lotnoCondition
                   . $machnoCondition
-                  . " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC, s.number ASC, s.par000 ASC";
+                  . " ORDER BY " . $workDateSql . " ASC, s.created_at ASC, s.number ASC, s.par000 ASC";
 
         $rows = $this->query($query)->getResultArray();
         return $this->attachOperatorNames($rows);
