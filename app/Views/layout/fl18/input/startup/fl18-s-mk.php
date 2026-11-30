@@ -1,5 +1,21 @@
 <div class="table-responsive">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderStartupCheckSelect')) {
+    function renderStartupCheckSelect($id, $val = '-') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === '✔' || $val === 'V' || $val === 'OK') ? ' selected' : '';
+        $selNg   = ($val === '✖' || $val === 'X' || $val === 'NG') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select class="form-select text-center startup-select" id="' . $id . '" name="' . $id . '">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <input type="hidden" name="cnt-proses" value="1">
 <input type="hidden" id="number-edit" name="number-edit" value=<?php if(isset($alldata)){echo $number;} ?>>
     <table class="table table-striped-columns" >
@@ -31,72 +47,10 @@
                     <input class="form-control" type="number" step="0.000000001" onchange="changeRange('par002',25,35)" placeholder="" id="par002" name="par002" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par002'];} ?>>
                 </td>
                 <td>
-                    <select class="form-select" id="par003" name="par003">
-                    <?php if(isset($alldata)){
-                        if($alldata[0]["par003"]=="-"){
-                            echo '
-                            <option value="-" selected>-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else if($alldata[0]["par003"]=="V"){
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V" selected>V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else{
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X" selected>X</option>
-                            ';
-                        }
-                        }
-                        else{
-                        echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                        ';
-                    } ?>
-                </select>
+                    <?= renderStartupCheckSelect('par003', $alldata[0]['par003'] ?? '-'); ?>
             </td>
             <td>
-                <select class="form-select" id="par004" name="par004">
-                <?php if(isset($alldata)){
-                    if($alldata[0]["par004"]=="-"){
-                        echo '
-                        <option value="-" selected>-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else if($alldata[0]["par004"]=="V"){
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V" selected>V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else{
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X" selected>X</option>
-                        ';
-                    }
-                    }
-                    else{
-                    echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                    ';
-                } ?>
-                </select>
+                <?= renderStartupCheckSelect('par004', $alldata[0]['par004'] ?? '-'); ?>
             </td>
             <td >
                 <input class="form-control" type="text" id="par005" name="par005" placeholder="" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par005'];} ?>>
@@ -111,72 +65,10 @@
                     <input class="form-control" type="number" step="0.000000001" onchange="changeRange('par007',25,35)" placeholder="" id="par007" name="par007" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par007'];} ?>>
                 </td>
                 <td>
-                    <select class="form-select" id="par008" name="par008">
-                    <?php if(isset($alldata)){
-                        if($alldata[0]["par008"]=="-"){
-                            echo '
-                            <option value="-" selected>-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else if($alldata[0]["par008"]=="V"){
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V" selected>V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else{
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X" selected>X</option>
-                            ';
-                        }
-                        }
-                        else{
-                        echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                        ';
-                    } ?>
-                    </select>
+                    <?= renderStartupCheckSelect('par008', $alldata[0]['par008'] ?? '-'); ?>
                 </td>
                 <td>
-                    <select class="form-select" id="par009" name="par009">
-                    <?php if(isset($alldata)){
-                        if($alldata[0]["par009"]=="-"){
-                            echo '
-                            <option value="-" selected>-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else if($alldata[0]["par009"]=="V"){
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V" selected>V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else{
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X" selected>X</option>
-                            ';
-                        }
-                        }
-                        else{
-                        echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                        ';
-                    } ?>
-                    </select>
+                    <?= renderStartupCheckSelect('par009', $alldata[0]['par009'] ?? '-'); ?>
                 </td>
                 <td >
                     <input class="form-control" type="text" id="par010" name="par010" placeholder="" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par010'];} ?>>
@@ -191,72 +83,10 @@
                     <input class="form-control" type="number" step="0.000000001" onchange="changeRange('par012',25,35)" placeholder="" id="par012" name="par012" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par012'];} ?>>
                 </td>
                 <td>
-                    <select class="form-select" id="par013" name="par013">
-                    <?php if(isset($alldata)){
-                        if($alldata[0]["par013"]=="-"){
-                            echo '
-                            <option value="-" selected>-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else if($alldata[0]["par013"]=="V"){
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V" selected>V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else{
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X" selected>X</option>
-                            ';
-                        }
-                        }
-                        else{
-                        echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                        ';
-                    } ?>
-                    </select>
+                    <?= renderStartupCheckSelect('par013', $alldata[0]['par013'] ?? '-'); ?>
                 </td>
                 <td>
-                    <select class="form-select" id="par014" name="par014">
-                    <?php if(isset($alldata)){
-                        if($alldata[0]["par014"]=="-"){
-                            echo '
-                            <option value="-" selected>-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else if($alldata[0]["par014"]=="V"){
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V" selected>V</option>
-                            <option value="X">X</option>
-                            ';
-                        }
-                        else{
-                            echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X" selected>X</option>
-                            ';
-                        }
-                        }
-                        else{
-                        echo '
-                            <option value="-">-</option>
-                            <option value="V">V</option>
-                            <option value="X">X</option>
-                        ';
-                    } ?>
-                    </select>
+                    <?= renderStartupCheckSelect('par014', $alldata[0]['par014'] ?? '-'); ?>
                 </td>
                 <td >
                     <input class="form-control" type="text" id="par015" name="par015" placeholder="" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par015'];} ?>>

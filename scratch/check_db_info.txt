@@ -1,0 +1,8 @@
+$server = "192.168.132.36"
+$user = "admin"
+$pass = "SSItop123!"
+$db = "checksheet"
+
+# We can query MySQL via php or powershell mysql client if available, or write a php script that runs via web or CLI.
+# Wait, can we execute a curl or invoke-webrequest to a local endpoint or scratch script in public?
+# Or does the app have db access in index.php?

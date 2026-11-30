@@ -1,5 +1,15 @@
 <div class="table-responsive mt-3" id="sl33-s-cs">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $val === '✔' || $valStr === '✔' || $valStr === 'V' || $valStr === 'GO' || $valStr === 'PASS' || $valStr === 'CHECK' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $val === '✖' || $valStr === '✖' || $valStr === 'X' || $valStr === 'NOT') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <?php $lenData = count($alldata) ?>
 <input type="hidden" id="cnt-table" value="1">
 <table class="table table-bordered table-hover" id="table1">
@@ -106,7 +116,7 @@
             <td >Cleaning of machine <br> Membersihkan mesin</td>
             <td colspan="2">Bersihkan mesin dari stem atau cap yang terjatuh dan bersihkan dari debu/kotoran</td>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par010']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par010'] ?? '-'); ?></td>
             <?php } ?>
         </tr>
 

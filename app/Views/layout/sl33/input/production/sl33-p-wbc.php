@@ -1,5 +1,21 @@
 <div class="table-responsive" id="sl33-p-wbc">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNgSelect')) {
+    function renderOkNgSelect($id, $val = '-', $class = 'form-select text-center') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === 'OK' || $val === 'GO' || $val === 'PASS' || $val === '✔' || $val === 'V' || $val === 'CHECK' || $val === '0' || $val === '0.0' || $val === '0.00') ? ' selected' : '';
+        $selNg   = ($val === 'NG' || $val === 'NOT' || $val === '✖' || $val === 'X') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select id="' . $id . '" name="' . $id . '" class="' . $class . '">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <input type="hidden" name="cnt-proses" value="1">
 <input type="hidden" id="number-edit" name="number-edit" value=<?php if(isset($alldata)){echo $number;} ?>>
       <table class="table table-striped-columns" 
@@ -128,40 +144,7 @@
             <td>
               <input type="number" step="0.01" class="form-control" id="par018" name="par018" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par018'];} ?>>
             </td>
-            <td >
-                <select class="form-select" id="par037" name="par037">
-                <?php if(isset($alldata)){
-                    if($alldata[0]["par037"]=="-"){
-                        echo '
-                        <option value="-" selected>-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else if($alldata[0]["par037"]=="V"){
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V" selected>V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else{
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X" selected>X</option>
-                        ';
-                    }
-                    }
-                    else{
-                    echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                    ';
-                } ?>
-                </select>
-            </td>
+            <td><?= renderOkNgSelect('par037', $alldata[0]['par037'] ?? '-'); ?></td>
             <td>
               <input type="number" step="0.01" class="form-control" id="par019" name="par019" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par019'];} ?>>
             </td>
@@ -186,74 +169,8 @@
             <td>
               <input type="number" step="0.01" class="form-control" id="par026" name="par026" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par026'];} ?>>
             </td>
-            <td >
-                <select class="form-select" id="par038" name="par038">
-                <?php if(isset($alldata)){
-                    if($alldata[0]["par038"]=="-"){
-                        echo '
-                        <option value="-" selected>-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else if($alldata[0]["par038"]=="V"){
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V" selected>V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else{
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X" selected>X</option>
-                        ';
-                    }
-                    }
-                    else{
-                    echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                    ';
-                } ?>
-                </select>
-            </td>
-            <td >
-                <select class="form-select" id="par039" name="par039">
-                <?php if(isset($alldata)){
-                    if($alldata[0]["par039"]=="-"){
-                        echo '
-                        <option value="-" selected>-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else if($alldata[0]["par039"]=="V"){
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V" selected>V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else{
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X" selected>X</option>
-                        ';
-                    }
-                    }
-                    else{
-                    echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                    ';
-                } ?>
-                </select>
-            </td>
+            <td><?= renderOkNgSelect('par038', $alldata[0]['par038'] ?? '-'); ?></td>
+            <td><?= renderOkNgSelect('par039', $alldata[0]['par039'] ?? '-'); ?></td>
             <td>
               <input type="text" class="form-control" id="par005" name="par005" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par005'];} ?> >
             </td>

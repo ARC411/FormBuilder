@@ -1,12 +1,22 @@
 <div class="table-responsive mt-3" id="sl33-p-cs">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $val === '✔' || $valStr === '✔' || $valStr === 'V' || $valStr === 'GO' || $valStr === 'PASS' || $valStr === 'CHECK' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $val === '✖' || $valStr === '✖' || $valStr === 'X' || $valStr === 'NOT') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <input type="hidden" id="cnt-table" value="1">
   <table class="table table-bordered table-hover" <?php $selected_device = filter_input(INPUT_POST, 'device',	FILTER_SANITIZE_STRING, FILTER_REQUIRE_ARRAY
     ); if ($selected_device === "sl56"){echo "";}else{echo "";}; ?>
      id="table1">
     <thead align="center">
       <tr>
-        <th colspan="30" scope="col"><?php echo nl2br("CAP SEAL\n(Automatic Machine)")?></th>
+        <th colspan="30" scope="col"><?php echo nl2br("PRODUCTION CONTROL SHEET CAP SEAL\n(SINGLE LASER Ø 3.3)")?></th>
       </tr>
     </thead>
     <thead align="center">
@@ -54,7 +64,7 @@
     <tbody>
     <?php for($i = 0; $i < count($alldata); $i=$i+5) { ?>
       <tr>
-        <td><?= $i+1; ?></td>
+        <td><?= intdiv($i, 5) + 1; ?></td>
         <td ><?= (string)$alldata[$i]['name'];?></td>
           <td ><?= (string)$alldata[$i]['shift'] .' / '. (string)$alldata[$i]['group'];?></td>
           <td >
@@ -96,18 +106,18 @@
         <td><?= (string)$alldata[$i]['par014']; ?></td>
         <td><?= (string)$alldata[$i]['par015']; ?></td>
         <td><?= (string)$alldata[$i]['par002']; ?></td>
-        <td><?= (string)$alldata[$i]['par035']; ?></td>
-        <td><?= (string)$alldata[$i]['par036']; ?></td>
-        <td><?= (string)$alldata[$i]['par037']; ?></td>
-        <td><?= (string)$alldata[$i]['par038']; ?></td>
-        <td><?= (string)$alldata[$i]['par039']; ?></td>
-        <td><?= (string)$alldata[$i]['par040']; ?></td>
-        <td><?= (string)$alldata[$i]['par041']; ?></td>
-        <td><?= (string)$alldata[$i]['par042']; ?></td>
+        <td><?= renderOkNg($alldata[$i]['par035'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par036'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par037'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par038'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par039'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par040'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par041'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par042'] ?? '-'); ?></td>
         <td><?= (string)$alldata[$i]['par003']; ?></td>
         <td><?= (string)$alldata[$i]['par004']; ?></td>
-        <td><?= (string)$alldata[$i]['par005']; ?></td>
-        <td><?= (string)$alldata[$i]['par006']; ?></td>
+        <td><?= renderOkNg($alldata[$i]['par005'] ?? '-'); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par006'] ?? '-'); ?></td>
         <td><?= (string)$alldata[$i]['par016']; ?></td>
         <td><?= (string)$alldata[$i]['par017']; ?></td>
         <td><?= (string)$alldata[$i]['par007']; ?></td>

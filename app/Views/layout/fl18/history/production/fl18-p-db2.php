@@ -67,8 +67,8 @@
     if (!function_exists('renderOkNg')) {
         function renderOkNg($val) {
             $valStr = strtoupper(trim((string)$val));
-            if ($valStr === 'OK') return '<strong>&#10004;</strong>';
-            if ($valStr === 'NG') return '<strong>&#10008;</strong>';
+            if ($valStr === 'OK' || $valStr === '✔' || $valStr === 'V' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+            if ($valStr === 'NG' || $valStr === '✖' || $valStr === 'X') return '<strong>&#10008;</strong>';
             return $val !== '' ? $val : '-';
         }
     }

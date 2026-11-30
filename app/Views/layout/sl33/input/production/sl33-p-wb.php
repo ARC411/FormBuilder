@@ -1,5 +1,21 @@
-<div class="table-responsive">
+<div class="table-responsive" id="sl33-p-wb">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNgSelect')) {
+    function renderOkNgSelect($id, $val = '-', $class = 'form-select text-center') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === 'OK' || $val === 'GO' || $val === 'PASS' || $val === '✔' || $val === 'V' || $val === 'CHECK' || $val === '0' || $val === '0.0' || $val === '0.00') ? ' selected' : '';
+        $selNg   = ($val === 'NG' || $val === 'NOT' || $val === '✖' || $val === 'X') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select id="' . $id . '" name="' . $id . '" class="' . $class . '">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <input type="hidden" name="cnt-proses" value="2">
 <input type="hidden" id="number-edit" name="number-edit" value=<?php if(isset($alldata)){echo $number;} ?>>
     <table class="table table-striped-columns">
@@ -13,7 +29,14 @@
                 <th class="input-form" rowspan="3"  width="250px">Gold Wire Lot No.</th>
                 <th class="input-form" rowspan="3"  width="250px">Assy Lot No.</th>
                 <th class="input-form" colspan="4" scope="col" >Quantity</th>
-                <th class="input-form" colspan="4" scope="col" >Foregoing Inspection (40pcs/lot)</th>
+                <th class="input-form" colspan="4" scope="col" >
+                  <div class="d-flex justify-content-between align-items-center">
+                    <span>Foregoing Inspection (40pcs/lot)</span>
+                    <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size: 0.75rem;" onclick="setAllForegoingOk()" title="Set semua ke ✔ OK">
+                      <i class="bi bi-check-all"></i> Semua ✔ OK
+                    </button>
+                  </div>
+                </th>
             </tr>
         
             <tr>
@@ -50,138 +73,10 @@
             <td>
                 <input type="number" step="0.01" class="form-control" id="par016" name="par016" readonly <?php if(isset($alldata)){echo 'value='.$alldata[0]['par016'];} ?>>
             </td>
-            <td>
-                <select id="par004" name="par004" class="form-select">
-                <?php if(isset($alldata)){
-                  if($alldata[0]["par004"]=="-"){
-                    echo '
-                      <option value="-" selected>-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else if($alldata[0]["par004"]=="OK")
-                  {
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK" selected>OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else{
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG" selected>NG</option>
-                    ';
-                  }
-                }
-                else{
-                  echo '<option value="-">-</option>
-                  <option value="OK">OK</option>
-                  <option value="NG">NG</option>';
-                } ?>
-                </select>
-            </td>
-            <td>
-                <select id="par005" name="par005" class="form-select">
-                <?php if(isset($alldata)){
-                  if($alldata[0]["par005"]=="-"){
-                    echo '
-                      <option value="-" selected>-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else if($alldata[0]["par005"]=="OK")
-                  {
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK" selected>OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else{
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG" selected>NG</option>
-                    ';
-                  }
-                }
-                else{
-                  echo '<option value="-">-</option>
-                  <option value="OK">OK</option>
-                  <option value="NG">NG</option>';
-                } ?>
-                </select>
-            </td>
-            <td>
-                <select id="par006" name="par006" class="form-select">
-                <?php if(isset($alldata)){
-                  if($alldata[0]["par006"]=="-"){
-                    echo '
-                      <option value="-" selected>-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else if($alldata[0]["par006"]=="OK")
-                  {
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK" selected>OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else{
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG" selected>NG</option>
-                    ';
-                  }
-                }
-                else{
-                  echo '<option value="-">-</option>
-                  <option value="OK">OK</option>
-                  <option value="NG">NG</option>';
-                } ?>
-                </select>
-            </td>
-            <td>
-                <select id="par007" name="par007" class="form-select">
-                <?php if(isset($alldata)){
-                  if($alldata[0]["par007"]=="-"){
-                    echo '
-                      <option value="-" selected>-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else if($alldata[0]["par007"]=="OK")
-                  {
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK" selected>OK</option>
-                      <option value="NG">NG</option>
-                    ';
-                  }
-                  else{
-                    echo '
-                      <option value="-">-</option>
-                      <option value="OK">OK</option>
-                      <option value="NG" selected>NG</option>
-                    ';
-                  }
-                }
-                else{
-                  echo '<option value="-">-</option>
-                  <option value="OK">OK</option>
-                  <option value="NG">NG</option>';
-                } ?>
-                </select>
-            </td>
+            <td><?= renderOkNgSelect('par004', $alldata[0]['par004'] ?? '-', 'form-select foregoing-select text-center'); ?></td>
+            <td><?= renderOkNgSelect('par005', $alldata[0]['par005'] ?? '-', 'form-select foregoing-select text-center'); ?></td>
+            <td><?= renderOkNgSelect('par006', $alldata[0]['par006'] ?? '-', 'form-select foregoing-select text-center'); ?></td>
+            <td><?= renderOkNgSelect('par007', $alldata[0]['par007'] ?? '-', 'form-select foregoing-select text-center'); ?></td>
         </tbody>
         </table>
 
@@ -1560,3 +1455,11 @@
     </table>
 </div>
 </div>
+<script>
+function setAllForegoingOk() {
+    var selects = document.querySelectorAll('#sl33-p-wb .foregoing-select');
+    selects.forEach(function(sel) {
+        sel.value = '✔';
+    });
+}
+</script>
