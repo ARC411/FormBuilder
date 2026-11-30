@@ -464,10 +464,11 @@ class Production extends BaseController
             $workDate = calculateWorkDate($timeInDateTime, $startShift);
 
         $common = [
-            'number'       => $number,
-            'device'       => $req->getVar('device-txt'),
-            'model'        => $req->getVar('model-txt'),
-            'process'      => $req->getVar('process-txt'),
+            'number'         => $number,
+            'device'         => $req->getVar('device-txt'),
+            'model'          => $req->getVar('model-txt'),
+            'preset_variant' => trim((string)($req->getVar('preset_variant') ?? '')) ?: null,
+            'process'        => $req->getVar('process-txt'),
             'lotno'        => $req->getVar('lotno-txt'),
             'machno'       => $req->getVar('machno-txt'),
             'revisi'       => $req->getVar('revisi-txt') ?: null,

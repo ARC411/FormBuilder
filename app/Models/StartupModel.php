@@ -9,7 +9,7 @@ class StartupModel extends Model
     protected $table = 'startup';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'number','idcsheet','device','process','lotno','model','machno',
+        'number','idcsheet','device','process','lotno','model','preset_variant','machno',
         'empid','group','shift','work_date','par000','par001','par002','par003','par004',
         'par005','par006','par007','par008','par009','par010','par011','par012',
         'par013','par014','par015','par016','par017','par018','par019','par020',
@@ -517,9 +517,43 @@ class StartupModel extends Model
             $sql .= " AND s.machno = '" . $machno . "'";
         }
 
-        $sql .= " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC";
+        $sql .= " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.`number` ASC, CAST(s.`par000` AS UNSIGNED) ASC, s.created_at ASC";
 
         return $this->query($sql)->getResultArray();
+    }
+
+    /**
+     * Ambil seluruh baris slot (par000 = 1, 2, 3) milik lembar Estafet Harian aktif
+     * pada kombinasi (process, machno, work_date) tertentu.
+     */
+    public function getEstafetSheetRows(string $process, string $machno, string $workDate): array
+    {
+        $process  = trim($process);
+        $machno   = trim($machno);
+        $workDate = trim($workDate);
+        if ($process === '' || $machno === '' || $workDate === '') {
+            return [];
+        }
+
+        $latestHead = $this->db->table('startup')
+            ->select('number')
+            ->where('process', $process)
+            ->where('machno', $machno)
+            ->where('COALESCE(work_date, DATE(created_at)) =', $workDate)
+            ->orderBy('number', 'DESC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        if (empty($latestHead['number'])) {
+            return [];
+        }
+
+        return $this->db->table('startup')
+            ->where('number', (int)$latestHead['number'])
+            ->orderBy('CAST(par000 AS UNSIGNED)', 'ASC')
+            ->get()
+            ->getResultArray();
     }
 
     public function deleteByNumber($number)

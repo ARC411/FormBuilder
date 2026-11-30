@@ -380,9 +380,10 @@ class Foregoing extends BaseController
             $rowPayload = [
                 'number'  => $number,
                 'par000'  => $blockNo,
-                'device'  => (string)$this->request->getVar('device-txt'),
-                'model'   => (string)$this->request->getVar('model-txt'),
-                'process' => (string)$this->request->getVar('process-txt'),
+                'device'         => (string)$this->request->getVar('device-txt'),
+                'model'          => (string)$this->request->getVar('model-txt'),
+                'preset_variant' => trim((string)($this->request->getVar('preset_variant') ?? '')) ?: null,
+                'process'        => (string)$this->request->getVar('process-txt'),
                 'lotno'   => (string)$this->request->getVar('lotno-txt'),
                 'machno'  => (string)$this->request->getVar('machno-txt'),
                 'revisi'  => (string)($this->request->getVar('revisi-txt') ?: ''), // <-- Tambahkan baris ini

@@ -9,7 +9,7 @@ class ForegoingModel extends Model
     protected $table = 'foregoing';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'number', 'idcsheet', 'device', 'process', 'lotno', 'model', 'machno', 'empid', 'group', 'shift', 'work_date', 'name',
+        'number', 'idcsheet', 'device', 'process', 'lotno', 'model', 'preset_variant', 'machno', 'empid', 'group', 'shift', 'work_date', 'name',
         'par000', 'par001', 'par002', 'par003', 'par004', 'par005', 'par006', 'par007', 'par008',
         'par009', 'par010', 'par011', 'par012', 'par013', 'par014', 'par015', 'par016', 'par017', 'par018',
         'par019', 'par020', 'par021', 'par022', 'par023', 'par024', 'par025', 'par026', 'par027', 'par028',

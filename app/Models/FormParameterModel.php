@@ -25,6 +25,7 @@ class FormParameterModel extends Model
         'satuan_opsi',
         'is_readonly',
         'is_required',
+        'shift_rule',
         'is_exclusive',
         'rumus_otomatis',
         'standar_dinamis',

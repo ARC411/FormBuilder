@@ -36,7 +36,7 @@ class ProductionModel extends Model
     protected $table = 'production';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'id', 'number', 'device', 'process', 'model', 'lotno', 'machno',
+        'id', 'number', 'device', 'process', 'model', 'preset_variant', 'lotno', 'machno',
         'empid', 'group', 'shift', 'work_date', 'name', 'empid2', 'group2', 'shift2', 'name2', 'std_die_bond',
         'par001', 'par002', 'par003', 'par004', 'par005', 'par006', 'par007',
         'par008', 'par009', 'par010', 'par011', 'par012', 'par013', 'par014',

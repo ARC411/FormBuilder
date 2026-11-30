@@ -48,8 +48,28 @@ class ExcelGenerator
         $sheet = $spreadsheet->getActiveSheet();
         
         $tableStartRow = 6; 
-        $PER_PAGE = ($typeProcess === 'startup') ? 7 : 20; 
-        $dataColsCount = count($alldata ?? []);
+        $isAbcStartup = false;
+        if ($typeProcess === 'startup' && !empty($grid['origins'])) {
+            foreach ($grid['origins'] as $gRow) {
+                $firstDataCell = $gRow[$identityCols + 1] ?? null;
+                $secondDataCell = $gRow[$identityCols + 2] ?? null;
+                $thirdDataCell = $gRow[$identityCols + 3] ?? null;
+                if (
+                    $firstDataCell && $secondDataCell && $thirdDataCell &&
+                    trim(strip_tags((string)($firstDataCell['value'] ?? ''))) === 'A' &&
+                    trim(strip_tags((string)($secondDataCell['value'] ?? ''))) === 'B' &&
+                    trim(strip_tags((string)($thirdDataCell['value'] ?? ''))) === 'C'
+                ) {
+                    $isAbcStartup = true;
+                    break;
+                }
+            }
+        }
+
+        $PER_PAGE = ($typeProcess === 'startup') ? ($isAbcStartup ? 21 : 7) : 20; 
+        $dataColsCount = ($typeProcess === 'startup' && $isAbcStartup)
+            ? max(3, (int)(($grid['totalCols'] ?? ($identityCols + 3)) - $identityCols))
+            : count($alldata ?? []);
         $targetDataRowCount = 0;
 
         $startupColWidths = $this->getStartupColWidths($identityCols, $PER_PAGE);
@@ -453,8 +473,9 @@ class ExcelGenerator
         }
 
         $lastColIndex = $identityCols + 1 + $PER_PAGE;
+        $singleDataWidth = ($PER_PAGE >= 21) ? 9.5 : 29.0;
         for ($c = $identityCols + 2; $c <= $lastColIndex; $c++) {
-            $widths[$c] = 29.0;
+            $widths[$c] = $singleDataWidth;
         }
 
         return $widths;
@@ -686,114 +707,170 @@ class ExcelGenerator
 
         if (strtolower($typeProcess) === 'startup') {
             $dataColsCount = count($alldata);
-            $identityCols = max(1, $maxExistingCols - $dataColsCount);
-            
-            foreach ($trs as $tr) {
-                $firstCell = $tr->getElementsByTagName('td')->item(0) ?? $tr->getElementsByTagName('th')->item(0);
-                if ($firstCell) {
-                    $txt = strtolower(trim($firstCell->textContent));
-                    $isMetaRow = (
-                        strpos($txt, 'status approval') !== false ||
-                        strpos($txt, 'operator') !== false ||
-                        strpos($txt, 'approved by') !== false ||
-                        strpos($txt, 'checked') !== false
-                    );
-                    if ($isMetaRow) {
-                        $tr->parentNode->removeChild($tr);
+
+            // Deteksi akurat $identityCols langsung dari struktur header <thead> ("Hasil Start Up") atau baris Operator/Note,
+            // BUKAN dengan ($maxExistingCols - count($alldata)) yang meleset pada tabel 3-kolom A|B|C!
+            $detectedIdentityCols = null;
+            foreach ($trs as $trCheck) {
+                $sumBefore = 0;
+                foreach ($trCheck->childNodes as $chEl) {
+                    if (!($chEl instanceof \DOMElement)) continue;
+                    $tagL = strtolower($chEl->tagName);
+                    if ($tagL !== 'td' && $tagL !== 'th') continue;
+                    $txtC = strtolower(trim($chEl->textContent));
+                    if (strpos($txtC, 'hasil start up') !== false || strpos($txtC, 'hasil startup') !== false) {
+                        if ($sumBefore > 0) {
+                            $detectedIdentityCols = $sumBefore;
+                            break 2;
+                        }
+                    }
+                    $sumBefore += max(1, (int)($chEl->getAttribute('colspan') ?: 1));
+                }
+            }
+            if ($detectedIdentityCols === null) {
+                foreach ($trs as $trCheck) {
+                    $fc = $trCheck->getElementsByTagName('td')->item(0);
+                    if ($fc) {
+                        $tL = strtolower(trim($fc->textContent));
+                        if ($tL === 'operator' || strpos($tL, 'note') === 0) {
+                            $cs = (int)($fc->getAttribute('colspan') ?: 1);
+                            if ($cs >= 2) {
+                                $detectedIdentityCols = $cs;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            $identityCols = ($detectedIdentityCols !== null) ? $detectedIdentityCols : max(1, $maxExistingCols - $dataColsCount);
+
+            // Deteksi apakah tabel Startup ini menggunakan layout 3 kolom Estafet (A | B | C)
+            $isAbcStartupDom = false;
+            foreach ($trs as $trCheck) {
+                $cellTexts = [];
+                foreach ($trCheck->childNodes as $chEl) {
+                    if ($chEl instanceof \DOMElement && in_array(strtolower($chEl->tagName), ['td', 'th'], true)) {
+                        $cellTexts[] = trim($chEl->textContent);
+                    }
+                }
+                for ($k = 0; $k <= count($cellTexts) - 3; $k++) {
+                    if ($cellTexts[$k] === 'A' && $cellTexts[$k + 1] === 'B' && $cellTexts[$k + 2] === 'C') {
+                        $isAbcStartupDom = true;
+                        break 2;
                     }
                 }
             }
 
-            $trs = $table->getElementsByTagName('tr');
-            $noteTr = null;
-            foreach ($trs as $tr) {
-                if (stripos($tr->textContent, 'Note') !== false) {
-                    $noteTr = $tr;
-                    break;
-                }
-            }
-
-            if ($noteTr) {
-                $getVal = function($item, $keys) {
-                    if (is_array($item)) {
-                        foreach ($keys as $k) {
-                            if (isset($item[$k]) && $item[$k] !== '') {
-                                return $item[$k];
-                            }
-                        }
-                    } elseif (is_object($item)) {
-                        foreach ($keys as $k) {
-                            if (isset($item->$k) && $item->$k !== '') {
-                                return $item->$k;
-                            }
-                        }
-                    }
-                    return '-';
-                };
-
-                $PER_PAGE = 7;
-                $totalPages = max(1, (int) ceil($dataColsCount / $PER_PAGE));
-                $targetCols = $totalPages * $PER_PAGE;
-
-                $opTr = $doc->createElement('tr');
-                $tdOpLbl = $doc->createElement('td', 'Operator');
-                $tdOpLbl->setAttribute('colspan', (string) $identityCols);
-                $opTr->appendChild($tdOpLbl);
-
-                for ($i = 0; $i < $targetCols; $i++) {
-                    if (isset($alldata[$i])) {
-                        $opKeys = ['empid', 'operator', 'created_by', 'name'];
-                        $opEmpId = $getVal($alldata[$i], $opKeys);
-                        $tdOpData = $doc->createElement('td', htmlspecialchars((string) $opEmpId));
-                    } else {
-                        $tdOpData = $doc->createElement('td', '-');
-                    }
-                    $opTr->appendChild($tdOpData);
-                }
-                $noteTr->parentNode->insertBefore($opTr, $noteTr);
-
-                $appTr = $doc->createElement('tr');
-                $tdAppLbl = $doc->createElement('td', 'Checked by');
-                $tdAppLbl->setAttribute('colspan', (string) $identityCols);
-                $appTr->appendChild($tdAppLbl);
-
-                for ($i = 0; $i < $targetCols; $i++) {
-                    if (isset($alldata[$i])) {
-                        $stKeys = ['status', 'status_approval', 'is_approved', 'approval'];
-                        $rawStatus = (string) $getVal($alldata[$i], $stKeys);
-                        $status = strtolower(trim($rawStatus));
-                        $isApproved = (
-                            $status !== '-' &&
-                            $status !== '' &&
-                            (strpos($status, 'approve') !== false || strpos($status, 'bypass') !== false || strpos($status, 'check') !== false)
+            // Pada tabel Startup 3 kolom A|B|C dinamis, baris Operator (3 kolom A|B|C) & Checked (colspan=3)
+            // sudah disusun presisi oleh history_table_dynamic.php — JANGAN dihapus/digeser!
+            if (!$isAbcStartupDom) {
+                foreach ($trs as $tr) {
+                    $firstCell = $tr->getElementsByTagName('td')->item(0) ?? $tr->getElementsByTagName('th')->item(0);
+                    if ($firstCell) {
+                        $txt = strtolower(trim($firstCell->textContent));
+                        $isMetaRow = (
+                            strpos($txt, 'status approval') !== false ||
+                            strpos($txt, 'operator') !== false ||
+                            strpos($txt, 'approved by') !== false ||
+                            strpos($txt, 'checked') !== false
                         );
-                        if ($isApproved) {
-                            $spv = $getVal($alldata[$i], ['supervisor']);
-                            $ldr = $getVal($alldata[$i], ['leader']);
-                            $frm = $getVal($alldata[$i], ['foreman']);
-                            
-                            if ($spv !== '-') {
-                                $appText = trim($spv) . "\n(Supervisor)";
-                            } elseif ($ldr !== '-') {
-                                $appText = trim($ldr) . "\n(Leader)";
-                            } elseif ($frm !== '-') {
-                                $appText = trim($frm) . "\n(Foreman)";
-                            } else {
-                                $cleanStatus = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
-                                $appText = !empty($cleanStatus) ? trim($cleanStatus) : 'Approved';
-                            }
+                        if ($isMetaRow) {
+                            $tr->parentNode->removeChild($tr);
+                        }
+                    }
+                }
 
-                            $tdAppData = $doc->createElement('td');
-                            $tdAppData->appendChild($doc->createTextNode($appText));
+                $trs = $table->getElementsByTagName('tr');
+                $noteTr = null;
+                foreach ($trs as $tr) {
+                    if (stripos($tr->textContent, 'Note') !== false) {
+                        $noteTr = $tr;
+                        break;
+                    }
+                }
+
+                if ($noteTr) {
+                    $getVal = function($item, $keys) {
+                        if (is_array($item)) {
+                            foreach ($keys as $k) {
+                                if (isset($item[$k]) && $item[$k] !== '') {
+                                    return $item[$k];
+                                }
+                            }
+                        } elseif (is_object($item)) {
+                            foreach ($keys as $k) {
+                                if (isset($item->$k) && $item->$k !== '') {
+                                    return $item->$k;
+                                }
+                            }
+                        }
+                        return '-';
+                    };
+
+                    $PER_PAGE = 7;
+                    $totalPages = max(1, (int) ceil($dataColsCount / $PER_PAGE));
+                    $targetCols = $totalPages * $PER_PAGE;
+
+                    $opTr = $doc->createElement('tr');
+                    $tdOpLbl = $doc->createElement('td', 'Operator');
+                    $tdOpLbl->setAttribute('colspan', (string) $identityCols);
+                    $opTr->appendChild($tdOpLbl);
+
+                    for ($i = 0; $i < $targetCols; $i++) {
+                        if (isset($alldata[$i])) {
+                            $opKeys = ['empid', 'operator', 'created_by', 'name'];
+                            $opEmpId = $getVal($alldata[$i], $opKeys);
+                            $tdOpData = $doc->createElement('td', htmlspecialchars((string) $opEmpId));
+                        } else {
+                            $tdOpData = $doc->createElement('td', '-');
+                        }
+                        $opTr->appendChild($tdOpData);
+                    }
+                    $noteTr->parentNode->insertBefore($opTr, $noteTr);
+
+                    $appTr = $doc->createElement('tr');
+                    $tdAppLbl = $doc->createElement('td', 'Checked by');
+                    $tdAppLbl->setAttribute('colspan', (string) $identityCols);
+                    $appTr->appendChild($tdAppLbl);
+
+                    for ($i = 0; $i < $targetCols; $i++) {
+                        if (isset($alldata[$i])) {
+                            $stKeys = ['status', 'status_approval', 'is_approved', 'approval'];
+                            $rawStatus = (string) $getVal($alldata[$i], $stKeys);
+                            $status = strtolower(trim($rawStatus));
+                            $isApproved = (
+                                $status !== '-' &&
+                                $status !== '' &&
+                                (strpos($status, 'approve') !== false || strpos($status, 'bypass') !== false || strpos($status, 'check') !== false)
+                            );
+                            if ($isApproved) {
+                                $spv = $getVal($alldata[$i], ['supervisor']);
+                                $ldr = $getVal($alldata[$i], ['leader']);
+                                $frm = $getVal($alldata[$i], ['foreman']);
+                                
+                                if ($spv !== '-') {
+                                    $appText = trim($spv) . "\n(Supervisor)";
+                                } elseif ($ldr !== '-') {
+                                    $appText = trim($ldr) . "\n(Leader)";
+                                } elseif ($frm !== '-') {
+                                    $appText = trim($frm) . "\n(Foreman)";
+                                } else {
+                                    $cleanStatus = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
+                                    $appText = !empty($cleanStatus) ? trim($cleanStatus) : 'Approved';
+                                }
+
+                                $tdAppData = $doc->createElement('td');
+                                $tdAppData->appendChild($doc->createTextNode($appText));
+                            } else {
+                                $tdAppData = $doc->createElement('td', '-');
+                            }
                         } else {
                             $tdAppData = $doc->createElement('td', '-');
                         }
-                    } else {
-                        $tdAppData = $doc->createElement('td', '-');
+                        $appTr->appendChild($tdAppData);
                     }
-                    $appTr->appendChild($tdAppData);
+                    $noteTr->parentNode->insertBefore($appTr, $noteTr);
                 }
-                $noteTr->parentNode->insertBefore($appTr, $noteTr);
             }
         } else {
             $identityCols = 4;
@@ -1001,21 +1078,36 @@ class ExcelGenerator
         $lastKopRow = ($r5 !== null) ? $r5 : ($r4 + 1);
 
         if ($typeProcess === 'startup') {
-            $docMidLetter = Coordinate::stringFromColumnIndex($docStartCol + 1);
+            $spanCols          = $chunkEndCol - $docStartCol + 1;
+            $labelCols         = ($spanCols >= 4) ? (int) floor($spanCols / 2) : 1;
+            $docLabelEndLetter = Coordinate::stringFromColumnIndex($docStartCol + $labelCols - 1);
+            $docMidLetter      = Coordinate::stringFromColumnIndex($docStartCol + $labelCols);
 
-            $sheet->setCellValue($docStartLetter . $r1, "Doc No."); 
+            $sheet->setCellValue($docStartLetter . $r1, "Doc No.");
+            if ($labelCols > 1) {
+                $sheet->mergeCells($docStartLetter . $r1 . ":" . $docLabelEndLetter . $r1);
+            }
             $sheet->setCellValue($docMidLetter . $r1, ": " . $docNoClean);
             $sheet->mergeCells($docMidLetter . $r1 . ":" . $docEndLetter . $r1);
 
-            $sheet->setCellValue($docStartLetter . $r2, "Revisi");       
+            $sheet->setCellValue($docStartLetter . $r2, "Revisi");
+            if ($labelCols > 1) {
+                $sheet->mergeCells($docStartLetter . $r2 . ":" . $docLabelEndLetter . $r2);
+            }
             $sheet->setCellValue($docMidLetter . $r2, ": " . $revisiClean);
             $sheet->mergeCells($docMidLetter . $r2 . ":" . $docEndLetter . $r2);
 
-            $sheet->setCellValue($docStartLetter . $r3, "Berlaku");      
+            $sheet->setCellValue($docStartLetter . $r3, "Berlaku");
+            if ($labelCols > 1) {
+                $sheet->mergeCells($docStartLetter . $r3 . ":" . $docLabelEndLetter . $r3);
+            }
             $sheet->setCellValue($docMidLetter . $r3, ": " . $tglBerlaku);
             $sheet->mergeCells($docMidLetter . $r3 . ":" . $docEndLetter . $r3);
 
             $sheet->setCellValue($docStartLetter . $r4, "QC");
+            if ($labelCols > 1) {
+                $sheet->mergeCells($docStartLetter . $r4 . ":" . $docLabelEndLetter . $r4);
+            }
             $sheet->setCellValue($docMidLetter . $r4, "Production");
             $sheet->mergeCells($docMidLetter . $r4 . ":" . $docEndLetter . $r4);
             $sheet->getStyle($docStartLetter . $r4 . ":" . $docEndLetter . $r4)
@@ -1041,6 +1133,9 @@ class ExcelGenerator
             }
 
             $sheet->setCellValue($docStartLetter . $lastKopRow, $qcBox);
+            if ($labelCols > 1) {
+                $sheet->mergeCells($docStartLetter . $lastKopRow . ":" . $docLabelEndLetter . $lastKopRow);
+            }
             $sheet->setCellValue($docMidLetter . $lastKopRow, $prodBox);
             $sheet->mergeCells($docMidLetter . $lastKopRow . ":" . $docEndLetter . $lastKopRow);
             $sheet->getStyle($docStartLetter . $lastKopRow . ":" . $docEndLetter . $lastKopRow)
@@ -1279,8 +1374,8 @@ class ExcelGenerator
         
         $chunkStartCol = $kopEndColIndex + 1;
         $chunkEndCol = ($identityCols + 1) + $PER_PAGE; 
-        // UPDATE: Kop kanan sekarang hanya memakan 2 kolom terakhir (K dan L)
-        $docStartCol = $chunkEndCol - 1; 
+        // Kop kanan memakan 2 kolom hari terakhir (atau 6 sub-kolom jika mode 21 sub-kolom A-B-C)
+        $docStartCol = ($PER_PAGE >= 21) ? ($chunkEndCol - 5) : ($chunkEndCol - 1); 
 
         $this->drawCenterAndRightKopSurat(
             $sheet, $r1, $r2, $r3, $r4,
@@ -1334,7 +1429,8 @@ class ExcelGenerator
             $massiveHeaderCell = null;
             if (isset($origins[$r][$identityCols + 1])) {
                 $checkCell = $origins[$r][$identityCols + 1];
-                if (($checkCell['isHeader'] ?? false) && ($checkCell['colspan'] ?? 1) > 2) {
+                $checkTxt  = trim(strip_tags((string)($checkCell['value'] ?? '')));
+                if (($checkCell['isHeader'] ?? false) && ($r <= 2 || stripos($checkTxt, 'Hasil Start Up') !== false)) {
                     $massiveHeaderCell = $checkCell;
                 }
             }
@@ -1400,6 +1496,34 @@ class ExcelGenerator
                     $dataIndex += $actualColspan;
                 } else {
                     if (empty($grid['occupied'][$r][$gridColIndex])) {
+                        $tplFirst = $origins[$r][$identityCols + 1] ?? null;
+                        $tplVal   = trim(strip_tags((string)($tplFirst['value'] ?? '')));
+                        $tplSpan  = (int)($tplFirst['colspan'] ?? 1);
+
+                        if ($PER_PAGE >= 21 && $tplSpan === 3 && (($dataIndex - 1) % 3 === 0) && ($dataIndex + 2 <= $PER_PAGE)) {
+                            $isHdrPad = !empty($tplFirst['isHeader']);
+                            $sheet->setCellValue($coord, $isHdrPad ? '' : '-');
+                            $endPadLetter = Coordinate::stringFromColumnIndex($targetCol + 2);
+                            $sheet->mergeCells($coord . ":" . $endPadLetter . $targetRow);
+                            $stylePad = $sheet->getStyle($coord);
+                            $stylePad->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                            if ($isHdrPad) {
+                                $stylePad->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                            }
+                            $dataIndex += 3;
+                            continue;
+                        } elseif ($PER_PAGE >= 21 && $tplVal === 'A') {
+                            $abcMap = [0 => 'A', 1 => 'B', 2 => 'C'];
+                            $abcChar = $abcMap[($dataIndex - 1) % 3] ?? '-';
+                            $sheet->setCellValue($coord, $abcChar);
+                            $styleAbc = $sheet->getStyle($coord);
+                            $styleAbc->getFont()->setBold(true);
+                            $styleAbc->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                            $styleAbc->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                            $dataIndex++;
+                            continue;
+                        }
+
                         $sheet->setCellValue($coord, '-');
                         $sheet->getStyle($coord)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
                     }

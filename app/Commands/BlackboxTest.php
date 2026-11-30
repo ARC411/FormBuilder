@@ -1379,10 +1379,10 @@ class BlackboxTest extends BaseCommand
 
         // Pastikan sample data menghormati batas negatif -80 & satuan_opsi 0.6~1.0 N (tidak ada sel merah #dc3545 di preview normal!)
         $noRedSample  = (stripos($stHiH, 'color: #dc3545; font-weight: bold;') === false);
-        // Pastikan baris Judgment tidak double & bernilai ✔
-        $noDupJudgRow = (stripos($stHiH, 'Judgement Start Up') === false && stripos($stHiH, 'Judgment Start Up *') !== false);
-        $noFalseRedX  = ($noRedSample && strpos($stHiH, '&#10004;') !== false && strpos($stHiH, '&#10008;') === false);
-        // Uji kebalikannya: Jika data aktual memiliki nilai merah di luar batas (par025 = 0 > -80), Judgment WAJIB berubah jadi ✗ (&#10008;)!
+        // Pastikan Judgment default 'Judgment Start Up *' TIDAK muncul paksa, hanya 'Judgement Start Up' dari Form Builder yang tampil (tidak double!)
+        $noDupJudgRow = (stripos($stHiH, 'Judgement Start Up') !== false && stripos($stHiH, 'Judgment Start Up *') === false);
+        $noFalseRedX  = ($noRedSample && strpos($stHiH, 'bg-success') !== false && strpos($stHiH, 'bg-danger') === false);
+        // Uji kebalikannya: Jika data aktual memiliki nilai merah di luar batas (par025 = 0 > -80), Judgment dari Form Builder WAJIB berubah jadi ✖ (bg-danger)!
         $fbCtrl     = new \App\Controllers\FormBuilder();
         $ngHistHtml = $fbCtrl->renderDetailTableByRows('tst9-s-fbstartup', 'startup', [[
             'number'     => 999888,
@@ -1392,10 +1392,17 @@ class BlackboxTest extends BaseCommand
             'created_at' => date('Y-m-d H:i:s'),
             'par025'     => '0',      // 0 > -80 -> MERAH (NG)!
             'par030'     => '0.8 N',  // OK
-            'par031'     => '✔',      // Sengaja stale ✔ -> harus dikoreksi otomatis jadi ✗!
+            'par031'     => '✔',      // Sengaja stale ✔ -> harus dikoreksi otomatis jadi ✖!
             'par032'     => '-',
         ]]);
-        $redForcesNg = (strpos($ngHistHtml, '&#10008;') !== false && strpos($ngHistHtml, '&#10004;') === false);
+        $redForcesNg = (strpos($ngHistHtml, 'bg-danger') !== false && strpos($ngHistHtml, 'bg-success') === false);
+
+        // Uji juga jika parameter Judgment dihapus dari Form Builder -> History Startup TIDAK BOLEH memunculkan baris Judgment default!
+        $db->table('form_parameters')->where('revision_id', $sbStRevId)->where('kolom_db', 'par031')->delete();
+        $rNoJudgPrev = $this->httpRequest('GET', '/form-builder/preview?revision_id=' . $sbStRevId);
+        $jNoJudgPrev = json_decode($rNoJudgPrev['body'], true);
+        $noJudgHiH   = (string)($jNoJudgPrev['history_html'] ?? '');
+        $noDefaultJudgWhenAbsent = (stripos($noJudgHiH, 'Judgment Start Up') === false && stripos($noJudgHiH, 'Judgement Start Up') === false);
         // Pastikan Note # bersih (-), Standby JS aktif, Clone 3 tingkat, & Dropdown Target Evaluasi (.sel-node-eval-mode) tersedia
         $noteClean    = (preg_match('/Note\s*#.*?<td[^>]*>-<\/td>/is', $stHiH) === 1);
         $hasStandbyJs = (strpos($stInH, 'applyContainerStandbyMode') !== false && strpos($stInH, 'data-is-note="1"') !== false);
@@ -1417,7 +1424,7 @@ class BlackboxTest extends BaseCommand
         exec($phpBin . ' -l ' . escapeshellarg($tmpStH) . ' 2>&1', $oSt, $rcStHi);
         @unlink($tmpStH);
 
-        $ok = ($noDupJudgRow && $noFalseRedX && $redForcesNg && $noteClean && $hasStandbyJs && $has3StepClone && $rcStHi === 0);
+        $ok = ($noDupJudgRow && $noDefaultJudgWhenAbsent && $noFalseRedX && $redForcesNg && $noteClean && $hasStandbyJs && $has3StepClone && $rcStHi === 0);
         $this->record(
             'TC-FMB-10',
             'Form Builder',
@@ -1431,7 +1438,333 @@ class BlackboxTest extends BaseCommand
             $t0
         );
 
+        // TC-FMB-11: Thinker (Smart Importer CSV/Excel/PDF, 4-Level Tree FF-WB-009, Preset Varian Chip, & Jadwal Shift)
+        $t0       = microtime(true);
+        $importer = new \App\Libraries\SmartFormImporter();
+
+        // 1. Uji Smart Parser pada CSV Dokumen Pabrik Mentah (seperti FF-WB-009 lengkap dgn Kop, 4-level Bonding, Keterangan, & Referensi Chip)
+        $rawFactoryCsv = implode("\r\n", [
+            'Perusahaan,PT. FOXCONN TECHNOLOGIES INDONESIA',
+            'No. Dokumen,FF-WB-009',
+            'Time,"No 1 ~ 3 satu kali/hari awal shift A, No.4 ~ 6 setiap shift"',
+            '',
+            'No,Start Up Check Item,Standard / Komponen,Parameter,Posisi,Sen - Shift A,Sen - Shift B',
+            ',Tanggal (dd/mm/yy),,,,"Sen, / /",',
+            '1,*Checking of gold wire route,Lap & bersihkan wire guide,,,,',
+            '2,@Checking of Air Pressure,0.35 ~ 0.45 Mpa,,,,',
+            '4,@ Capilary usage count,600.000 point,,,,',
+            '5,@ Checking og bonding parameter,LD,Us-Pwr,Pad,,',
+            '5,@ Checking og bonding parameter,LD,Us-Pwr,Lead,,',
+            '5,@ Checking og bonding parameter,Sic Mount,Us-Pwr,Pad,,',
+            '6,@ Checking of Temperature (PV),Temperature PV : 175 ~ 185 °C,,,,',
+            ',Σ Judgment Start Up : OK atau NG,,,,,',
+            ',Note,,,,,',
+            ',Operator,,,,,',
+            'Keterangan',
+            '@,Isi kolom tsb dengan nilai di mesin',
+            '*,Beri tanda V jika OK dan X jika NG',
+            'Referensi Bonding Parameter',
+            'Model,Bonding Parameter,LD - Pad,LD - Lead,SubMount - Pad',
+            'Normal Chip,Us-Pwr,40 ~ 60,50 ~ 70,45 ~ 65',
+            'Shrink Chip,Us-Pwr,25 ~ 45,50 ~ 70,25 ~ 45',
+        ]);
+        $tmpRawCsv = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_raw_factory.csv';
+        file_put_contents($tmpRawCsv, $rawFactoryCsv);
+        $parsedRaw = $importer->parseUploadedFile($tmpRawCsv, 'csv', 'startup');
+        @unlink($tmpRawCsv);
+
+        // 2. Uji baca Excel (.xlsx) asli menggunakan PhpSpreadsheet
+        $tmpXlsx = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_factory.xlsx';
+        $sp      = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sh      = $sp->getActiveSheet();
+        $sh->setCellValue('A1', 'No');
+        $sh->setCellValue('B1', 'Start Up Check Item');
+        $sh->setCellValue('C1', 'Standard');
+        $sh->setCellValue('A2', '1');
+        $sh->setCellValue('B2', '@ Air Pressure');
+        $sh->setCellValue('C2', '0.35 ~ 0.45 MPa');
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($sp))->save($tmpXlsx);
+        $parsedXlsx = $importer->parseUploadedFile($tmpXlsx, 'xlsx', 'startup');
+        @unlink($tmpXlsx);
+
+        // 3. Uji baca PDF (.pdf) digital hasil generate Dompdf
+        $tmpPdf = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_factory.pdf';
+        $dompdf = new \Dompdf\Dompdf();
+        $dompdf->loadHtml('<table><tr><th>No</th><th>Start Up Check Item</th><th>Standard</th></tr><tr><td>1</td><td>* Cleaning Machine</td><td>Bersihkan mesin</td></tr></table>');
+        $dompdf->render();
+        file_put_contents($tmpPdf, $dompdf->output());
+        $parsedPdf = $importer->parseUploadedFile($tmpPdf, 'pdf', 'startup');
+        @unlink($tmpPdf);
+
+        // 4. Terapkan hasil Smart Parse ke sandbox tst9-s-fbstartup via endpoint POST /form-builder/apply-upload & cek Preset Varian + Shift Rule di Preview!
+        $rApply = $this->httpRequest('POST', '/form-builder/apply-upload', [
+            'revision_id'   => $sbStRevId,
+            'import_mode'   => 'replace',
+            'items_json'    => json_encode($parsedRaw['items'], JSON_UNESCAPED_UNICODE),
+            'catatan_sop'   => $parsedRaw['catatan_sop'] ?? '',
+            'preset_config' => json_encode($parsedRaw['preset_config'], JSON_UNESCAPED_UNICODE),
+        ]);
+        $jApply = json_decode($rApply['body'], true);
+
+        $rWbPrev = $this->httpRequest('GET', '/form-builder/preview?revision_id=' . $sbStRevId);
+        $jWbPrev = json_decode($rWbPrev['body'], true);
+        $wbInH   = (string)($jWbPrev['input_html'] ?? '');
+        $wbHiH   = (string)($jWbPrev['history_html'] ?? '');
+
+        $rawDetectedOk = ($parsedRaw['format_detected'] === 'raw_factory_document'
+            && !empty($parsedRaw['catatan_sop'])
+            && !empty($parsedRaw['preset_config']['options'])
+            && count($parsedRaw['preset_config']['options']) === 2);
+        $xlsxAndPdfOk  = (!empty($parsedXlsx['items']) && !empty($parsedPdf['items']));
+        $presetAndShiftRendered = (($jApply['status'] ?? '') === 'success'
+            && strpos($wbInH, 'dyn-preset-variant-selector') !== false
+            && strpos($wbInH, 'Shrink Chip') !== false
+            && strpos($wbInH, 'data-shift-rule="shift_a"') !== false
+            && strpos($wbHiH, 'Shift A') !== false
+            && strpos($wbHiH, 'Shift B') !== false);
+
+        $ok11 = ($rawDetectedOk && $xlsxAndPdfOk && $presetAndShiftRendered);
+        $this->record(
+            'TC-FMB-11',
+            'Form Builder',
+            'Thinker (Smart Import CSV/XLSX/PDF, Preset Varian, & Shift)',
+            'Smart Import Dokumen Pabrik (`.csv`, `.xlsx`, `.pdf`), Pohon 4-Tingkat `FF-WB-009`, Preset Varian Chip, & Jadwal Shift A',
+            'Parse CSV Mentah + `.xlsx` + `.pdf` -> POST `/form-builder/apply-upload` -> Cek Preview Varian & `shift_a`',
+            '`FF-WB-009` (`LD/Sic Mount -> Us-Pwr -> Pad/Lead`, `600.000 point`, `Normal/Shrink Chip`)',
+            'CSV/Excel/PDF terbaca akurat, `600.000` jadi `600000`, dropdown `Normal/Shrink Chip` & atribut `shift_a` aktif',
+            sprintf('RawCSV=%s, XLSX+PDF=%s, Preset+Shift=%s', $rawDetectedOk ? 'OK' : 'ERR', $xlsxAndPdfOk ? 'OK' : 'ERR', $presetAndShiftRendered ? 'OK' : 'ERR'),
+            $ok11,
+            $t0
+        );
+
+        // TC-FMB-12: Thinker (Non-Destructive Preset Toggle + Estafet Harian 3 Kolom A-B-C Anti-Tumpang Tindih)
+        $t0 = microtime(true);
+
+        // 1. Uji Non-Destructive Toggle pada Preset Varian (dimatikan enabled=0 -> daftar varian TIDAK terhapus!)
+        $rSavePresetOff = $this->httpRequest('POST', '/form-builder/save-preset-config', [
+            'revision_id'   => $sbStRevId,
+            'preset_config' => json_encode([
+                'enabled'        => 0,
+                'category_type'  => 'custom',
+                'label_dropdown' => 'Pilih Varian Bonding',
+                'options'        => [
+                    ['name' => 'Normal Chip', 'rules' => ['par005' => ['active' => 1, 'min' => 40, 'max' => 60]]],
+                    ['name' => 'Shrink Chip', 'rules' => ['par005' => ['active' => 1, 'min' => 25, 'max' => 45]]],
+                ],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+        $jPresetOff = json_decode($rSavePresetOff['body'], true);
+        $presetKeptWhenOff = (($jPresetOff['status'] ?? '') === 'success'
+            && isset($jPresetOff['preset_config']['options'])
+            && count($jPresetOff['preset_config']['options']) === 2
+            && (int)($jPresetOff['preset_config']['enabled'] ?? 1) === 0);
+
+        // 2. Bangun struktur Startup 3 Kolom (split_abc) pada tst9-s-fbstartup (No.1 Harian, No.2 Pecah A|B|C, No.3 Harian, Judgment, Note)
+        $abcItems = [
+            ['table_index' => 1, 'urutan' => '1', 'parent_urutan' => '', 'nama_parameter' => '* Gold Wire Route', 'kolom_db' => 'par001', 'tipe_input' => 'dropdown_ok_ng', 'shift_rule' => 'shift_a', 'is_required' => 1],
+            ['table_index' => 1, 'urutan' => '2', 'parent_urutan' => '', 'nama_parameter' => '@ Bonding Parameter', 'kolom_db' => '', 'tipe_input' => '', 'shift_rule' => 'split_abc'],
+            ['table_index' => 1, 'urutan' => '3', 'parent_urutan' => '2', 'nama_parameter' => 'LD Pad', 'kolom_db' => 'par004', 'tipe_input' => 'number', 'batas_min' => 40, 'batas_max' => 60, 'shift_rule' => 'all', 'is_required' => 1],
+            ['table_index' => 1, 'urutan' => '4', 'parent_urutan' => '', 'nama_parameter' => '* Heater Plate', 'kolom_db' => 'par018', 'tipe_input' => 'dropdown_ok_ng', 'shift_rule' => 'shift_a', 'is_required' => 1],
+            ['table_index' => 1, 'urutan' => '5', 'parent_urutan' => '', 'nama_parameter' => 'Judgment Start Up', 'kolom_db' => 'par020', 'tipe_input' => 'auto_judgment', 'target_evaluasi' => '*', 'shift_rule' => 'all', 'is_readonly' => 1],
+            ['table_index' => 1, 'urutan' => '6', 'parent_urutan' => '', 'nama_parameter' => 'Note #', 'kolom_db' => 'par021', 'tipe_input' => 'text', 'shift_rule' => 'all'],
+        ];
+        $this->httpRequest('POST', '/form-builder/apply-upload', [
+            'revision_id' => $sbStRevId,
+            'import_mode' => 'replace',
+            'items_json'  => json_encode($abcItems, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        // Pastikan proses tst9-s-fbstartup terdaftar sementara di tabel proses & device agar endpoint History / Startup berjalan penuh
+        $db->table('device')->ignore(true)->insert(['code' => 'tst9', 'name' => 'Test Smoke Device']);
+        $db->table('proses')->where('process_code', 'tst9-s-fbstartup')->delete();
+        $db->table('proses')->insert([
+            'device'       => 'tst9',
+            'process_code' => 'tst9-s-fbstartup',
+            'name'         => 'Wire Bond Estafet Smoke',
+            'type'         => 'startup',
+            'docno'        => 'FF-WB-009',
+            'revisi'       => '03',
+            'berlaku'      => date('Y-m-d'),
+        ]);
+        $db->table('startup')->where('process', 'tst9-s-fbstartup')->delete();
+
+        // 3. Cek Render Input Operator (harus memiliki baris A|B|C otomatis, colspan=3 untuk harian, dan par004a/b/c)
+        $rInpAbc = $this->httpRequest('GET', '/form-builder/render-input?device=tst9&process=tst9-s-fbstartup&doc_type=startup');
+        $jInpAbc = json_decode($rInpAbc['body'], true);
+        $inpAbcHtml = (string)($jInpAbc['html'] ?? '');
+        $inpAbcUiOk = (strpos($inpAbcHtml, 'id="is-split-abc-form"') !== false
+            && strpos($inpAbcHtml, 'id="par004a"') !== false
+            && strpos($inpAbcHtml, 'id="par004b"') !== false
+            && strpos($inpAbcHtml, 'id="par004c"') !== false
+            && strpos($inpAbcHtml, 'estafet-abc-header-row') !== false);
+
+        // Aktifkan kembali Preset Varian (enabled=1) untuk menguji pemisahan preset_variant vs model & baris varian di History/Excel
+        $this->httpRequest('POST', '/form-builder/save-preset-config', [
+            'revision_id'   => $sbStRevId,
+            'preset_config' => json_encode([
+                'enabled'        => 1,
+                'category_type'  => 'custom',
+                'label_dropdown' => 'Pilih Varian Bonding',
+                'options'        => [
+                    ['name' => 'Normal Chip', 'rules' => ['par004' => ['active' => 1, 'min' => 40, 'max' => 60]]],
+                    ['name' => 'Shrink Chip', 'rules' => ['par004' => ['active' => 1, 'min' => 25, 'max' => 45]]],
+                ],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+
+        // 4. Simulasi Submit Giliran 1 (Pagi / Shift A dengan Normal Chip) -> tanpa mengisi B & C!
+        $todayStr = date('Y-m-d');
+        $this->httpRequest('POST', '/startup', [
+            'cnt-proses'     => '3',
+            'is_split_abc'   => '1',
+            'estafet_slot'   => 'A',
+            'device-txt'     => 'tst9',
+            'process-txt'    => 'tst9-s-fbstartup',
+            'machno-txt'     => 'MCH-SMOKE-99',
+            'lotno-txt'      => 'SMOKE-TEST-LOT-999',
+            'preset_variant' => 'Normal Chip',
+            'revisi-txt'     => '0',
+            'empid-txt'      => '002234',
+            'name-txt'       => 'Operator Pagi',
+            'shift-txt'      => 'A',
+            'group-txt'      => '1S',
+            'date'           => $todayStr,
+            'par001'         => '✔',
+            'par004a'        => '48',
+            'par018'         => '✔',
+            'par020'         => '✔',
+            'par021'         => '-',
+        ]);
+
+        $rState1 = $this->httpRequest('GET', '/startup/estafet-state?process=tst9-s-fbstartup&machno=MCH-SMOKE-99&date=' . $todayStr);
+        $jState1 = json_decode($rState1['body'], true);
+        $stateAfterAOk = (($jState1['exists'] ?? false) === true
+            && ($jState1['next_slot'] ?? '') === 'B'
+            && ($jState1['filled_slots'] ?? []) === ['A']
+            && ($jState1['model'] ?? '') === ''
+            && ($jState1['slots_data']['A']['_preset_variant'] ?? '') === 'Normal Chip'
+            && ($jState1['slots_data']['A']['par004'] ?? '') === '48');
+
+        // 5. Simulasi Submit Giliran 2 (Sore / Shift B dengan Shrink Chip, SENGAJA kirim shift-txt='A' seolah lupa ganti shift!)
+        $sheetNum = (int)($jState1['number'] ?? 0);
+        $this->httpRequest('POST', '/startup', [
+            'cnt-proses'     => '3',
+            'is_split_abc'   => '1',
+            'estafet_number' => (string)$sheetNum,
+            'estafet_slot'   => 'B',
+            'device-txt'     => 'tst9',
+            'process-txt'    => 'tst9-s-fbstartup',
+            'machno-txt'     => 'MCH-SMOKE-99',
+            'lotno-txt'      => 'SMOKE-TEST-LOT-999',
+            'preset_variant' => 'Shrink Chip',
+            'revisi-txt'     => '0',
+            'empid-txt'      => '002273',
+            'name-txt'       => 'Operator Sore',
+            'shift-txt'      => 'A', // <-- Simulasi human error lupa ganti shift!
+            'group-txt'      => '2S',
+            'date'           => $todayStr,
+            'par004a'        => '48',
+            'par004b'        => '32',
+            'par020'         => '✔',
+            'par021'         => 'Estafet Sore OK',
+        ]);
+
+        $rState2 = $this->httpRequest('GET', '/startup/estafet-state?process=tst9-s-fbstartup&machno=MCH-SMOKE-99&date=' . $todayStr);
+        $jState2 = json_decode($rState2['body'], true);
+        $antiCollisionOk = (($jState2['next_slot'] ?? '') === 'C'
+            && ($jState2['filled_slots'] ?? []) === ['A', 'B']
+            && ($jState2['model'] ?? '') === ''
+            && ($jState2['slots_data']['A']['par004'] ?? '') === '48'
+            && ($jState2['slots_data']['A']['_empid'] ?? '') === '002234'
+            && ($jState2['slots_data']['A']['_preset_variant'] ?? '') === 'Normal Chip'
+            && ($jState2['slots_data']['B']['par004'] ?? '') === '32'
+            && ($jState2['slots_data']['B']['_empid'] ?? '') === '002273'
+            && ($jState2['slots_data']['B']['_preset_variant'] ?? '') === 'Shrink Chip');
+
+        // 6. Cek Tabel History (harus ada baris Varian Bonding -> Normal Chip | Shrink Chip & 32 tidak merah!), Export Excel 21-kolom presisi, & Hardcode Compiler
+        $rHistAbc = $this->httpRequest('GET', '/history/data?typeProcess=startup&process=tst9-s-fbstartup&device=tst9&dateStart=' . $todayStr . '&dateEnd=' . $todayStr . '&machno=MCH-SMOKE-99');
+        $histAbcBody = $rHistAbc['body'];
+        $histAbcOk = ($rHistAbc['code'] === 200
+            && strpos($histAbcBody, 'colspan="3"') !== false
+            && strpos($histAbcBody, 'Varian Bonding') !== false
+            && strpos($histAbcBody, 'Normal Chip') !== false
+            && strpos($histAbcBody, 'Shrink Chip') !== false
+            && strpos($histAbcBody, '>48<') !== false
+            && strpos($histAbcBody, '>32<') !== false
+            && strpos($histAbcBody, '>A<') !== false
+            && strpos($histAbcBody, '>B<') !== false
+            && strpos($histAbcBody, '>C<') !== false);
+
+        // 7. Uji langsung file binary Export Excel (.xlsx) untuk form Estafet A|B|C (cek koordinat kolom Operator & Varian agar 0% offside!)
+        $rXlsAbc = $this->httpRequest('GET', '/history/exportExcel?typeProcess=startup&process=tst9-s-fbstartup&device=tst9&dateStart=' . $todayStr . '&dateEnd=' . $todayStr . '&machno=MCH-SMOKE-99');
+        $xlsAbcOk = false;
+        if ($rXlsAbc['code'] === 200 && str_starts_with($rXlsAbc['body'], 'PK')) {
+            $tmpXlsAbc = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_estafet_export.xlsx';
+            file_put_contents($tmpXlsAbc, $rXlsAbc['body']);
+            try {
+                $spAbc = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmpXlsAbc);
+                $shAbc = $spAbc->getActiveSheet();
+                $foundAbcAligned = false;
+                $foundOpAligned  = false;
+                $foundVarAligned = false;
+                // Identity cols = 3 (No, Item, Standard) -> Excel cols B(2), C(3), D(4) => First Data Col A = E(5), B = F(6), C = G(7)
+                for ($rr = 1; $rr <= $shAbc->getHighestRow(); $rr++) {
+                    $cE = trim((string)$shAbc->getCell('E' . $rr)->getValue());
+                    $cF = trim((string)$shAbc->getCell('F' . $rr)->getValue());
+                    $cG = trim((string)$shAbc->getCell('G' . $rr)->getValue());
+                    $cB = trim((string)$shAbc->getCell('B' . $rr)->getValue());
+                    if ($cE === 'A' && $cF === 'B' && $cG === 'C') {
+                        $foundAbcAligned = true;
+                    }
+                    if ($cB === 'Varian Bonding' && $cE === 'Normal Chip' && $cF === 'Shrink Chip') {
+                        $foundVarAligned = true;
+                    }
+                    if ($cB === 'Operator' && $cE === '002234' && $cF === '002273') {
+                        $foundOpAligned = true;
+                    }
+                }
+                $xlsAbcOk = ($foundAbcAligned && $foundVarAligned && $foundOpAligned);
+            } catch (\Throwable $e) {
+                $xlsAbcOk = false;
+            }
+            @unlink($tmpXlsAbc);
+        }
+
+        // 8. Cek UI Master Machine memiliki Cascading Filter seragam (#filterDevice, #filterProcessName, #filterProcessCode)
+        $rMachUi  = $this->httpRequest('GET', '/machine');
+        $machUiOk = ($rMachUi['code'] === 200
+            && strpos($rMachUi['body'], 'id="filterDevice"') !== false
+            && strpos($rMachUi['body'], 'id="filterProcessName"') !== false
+            && strpos($rMachUi['body'], 'id="filterProcessCode"') !== false);
+
+        $rHcAbc = $this->httpRequest('GET', '/form-builder/export-hardcode?revision_id=' . $sbStRevId);
+        $jHcAbc = json_decode($rHcAbc['body'], true);
+        $tmpHcIn = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_hc_abc_in.php';
+        $tmpHcHi = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_hc_abc_hi.php';
+        file_put_contents($tmpHcIn, (string)($jHcAbc['input_code'] ?? ''));
+        file_put_contents($tmpHcHi, (string)($jHcAbc['history_code'] ?? ''));
+        exec($phpBin . ' -l ' . escapeshellarg($tmpHcIn) . ' 2>&1', $oA1, $rcAbcIn);
+        exec($phpBin . ' -l ' . escapeshellarg($tmpHcHi) . ' 2>&1', $oA2, $rcAbcHi);
+        @unlink($tmpHcIn);
+        @unlink($tmpHcHi);
+
+        $ok12 = ($presetKeptWhenOff && $inpAbcUiOk && $stateAfterAOk && $antiCollisionOk && $histAbcOk && $xlsAbcOk && $machUiOk && $rcAbcIn === 0 && $rcAbcHi === 0);
+        $this->record(
+            'TC-FMB-12',
+            'Form Builder & Startup',
+            'Thinker (Estafet A-B-C, Preset Variant Terpisah, Excel, & Machine Filter)',
+            'Preset Non-Destruktif & Terpisah dari Model, Estafet `A -> B -> C`, Baris Chip di History/Excel 21-Kolom Presisi, & Filter Master Machine',
+            'Submit `A` (Normal Chip) & `B` (Shrink Chip) -> Verifikasi `model=""`, `preset_variant` per shift, koordinat `.xlsx`, & filter `/machine`',
+            '`A: Normal Chip (48)`, `B: Shrink Chip (32, shift-txt=A)`',
+            '`model` bersih, `preset_variant` terpisah & tampil per shift di History + Excel tanpa offside, filter Machine seragam',
+            sprintf('PresetSafe=%s, Estafet+Var=%s, Hist=%s, ExcelAligned=%s, MachFilter=%s', $presetKeptWhenOff ? 'OK' : 'ERR', ($stateAfterAOk && $antiCollisionOk) ? 'OK' : 'ERR', $histAbcOk ? 'OK' : 'ERR', $xlsAbcOk ? 'OK' : 'ERR', $machUiOk ? 'OK' : 'ERR'),
+            $ok12,
+            $t0
+        );
+
         // Bersihkan sandbox tst9-p-fbtest & tst9-s-fbstartup segera setelah selesai
+        $db->table('startup')->where('process', 'tst9-s-fbstartup')->delete();
+        $db->table('proses')->where('process_code', 'tst9-s-fbstartup')->delete();
         $cleanupRevs = $db->table('form_revisions')->whereIn('process_code', ['tst9-p-fbtest', 'tst9-s-fbstartup'])->get()->getResultArray();
         if (!empty($cleanupRevs)) {
             $cIds = array_column($cleanupRevs, 'id');
@@ -1641,6 +1974,8 @@ class BlackboxTest extends BaseCommand
         try {
             $db->table('production')->where('lotno', 'SMOKE-TEST-LOT-999')->delete();
             $db->table('startup')->where('lotno', 'SMOKE-TEST-LOT-999')->delete();
+            $db->table('startup')->where('process', 'tst9-s-fbstartup')->delete();
+            $db->table('proses')->where('process_code', 'tst9-s-fbstartup')->delete();
             $db->table('foregoing')->where('lotno', 'SMOKE-TEST-LOT-999')->delete();
             $db->table('device')->where('code', 'tst9')->delete();
             $db->table('machine_list')->where('machine_name', 'MCH-SMOKE-99')->delete();

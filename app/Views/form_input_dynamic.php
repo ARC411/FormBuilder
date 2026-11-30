@@ -71,24 +71,26 @@ if (!function_exists('opSplitValUnit')) {
 }
 
 if (!function_exists('opRenderActiveInput')) {
-    function opRenderActiveInput($leaf, $kategori_form, $alldata = null, $rowIdx = 0, $exclusiveMap = [], $dynamicStdTargetMap = [], $colHeaderName = '') {
-        $colDb = trim((string)($leaf['kolom_db'] ?? ''));
+    function opRenderActiveInput($leaf, $kategori_form, $alldata = null, $rowIdx = 0, $exclusiveMap = [], $dynamicStdTargetMap = [], $colHeaderName = '', $colSuffix = '') {
+        $rawColDb = trim((string)($leaf['kolom_db'] ?? ''));
 
         // Jika ini adalah kolom teks statis pada tabel mendatar (Contoh: "Start up Checking Item" / "Standard" di Burn In)
-        if ($colDb === '' || ($leaf['tipe_input'] ?? '') === 'header_only') {
+        if ($rawColDb === '' || ($leaf['tipe_input'] ?? '') === 'header_only') {
             $staticTxt = trim((string)($leaf['standar_nilai'] ?? ''));
             return $staticTxt !== '' ? '<div class="fw-semibold text-wrap" style="min-width: 120px;">' . nl2br(esc($staticTxt)) . '</div>' : '<span class="text-muted">-</span>';
         }
 
+        $baseCol = preg_replace('/[a-z]$/i', '', $rawColDb);
+        $colDb   = ($colSuffix !== '' && $baseCol !== '') ? (strtolower($baseCol) . strtolower($colSuffix)) : $rawColDb;
+
         $val = '';
-        $baseCol = preg_replace('/[a-z]$/i', '', $colDb);
         if (is_array($alldata)) {
             if (isset($alldata[$rowIdx][$colDb])) {
                 $val = $alldata[$rowIdx][$colDb];
             } elseif (isset($alldata[$rowIdx][$baseCol])) {
                 $val = $alldata[$rowIdx][$baseCol];
-            } elseif (isset($alldata[0][$colDb])) {
-                $val = $alldata[0][$colDb];
+            } elseif ($rowIdx === 0 && isset($alldata[0][$rawColDb])) {
+                $val = $alldata[0][$rawColDb];
             }
         }
 
@@ -97,6 +99,9 @@ if (!function_exists('opRenderActiveInput')) {
         $isReadonly = !empty($leaf['is_readonly']);
 
         $exclGroup = $exclusiveMap[$leaf['id']] ?? '';
+        if ($exclGroup !== '' && $colSuffix !== '') {
+            $exclGroup .= '_' . strtolower($colSuffix);
+        }
         $dynStdId  = $dynamicStdTargetMap[$leaf['id']] ?? '';
 
         $exclAttr   = $exclGroup ? 'data-exclusive-group="'.esc($exclGroup).'"' : '';
@@ -135,10 +140,14 @@ if (!function_exists('opRenderActiveInput')) {
         $roStyle = $isReadonly ? 'background-color: #e9ecef;' : '';
         $isRequired = (!$isReadonly && !empty($leaf['is_required']));
         $reqAttr    = $isRequired ? 'required data-is-required="1"' : '';
-        $leafNameLw = strtolower(trim((string)($leaf['nama_parameter'] ?? $colHeaderName)));
+        $shiftRule   = strtolower(trim((string)($leaf['shift_rule'] ?? 'all')));
+        $shiftAttr   = ($shiftRule !== '' && $shiftRule !== 'all' && $shiftRule !== 'split_abc') ? 'data-shift-rule="'.esc($shiftRule).'"' : '';
+        $leafNameLw  = strtolower(trim((string)($leaf['nama_parameter'] ?? $colHeaderName)));
         $isNoteField = (strpos($leafNameLw, 'note') !== false || strpos($leafNameLw, 'catatan') !== false);
-        $noteAttr   = $isNoteField ? 'data-is-note="1"' : '';
-        $extraInputAttrs = trim($exclAttr . ' ' . $reqAttr . ' ' . $noteAttr);
+        $noteAttr    = $isNoteField ? 'data-is-note="1"' : '';
+        $slotTag     = $colSuffix !== '' ? strtoupper($colSuffix) : 'DAILY';
+        $baseColAttr = 'data-base-col="'.esc(strtolower($baseCol)).'" data-estafet-slot="'.esc($slotTag).'"';
+        $extraInputAttrs = trim($exclAttr . ' ' . $reqAttr . ' ' . $shiftAttr . ' ' . $noteAttr . ' ' . $baseColAttr);
 
         $html = '';
 
@@ -209,7 +218,7 @@ if (!function_exists('opRenderActiveInput')) {
             $html .= '<input type="text" class="form-control text-center fw-bold dyn-input-el dyn-auto-judgment" '
                    . 'id="'.esc($colDb).'" name="'.esc($colDb).'" value="'.esc($dispVal).'" '
                    . 'data-target-eval="'.esc($targetEval).'" readonly '
-                   . 'style="min-width: 80px; font-size: 1.15rem; background-color: '.$bgCol.'; color: '.$txtCol.'; border-color: '.$borderCol.'; cursor: not-allowed;" '.$exclAttr.'>';
+                   . 'style="min-width: 80px; font-size: 1.15rem; background-color: '.$bgCol.'; color: '.$txtCol.'; border-color: '.$borderCol.'; cursor: not-allowed;" '.$exclAttr.' '.$baseColAttr.'>';
         }
         // 4. TIPE WAKTU (TIME)
         elseif ($leaf['tipe_input'] === 'time') {
@@ -298,6 +307,14 @@ if (!function_exists('opRenderHeaderTitle')) {
         $isLeafReq = (empty($node['children']) && !empty($node['is_required']) && empty($node['is_readonly']));
         if ($isLeafReq || $isGridReq) {
             $reqStar = ' <span class="text-danger fw-bold" title="Wajib diisi">*</span>';
+        }
+        $sRule = strtolower(trim((string)($node['shift_rule'] ?? 'all')));
+        if ($sRule === 'shift_a') {
+            $reqStar .= ' <span class="badge bg-info bg-opacity-10 text-primary border border-info fw-semibold" style="font-size:10px;" title="Diisi 1x/hari pada awal Shift A">1x/Hari (Shift A)</span>';
+        } elseif ($sRule === 'shift_ab') {
+            $reqStar .= ' <span class="badge bg-info bg-opacity-10 text-primary border border-info fw-semibold" style="font-size:10px;">Shift A &amp; B</span>';
+        } elseif ($sRule === 'shift_bc') {
+            $reqStar .= ' <span class="badge bg-info bg-opacity-10 text-primary border border-info fw-semibold" style="font-size:10px;">Shift B &amp; C</span>';
         }
 
         if (!empty($node['standar_dinamis'])) {
@@ -388,12 +405,30 @@ if (!empty($treeParams)) {
     opCollectTreeMeta($treeParams, $exclusiveMap, $dynamicStdList, $dynamicStdTargetMap);
 }
 
-// 2. Hitung cnt-proses otomatis untuk Foregoing, Startup Mendatar, & Multi-Table Production
+// 2. Hitung cnt-proses otomatis untuk Startup Estafet A-B-C, Foregoing, Startup Mendatar, & Multi-Table Production
 $cntProses = 1;
 $allGridRowNames = [];
 $hasSuffixCols = false;
+$opHasSplitAbc = false;
 
-if ($kategori_form !== 'startup' && !empty($treeParams)) {
+if ($kategori_form === 'startup' && !empty($treeParams)) {
+    $abcQueue = $treeParams;
+    while (!empty($abcQueue)) {
+        $currAbc = array_shift($abcQueue);
+        if (strtolower(trim((string)($currAbc['shift_rule'] ?? ''))) === 'split_abc') {
+            $opHasSplitAbc = true;
+            break;
+        }
+        if (!empty($currAbc['children'])) {
+            foreach ($currAbc['children'] as $chAbc) {
+                $abcQueue[] = $chAbc;
+            }
+        }
+    }
+    if ($opHasSplitAbc) {
+        $cntProses = 3;
+    }
+} elseif ($kategori_form !== 'startup' && !empty($treeParams)) {
     foreach ($treeParams as $node) {
         $checkQueue = [$node];
         while (!empty($checkQueue)) {
@@ -426,8 +461,44 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
     <?= csrf_field(); ?>
     <input type="hidden" id="cnt-proses" name="cnt-proses" value="<?= $cntProses ?>">
     <input type="hidden" id="revision_id" name="revision_id" value="<?= esc($revision['id']) ?>">
+    <?php if ($opHasSplitAbc): ?>
+        <input type="hidden" id="is-split-abc-form" name="is_split_abc" value="1">
+        <input type="hidden" id="estafet-sheet-number" name="estafet_number" value="<?= isset($number) ? esc($number) : '' ?>">
+        <input type="hidden" id="estafet-active-slot" name="estafet_slot" value="A">
+    <?php endif; ?>
     <?php if (isset($alldata) && isset($number)): ?>
         <input type="hidden" id="number-edit" name="number-edit" value="<?= esc($number) ?>">
+    <?php endif; ?>
+
+    <?php
+    $presetConfigData = !empty($revision['preset_config'])
+        ? (is_string($revision['preset_config']) ? json_decode($revision['preset_config'], true) : $revision['preset_config'])
+        : null;
+    $curPresetModelVal = (isset($alldata) && !empty($alldata[0]['preset_variant']) && $alldata[0]['preset_variant'] !== '-') ? (string)$alldata[0]['preset_variant'] : '';
+    ?>
+    <?php if (!empty($presetConfigData['enabled']) && !empty($presetConfigData['options'])): ?>
+        <?php $lblPresetDrop = !empty($presetConfigData['label_dropdown']) ? $presetConfigData['label_dropdown'] : 'Pilih Varian'; ?>
+        <div class="mb-3 row align-items-center bg-info bg-opacity-10 p-2 rounded border border-info mx-0">
+            <label class="col-sm-3 col-form-label fw-bold text-dark">
+                <i class="fas fa-sliders-h text-primary me-1"></i> <?= esc($lblPresetDrop) ?> <span class="text-danger">*</span>
+            </label>
+            <div class="col-sm-6">
+                <select class="form-select fw-semibold dyn-preset-variant-selector" name="preset_variant" required>
+                    <option value="">-- <?= esc($lblPresetDrop) ?> --</option>
+                    <?php foreach ($presetConfigData['options'] as $pOpt): ?>
+                        <?php
+                        $pName  = (string)($pOpt['name'] ?? '');
+                        $pRules = json_encode($pOpt['rules'] ?? [], JSON_UNESCAPED_UNICODE);
+                        $isPSel = ($curPresetModelVal !== '' && strcasecmp($curPresetModelVal, $pName) === 0) ? 'selected' : '';
+                        ?>
+                        <option value="<?= esc($pName) ?>" data-rules="<?= esc($pRules) ?>" <?= $isPSel ?>><?= esc($pName) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-sm-3 small text-muted mt-1 mt-sm-0">
+                <i class="fas fa-sliders-h"></i> Batas Min/Max otomatis mengikuti pilihan ini.
+            </div>
+        </div>
     <?php endif; ?>
 
     <?php if (!empty($dynamicStdList)): ?>
@@ -469,11 +540,29 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
         $verticalRows = [];
         $rowIndex = 0;
         opBuildStartupRows($treeParams, 0, $maxTableDepth, $verticalRows, $rowIndex, true);
+        $opDataColSpan = $opHasSplitAbc ? 3 : 1;
+        $opPrevRowSplit = false;
         ?>
+        <?php if ($opHasSplitAbc && !isset($number)): ?>
+            <div id="estafetStatusBanner" class="alert alert-primary border-primary py-2 px-3 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2 small shadow-sm">
+                <div id="estafetStatusText">
+                    <i class="fas fa-stream me-1"></i>
+                    <b>Mode Estafet Harian (A &rarr; B &rarr; C):</b> Pilih <b>Machine Number</b> di atas untuk memuat status giliran Shift mesin hari ini secara otomatis.
+                </div>
+                <div class="d-flex align-items-center gap-1" id="estafetSkipActions">
+                    <button type="button" class="btn btn-xs btn-outline-secondary fw-bold py-0 px-2 d-none" id="btnEstafetSkipSlot" title="Gunakan jika mesin tidak beroperasi (Off) pada shift sebelumnya">
+                        <i class="fas fa-step-forward"></i> Mesin Off di Kolom Ini? Lewati ke Shift Berikutnya
+                    </button>
+                    <button type="button" class="btn btn-xs btn-outline-danger fw-bold py-0 px-2 d-none" id="btnEstafetResetSkip">
+                        <i class="fas fa-undo"></i> Batal Lewati
+                    </button>
+                </div>
+            </div>
+        <?php endif; ?>
         <table class="table table-striped-columns table-bordered align-middle text-center">
             <thead align="center">
                 <tr>
-                    <th colspan="<?= $maxTableDepth + 2 ?>" scope="col">
+                    <th colspan="<?= $maxTableDepth + 1 + $opDataColSpan ?>" scope="col">
                         <?= strtoupper(esc($process_name ?? $process_code)) ?>
                     </th>
                 </tr>
@@ -483,11 +572,31 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
                     <?php if ($maxTableDepth > 1): ?>
                         <th scope="col">Standard</th>
                     <?php endif; ?>
-                    <th scope="col" width="24%">Data</th>
+                    <th colspan="<?= $opDataColSpan ?>" scope="col" width="<?= $opHasSplitAbc ? '33%' : '24%' ?>">
+                        <?= $opHasSplitAbc ? 'Hasil Start Up' : 'Data' ?>
+                    </th>
                 </tr>
             </thead>
             <tbody>
                 <?php foreach ($verticalRows as $r): ?>
+                    <?php
+                    $opCurRowSplit = false;
+                    foreach ($r as $cTest) {
+                        if ($cTest['type'] === 'input' && strtolower(trim((string)($cTest['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                            $opCurRowSplit = true;
+                            break;
+                        }
+                    }
+                    ?>
+                    <?php if ($opHasSplitAbc && $opCurRowSplit && !$opPrevRowSplit): ?>
+                        <tr class="table-secondary fw-bold text-dark estafet-abc-header-row">
+                            <td colspan="<?= $maxTableDepth + 1 ?>" class="bg-light"></td>
+                            <td width="11%" class="estafet-col-hdr" data-slot="A">A <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="A"></span></td>
+                            <td width="11%" class="estafet-col-hdr" data-slot="B">B <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="B"></span></td>
+                            <td width="11%" class="estafet-col-hdr" data-slot="C">C <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="C"></span></td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php $opPrevRowSplit = $opCurRowSplit; ?>
                     <tr>
                         <?php foreach ($r as $cell): ?>
                             <?php if ($cell['type'] === 'no'): ?>
@@ -500,9 +609,17 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
                                     <?php endif; ?>
                                 </td>
                             <?php elseif ($cell['type'] === 'input'): ?>
-                                <td>
-                                    <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap) ?>
-                                </td>
+                                <?php if ($opHasSplitAbc && $opCurRowSplit): ?>
+                                    <?php foreach ([0 => 'a', 1 => 'b', 2 => 'c'] as $sIdx => $sSfx): ?>
+                                        <td class="estafet-slot-td" data-slot="<?= strtoupper($sSfx) ?>">
+                                            <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, $sIdx, $exclusiveMap, $dynamicStdTargetMap, '', $sSfx) ?>
+                                        </td>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <td colspan="<?= $opDataColSpan ?>" class="estafet-daily-td">
+                                        <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap) ?>
+                                    </td>
+                                <?php endif; ?>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </tr>
@@ -841,6 +958,198 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
         if (sel.value !== '') updateStdGroup();
     });
 
+    // 5B. FUNGSI PRESET STANDAR VARIAN MULTI-PARAMETER (MODEL / TIPE CHIP / LAINNYA - OPSI B)
+    container.querySelectorAll('.dyn-preset-variant-selector').forEach(function(vSel) {
+        function applyPresetVariant() {
+            let opt = vSel.options[vSel.selectedIndex];
+            let rulesRaw = opt ? opt.getAttribute('data-rules') : '';
+            let rules = {};
+            if (rulesRaw) {
+                try { rules = JSON.parse(rulesRaw) || {}; } catch (e) { rules = {}; }
+            }
+
+            // Preset Varian disimpan di kolom terpisah (preset_variant), TIDAK boleh mengubah dropdown Model Name (#model-txt) di atas!
+
+            Object.keys(rules).forEach(function(colKey) {
+                let cfg = rules[colKey] || {};
+                let lowKey = colKey.toLowerCase();
+                let targets = Array.from(container.querySelectorAll('[data-base-col="' + lowKey + '"]'));
+                if (targets.length === 0) {
+                    let single = container.querySelector('#' + colKey + '_val') || container.querySelector('#' + colKey);
+                    if (single) targets.push(single);
+                }
+
+                targets.forEach(function(rawTarget) {
+                    let targetInp = container.querySelector('#' + rawTarget.id + '_val') || rawTarget;
+                    if (!targetInp || targetInp.getAttribute('type') === 'hidden') return;
+
+                    let cellWrap = targetInp.parentElement;
+                    let stdLbl = cellWrap ? cellWrap.querySelector('.dyn-std-label') : null;
+                    let isActive = (cfg.active === undefined || parseInt(cfg.active) === 1);
+                    let isEstafetLocked = (targetInp.getAttribute('data-estafet-past') === '1' || targetInp.getAttribute('data-estafet-future') === '1');
+
+                    if (!isActive) {
+                        if (!isEstafetLocked) {
+                            targetInp.setAttribute('type', 'text');
+                            targetInp.value = '-';
+                            targetInp.readOnly = true;
+                            targetInp.removeAttribute('required');
+                            targetInp.style.backgroundColor = '#e9ecef';
+                            targetInp.dataset.hasError = '0';
+                        }
+                        if (stdLbl) stdLbl.textContent = 'OFF (-)';
+                    } else {
+                        if (!isEstafetLocked && targetInp.value === '-' && targetInp.getAttribute('data-shift-locked') !== '1') {
+                            targetInp.value = '';
+                            targetInp.setAttribute('type', 'number');
+                            targetInp.readOnly = false;
+                            targetInp.style.backgroundColor = '';
+                            if (targetInp.getAttribute('data-is-required') === '1') {
+                                targetInp.setAttribute('required', 'required');
+                            }
+                        }
+                        let minV = (cfg.min !== null && cfg.min !== undefined && cfg.min !== '') ? String(cfg.min) : '';
+                        let maxV = (cfg.max !== null && cfg.max !== undefined && cfg.max !== '') ? String(cfg.max) : '';
+                        if (minV !== '') targetInp.setAttribute('data-min', minV); else targetInp.removeAttribute('data-min');
+                        if (maxV !== '') targetInp.setAttribute('data-max', maxV); else targetInp.removeAttribute('data-max');
+                        if (stdLbl) {
+                            stdLbl.textContent = (minV !== '' || maxV !== '') ? ('Std: ' + (minV !== '' ? minV : '-∞') + ' ~ ' + (maxV !== '' ? maxV : '∞')) : '';
+                        }
+                        if (targetInp.value !== '' && targetInp.value !== '-') {
+                            checkInputMinMax(targetInp, false);
+                        }
+                    }
+                });
+            });
+            evaluateAutoJudgments();
+        }
+
+        vSel.addEventListener('change', applyPresetVariant);
+        if (vSel.value !== '') applyPresetVariant();
+    });
+
+    // 5C. FUNGSI OTOMATIS ATURAN JADWAL SHIFT (CONTOH: NO 1~3 HANYA SHIFT A -> SHIFT B & C OTOMATIS '-')
+    function resolveActiveShiftCode() {
+        let lpSel = document.getElementById('lpShiftSimSelect');
+        if (lpSel && !document.getElementById('form-input')) {
+            return (lpSel.value || 'A').toUpperCase();
+        }
+        let shEl = document.getElementById('shift-txt');
+        if (!shEl) return '';
+        let v = (shEl.value || '').trim().toUpperCase();
+        if (v === '1') return 'A';
+        if (v === '2') return 'B';
+        if (v === '3') return 'C';
+        return v;
+    }
+
+    function isShiftAllowedForRule(rule, shiftCode) {
+        if (!rule || rule === 'all' || !shiftCode) return true;
+        if (rule === 'shift_a') return shiftCode === 'A';
+        if (rule === 'shift_ab') return (shiftCode === 'A' || shiftCode === 'B');
+        if (rule === 'shift_bc') return (shiftCode === 'B' || shiftCode === 'C');
+        return true;
+    }
+
+    function applyContainerShiftRules() {
+        let isStandby = !!(document.getElementById('is-standby') && document.getElementById('is-standby').checked);
+        if (isStandby) return;
+
+        let shiftCode = resolveActiveShiftCode();
+        container.querySelectorAll('[data-shift-rule]').forEach(function(el) {
+            if (el.getAttribute('data-estafet-past') === '1' || el.getAttribute('data-estafet-future') === '1') return;
+            let rule = (el.getAttribute('data-shift-rule') || 'all').toLowerCase();
+            if (rule === 'split_abc') return;
+            let allowed = isShiftAllowedForRule(rule, shiftCode);
+            let targetCol = el.getAttribute('data-target-col');
+            let hiddenCombined = targetCol ? container.querySelector('#' + targetCol) : null;
+
+            if (!allowed) {
+                el.setAttribute('data-shift-locked', '1');
+                el.dataset.hasError = '0';
+                el.removeAttribute('required');
+
+                if (el.tagName === 'SELECT') {
+                    let hasDash = Array.from(el.options).some(function(o) { return o.value === '-'; });
+                    if (!hasDash) {
+                        let opt = document.createElement('option');
+                        opt.value = '-';
+                        opt.textContent = '- (Khusus Shift A)';
+                        opt.className = 'shift-rule-temp-opt';
+                        el.appendChild(opt);
+                    }
+                    el.value = '-';
+                    el.style.pointerEvents = 'none';
+                    el.style.backgroundColor = '#f1f5f9';
+                } else {
+                    let curType = (el.getAttribute('type') || '').toLowerCase();
+                    if (curType === 'number' || curType === 'time' || curType === 'date') {
+                        el.dataset.shiftOrigType = curType;
+                        el.setAttribute('type', 'text');
+                    }
+                    el.value = '-';
+                    el.readOnly = true;
+                    el.style.backgroundColor = '#f1f5f9';
+                    el.style.color = '#64748b';
+                    if (hiddenCombined) hiddenCombined.value = '-';
+                }
+            } else if (el.getAttribute('data-shift-locked') === '1') {
+                el.removeAttribute('data-shift-locked');
+                if (el.tagName === 'SELECT') {
+                    el.querySelectorAll('.shift-rule-temp-opt').forEach(function(o) { o.remove(); });
+                    el.style.pointerEvents = '';
+                    el.style.backgroundColor = '';
+                    if (el.value === '-') el.value = '';
+                } else {
+                    if (el.dataset.shiftOrigType) {
+                        if (el.value === '-') el.value = '';
+                        el.setAttribute('type', el.dataset.shiftOrigType);
+                        delete el.dataset.shiftOrigType;
+                    } else if (el.value === '-') {
+                        el.value = '';
+                    }
+                    let wasRo = (el.dataset.origReadonly === '1' || el.classList.contains('dyn-auto-judgment') || el.hasAttribute('data-formula-type'));
+                    el.readOnly = wasRo;
+                    el.style.backgroundColor = wasRo ? '#e9ecef' : '';
+                    el.style.color = '';
+                    if (hiddenCombined && hiddenCombined.value === '-') hiddenCombined.value = '';
+                }
+                if (!el.readOnly && el.getAttribute('data-is-required') === '1') {
+                    el.setAttribute('required', 'required');
+                }
+            }
+        });
+        evaluateAutoJudgments();
+    }
+
+    function handleLiveShiftChange() {
+        if (!document.body.contains(container)) return;
+        if (isSplitAbcForm && !isEditSheetMode) {
+            if (!document.getElementById('form-input')) {
+                fetchMachineEstafetState();
+            } else {
+                let picked = resolveActiveShiftCode();
+                renderEstafetBoard(lastEstafetServerState, picked || null);
+            }
+        } else {
+            applyContainerShiftRules();
+        }
+    }
+
+    if (window.jQuery) {
+        window.jQuery('#shift-txt').off('change.dynFormShift').on('change.dynFormShift', handleLiveShiftChange);
+        window.jQuery('#lpShiftSimSelect').off('change.dynFormShift').on('change.dynFormShift', handleLiveShiftChange);
+    } else {
+        let globalShiftSel = document.getElementById('shift-txt');
+        if (globalShiftSel) {
+            globalShiftSel.addEventListener('change', handleLiveShiftChange);
+        }
+        let lpShiftSel = document.getElementById('lpShiftSimSelect');
+        if (lpShiftSel) {
+            lpShiftSel.addEventListener('change', handleLiveShiftChange);
+        }
+    }
+
     // 6. FUNGSI EVALUASI JUDGMENT OTOMATIS (✔ OK / ✖ NG)
     function evaluateAutoJudgments() {
         let autoJudgInputs = container.querySelectorAll('.dyn-auto-judgment');
@@ -866,9 +1175,11 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
             let inputsToEvaluate = [];
             container.querySelectorAll('.dyn-input-el').forEach(function(inp) {
                 if (inp.classList.contains('dyn-auto-judgment')) return;
+                if (inp.getAttribute('data-estafet-future') === '1') return;
                 let colName = (inp.getAttribute('name') || inp.id || '').toLowerCase();
+                let baseColName = (inp.getAttribute('data-base-col') || '').toLowerCase();
                 if (colName.endsWith('_unit')) return;
-                if (targetCols && !targetCols.includes(colName)) return;
+                if (targetCols && !targetCols.includes(colName) && (!baseColName || !targetCols.includes(baseColName))) return;
                 inputsToEvaluate.push(inp);
             });
 
@@ -1003,6 +1314,7 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
 
         if (isActive) {
             container.querySelectorAll('input, select, textarea').forEach(function(el) {
+                if (el.getAttribute('data-estafet-past') === '1' || el.getAttribute('data-estafet-future') === '1') return;
                 let elType = (el.getAttribute('type') || '').toLowerCase();
                 let elName = el.getAttribute('name') || '';
                 if (elType === 'hidden') {
@@ -1080,6 +1392,7 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
                 fallbackNoteBanner.classList.add('d-none');
             }
             container.querySelectorAll('input, select, textarea').forEach(function(el) {
+                if (el.getAttribute('data-estafet-past') === '1' || el.getAttribute('data-estafet-future') === '1') return;
                 let elType = (el.getAttribute('type') || '').toLowerCase();
                 let elName = el.getAttribute('name') || '';
                 if (elType === 'hidden') {
@@ -1166,7 +1479,419 @@ if ($kategori_form !== 'startup' && !empty($treeParams)) {
         }
     }
 
+    // =========================================================================
+    // 7. ENGINE ESTAFET HARIAN OTOMATIS 3 KOLOM (A -> B -> C) PER MESIN
+    // =========================================================================
+    let isSplitAbcForm = !!container.querySelector('#is-split-abc-form');
+    let isEditSheetMode = !!container.querySelector('#number-edit');
+    let lastEstafetServerState = null;
+    let skippedSlotsLocal = [];
+
+    function setElementValueAndLock(el, valStr, lockType) {
+        if (!el) return;
+        let isHidden = ((el.getAttribute('type') || '').toLowerCase() === 'hidden');
+        if (isHidden) {
+            el.value = valStr;
+            return;
+        }
+
+        // Pulihkan kondisi dasar terlebih dahulu
+        el.removeAttribute('data-estafet-past');
+        el.removeAttribute('data-estafet-future');
+        el.querySelectorAll && el.querySelectorAll('.estafet-temp-opt').forEach(function(o) { o.remove(); });
+
+        if (lockType === 'OPEN') {
+            if (el.dataset.estafetOrigType) {
+                el.setAttribute('type', el.dataset.estafetOrigType);
+                delete el.dataset.estafetOrigType;
+            }
+            let wasOrigRo = (el.classList.contains('dyn-auto-judgment') || el.hasAttribute('data-formula-type'));
+            if (el.tagName === 'SELECT') {
+                el.style.pointerEvents = '';
+                el.style.backgroundColor = '';
+                el.style.color = '';
+                if (valStr !== null) el.value = valStr;
+            } else {
+                el.readOnly = wasOrigRo;
+                el.placeholder = '';
+                el.style.backgroundColor = wasOrigRo ? '#e9ecef' : '';
+                el.style.color = '';
+                if (valStr !== null) el.value = valStr;
+            }
+            if (!wasOrigRo && el.getAttribute('data-is-required') === '1') {
+                el.setAttribute('required', 'required');
+            }
+            el.dataset.hasError = '0';
+            return;
+        }
+
+        // Lock: PAST (sudah terisi oleh shift sebelumnya / dilewati '-') atau FUTURE (menunggu shift berikutnya)
+        el.removeAttribute('required');
+        if (lockType === 'PAST') {
+            el.setAttribute('data-estafet-past', '1');
+        } else {
+            el.setAttribute('data-estafet-future', '1');
+        }
+
+        if (el.tagName === 'SELECT') {
+            let targetV = (valStr !== null && valStr !== undefined) ? String(valStr) : '';
+            if (targetV !== '') {
+                let hasOpt = Array.from(el.options).some(function(o) { return o.value === targetV; });
+                if (!hasOpt) {
+                    let opt = document.createElement('option');
+                    opt.value = targetV;
+                    opt.textContent = targetV;
+                    opt.className = 'estafet-temp-opt';
+                    el.appendChild(opt);
+                }
+            }
+            el.value = targetV;
+            el.style.pointerEvents = 'none';
+            el.style.backgroundColor = (lockType === 'PAST') ? '#eef6f0' : '#f8fafc';
+            el.style.color = (lockType === 'PAST') ? '#1e293b' : '#94a3b8';
+        } else {
+            let curType = (el.getAttribute('type') || '').toLowerCase();
+            if ((valStr === '-' || lockType === 'FUTURE') && (curType === 'number' || curType === 'time' || curType === 'date')) {
+                el.dataset.estafetOrigType = curType;
+                el.setAttribute('type', 'text');
+            } else if (el.dataset.estafetOrigType && valStr !== '-' && lockType === 'PAST') {
+                el.setAttribute('type', el.dataset.estafetOrigType);
+                delete el.dataset.estafetOrigType;
+            }
+            el.value = (valStr !== null && valStr !== undefined) ? String(valStr) : '';
+            el.readOnly = true;
+            el.placeholder = (lockType === 'FUTURE') ? 'Menunggu Shift' : '';
+            el.style.backgroundColor = (lockType === 'PAST') ? '#eef6f0' : '#f8fafc';
+            el.style.color = (lockType === 'PAST') ? '#0f172a' : '#94a3b8';
+            if (lockType === 'PAST' && el.classList.contains('dyn-number-input') && el.value !== '' && el.value !== '-') {
+                checkInputMinMax(el, false);
+            } else {
+                el.dataset.hasError = '0';
+            }
+        }
+    }
+
+    function renderEstafetBoard(serverState, preferredSlot) {
+        if (!isSplitAbcForm || isEditSheetMode) return;
+
+        let isRealInputPage = !!document.getElementById('form-input');
+        let machElCheck = document.getElementById('machno-txt');
+        let curMachVal  = machElCheck ? (machElCheck.value || '').trim() : '';
+
+        // Jika di halaman Input Operator dan Machine Number belum dipilih, jangan menampilkan seolah-olah Shift A kosong/terkunci!
+        if (isRealInputPage && !curMachVal) {
+            lastEstafetServerState = null;
+            container.querySelectorAll('.estafet-col-hdr').forEach(function(hdr) {
+                hdr.className = 'estafet-col-hdr fw-bold bg-light text-muted';
+            });
+            container.querySelectorAll('.estafet-slot-pill').forEach(function(pill) {
+                pill.className = 'badge bg-warning text-dark ms-1 estafet-slot-pill';
+                pill.textContent = 'Pilih Mesin';
+            });
+            container.querySelectorAll('[data-estafet-slot="A"], [data-estafet-slot="B"], [data-estafet-slot="C"]').forEach(function(el) {
+                setElementValueAndLock(el, '', 'FUTURE');
+                if (el.tagName !== 'SELECT') el.placeholder = 'Pilih Machine No. dulu';
+            });
+            let bannerElWait = container.querySelector('#estafetStatusBanner');
+            let txtElWait    = container.querySelector('#estafetStatusText');
+            let btnSkipWait  = container.querySelector('#btnEstafetSkipSlot');
+            let btnResetWait = container.querySelector('#btnEstafetResetSkip');
+            if (bannerElWait && txtElWait) {
+                bannerElWait.className = 'alert alert-warning border-warning py-2 px-3 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2 small shadow-sm';
+                txtElWait.innerHTML = '<i class="fas fa-exclamation-triangle text-warning me-1"></i> <b>Pilih <u>Machine Number</u> di atas terlebih dahulu</b> agar data Shift A / B yang sudah diinput hari ini untuk mesin tersebut otomatis dimuat &amp; terkunci aman.';
+                if (btnSkipWait) btnSkipWait.classList.add('d-none');
+                if (btnResetWait) btnResetWait.classList.add('d-none');
+            }
+            return;
+        }
+
+        lastEstafetServerState = serverState || {
+            exists: false,
+            number: null,
+            filled_slots: [],
+            next_slot: 'A',
+            slots_data: { DAILY: {}, A: null, B: null, C: null }
+        };
+
+        let dbFilled = Array.isArray(lastEstafetServerState.filled_slots) ? lastEstafetServerState.filled_slots.slice() : [];
+        let effectiveFilled = dbFilled.concat(skippedSlotsLocal.filter(function(s) { return dbFilled.indexOf(s) === -1; }));
+
+        let firstAvailable = 'FULL';
+        ['A', 'B', 'C'].forEach(function(s) {
+            if (firstAvailable === 'FULL' && effectiveFilled.indexOf(s) === -1) {
+                firstAvailable = s;
+            }
+        });
+
+        let requestedShift = (preferredSlot !== undefined && preferredSlot !== null)
+            ? String(preferredSlot).toUpperCase()
+            : resolveActiveShiftCode();
+        let shiftWarnMsg = '';
+        let activeSlot = firstAvailable;
+
+        if (firstAvailable !== 'FULL' && (requestedShift === 'A' || requestedShift === 'B' || requestedShift === 'C')) {
+            if (dbFilled.indexOf(requestedShift) !== -1) {
+                // Proteksi anti-tumpang tindih: shift yang dipilih sudah tersimpan di DB, arahkan ke slot kosong berikutnya!
+                activeSlot = firstAvailable;
+                shiftWarnMsg = 'Shift ' + requestedShift + ' sudah terisi di database (terkunci aman), otomatis diarahkan ke Kolom ' + activeSlot + '.';
+            } else if (skippedSlotsLocal.indexOf(requestedShift) !== -1) {
+                activeSlot = firstAvailable;
+            } else {
+                // Hormati pilihan Shift operator secara live saat form sudah diload!
+                activeSlot = requestedShift;
+            }
+        }
+
+        let numInp = container.querySelector('#estafet-sheet-number');
+        let slotInp = container.querySelector('#estafet-active-slot');
+        if (numInp) numInp.value = lastEstafetServerState.number ? String(lastEstafetServerState.number) : '';
+        if (slotInp) slotInp.value = activeSlot;
+
+        // Sinkronkan dropdown Shift Operator (#shift-txt) hanya jika sedang kosong atau bertabrakan dengan slot yang sudah terisi DB
+        let globalShiftEl = document.getElementById('shift-txt');
+        if (globalShiftEl && (activeSlot === 'A' || activeSlot === 'B' || activeSlot === 'C')) {
+            if (!requestedShift || dbFilled.indexOf(requestedShift) !== -1) {
+                globalShiftEl.value = activeSlot;
+            }
+        }
+
+        // 1. Atur kolom HARIAN (1 Kolom Penuh)
+        let dailyMap = (lastEstafetServerState.slots_data && lastEstafetServerState.slots_data.DAILY) ? lastEstafetServerState.slots_data.DAILY : {};
+        let hasDbSheet = (dbFilled.length > 0);
+        container.querySelectorAll('[data-estafet-slot="DAILY"]').forEach(function(el) {
+            if (el.classList.contains('dyn-auto-judgment')) return;
+            let baseCol = (el.getAttribute('data-base-col') || '').toLowerCase();
+            let isNote = (el.getAttribute('data-is-note') === '1');
+            let savedVal = (dailyMap[baseCol] !== undefined) ? dailyMap[baseCol] : null;
+            let sRule = (el.getAttribute('data-shift-rule') || 'all').toLowerCase();
+
+            if (activeSlot === 'FULL') {
+                setElementValueAndLock(el, savedVal !== null ? savedVal : '-', 'PAST');
+            } else if (hasDbSheet && savedVal !== null && savedVal !== '' && !isNote) {
+                setElementValueAndLock(el, savedVal, 'PAST');
+            } else if (!hasDbSheet && ((skippedSlotsLocal.indexOf('A') !== -1) || (activeSlot !== 'A')) && sRule === 'shift_a') {
+                setElementValueAndLock(el, '-', 'PAST');
+            } else {
+                setElementValueAndLock(el, isNote && savedVal && savedVal !== '-' ? savedVal : '', 'OPEN');
+            }
+        });
+
+        // 2. Atur 3 Kolom Shift (A | B | C)
+        ['A', 'B', 'C'].forEach(function(slotCode) {
+            let isDbSlot   = (dbFilled.indexOf(slotCode) !== -1);
+            let isSkipSlot = (!isDbSlot && skippedSlotsLocal.indexOf(slotCode) !== -1);
+            let isActive   = (slotCode === activeSlot);
+            let slotValues = (lastEstafetServerState.slots_data && lastEstafetServerState.slots_data[slotCode]) ? lastEstafetServerState.slots_data[slotCode] : {};
+
+            // Update header & highlight kolom A | B | C
+            container.querySelectorAll('.estafet-col-hdr[data-slot="' + slotCode + '"]').forEach(function(hdr) {
+                hdr.className = 'estafet-col-hdr fw-bold ' + (isActive ? 'bg-primary text-white' : ((isDbSlot || isSkipSlot) ? 'bg-success bg-opacity-25 text-dark' : 'bg-light text-muted'));
+            });
+            container.querySelectorAll('.estafet-slot-pill[data-slot="' + slotCode + '"]').forEach(function(pill) {
+                if (isActive) {
+                    pill.className = 'badge bg-warning text-dark ms-1 estafet-slot-pill';
+                    pill.textContent = 'Giliran Aktif';
+                } else if (isDbSlot) {
+                    let opLbl = slotValues._empid ? ('✔ ' + slotValues._empid) : '✔ Terisi';
+                    if (slotValues._preset_variant) opLbl += ' (' + slotValues._preset_variant + ')';
+                    pill.className = 'badge bg-success text-white ms-1 estafet-slot-pill';
+                    pill.textContent = opLbl;
+                } else if (isSkipSlot) {
+                    pill.className = 'badge bg-secondary text-white ms-1 estafet-slot-pill';
+                    pill.textContent = 'Off (-)';
+                } else {
+                    pill.className = 'badge bg-light text-muted border ms-1 estafet-slot-pill';
+                    pill.textContent = 'Terkunci';
+                }
+            });
+
+            container.querySelectorAll('[data-estafet-slot="' + slotCode + '"]').forEach(function(el) {
+                let baseCol = (el.getAttribute('data-base-col') || '').toLowerCase();
+                if (isDbSlot) {
+                    let v = (slotValues && slotValues[baseCol] !== undefined) ? slotValues[baseCol] : '-';
+                    setElementValueAndLock(el, v, 'PAST');
+                } else if (isSkipSlot) {
+                    setElementValueAndLock(el, '-', 'PAST');
+                } else if (isActive) {
+                    setElementValueAndLock(el, '', 'OPEN');
+                } else {
+                    setElementValueAndLock(el, '', 'FUTURE');
+                }
+            });
+        });
+
+        // 3. Update Banner Status & Tombol Lewati Shift Off + Tombol Submit
+        let bannerEl  = container.querySelector('#estafetStatusBanner');
+        let txtEl     = container.querySelector('#estafetStatusText');
+        let btnSkip   = container.querySelector('#btnEstafetSkipSlot');
+        let btnReset  = container.querySelector('#btnEstafetResetSkip');
+        let submitBtn = document.getElementById('submit');
+
+        if (bannerEl && txtEl) {
+            let machEl  = document.getElementById('machno-txt');
+            let machVal = machEl ? (machEl.value || '').trim() : '';
+            if (activeSlot === 'FULL') {
+                bannerEl.className = 'alert alert-success border-success py-2 px-3 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2 small shadow-sm';
+                txtEl.innerHTML = '<i class="fas fa-check-circle me-1"></i> <b>Lembar Harian Lengkap:</b> Seluruh kolom <b>Shift A, B, &amp; C</b> untuk mesin <b>' + (machVal || '-') + '</b> pada tanggal kerja ini sudah terisi penuh.';
+                if (btnSkip) btnSkip.classList.add('d-none');
+                if (submitBtn && document.getElementById('form-input')) submitBtn.disabled = true;
+            } else {
+                bannerEl.className = 'alert ' + (shiftWarnMsg ? 'alert-warning border-warning' : 'alert-primary border-primary') + ' py-2 px-3 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2 small shadow-sm';
+                let prevInfo = effectiveFilled.length > 0
+                    ? 'Kolom <b>' + effectiveFilled.join(', ') + '</b> sudah dikunci aman (Read-Only).'
+                    : 'Lembar baru hari ini.';
+                let warnHtml = shiftWarnMsg ? (' <span class="badge bg-danger text-white ms-1">' + shiftWarnMsg + '</span>') : '';
+                txtEl.innerHTML = '<i class="fas fa-unlock-alt me-1"></i> <b>Giliran Input Aktif: Kolom Shift ' + activeSlot + '</b>' + (machVal ? ' (Mesin <b>' + machVal + '</b>)' : '') + ' &mdash; ' + prevInfo + ' Anda dapat langsung klik <b>Submit</b> setelah mengisi Kolom <b>' + activeSlot + '</b>.' + warnHtml;
+                if (submitBtn && document.getElementById('form-input')) submitBtn.disabled = false;
+
+                if (btnSkip) {
+                    if (activeSlot === 'A' || activeSlot === 'B') {
+                        let nextLbl = (activeSlot === 'A') ? 'B' : 'C';
+                        btnSkip.innerHTML = '<i class="fas fa-step-forward"></i> Mesin Off di Shift ' + activeSlot + '? Lewati ke Kolom ' + nextLbl;
+                        btnSkip.classList.remove('d-none');
+                    } else {
+                        btnSkip.classList.add('d-none');
+                    }
+                }
+            }
+            if (btnReset) {
+                btnReset.classList.toggle('d-none', skippedSlotsLocal.length === 0);
+            }
+        }
+
+        // Terapkan ulang aturan Preset Varian yang sedang dipilih untuk kolom yang baru terbuka
+        container.querySelectorAll('.dyn-preset-variant-selector').forEach(function(pSel) {
+            if (pSel.value !== '') {
+                pSel.dispatchEvent(new Event('change'));
+            }
+        });
+
+        applyContainerShiftRules();
+        syncStandbyRequired();
+        evaluateAutoJudgments();
+    }
+
+    function fetchMachineEstafetState() {
+        if (!isSplitAbcForm || isEditSheetMode) return;
+        // Jika berada di Live Preview Modal (tanpa #form-input), simulasikan Estafet berdasarkan #lpShiftSimSelect
+        if (!document.getElementById('form-input')) {
+            let simShift = resolveActiveShiftCode() || 'A';
+            skippedSlotsLocal = [];
+            let simFilled = [];
+            let simData = { DAILY: {}, A: null, B: null, C: null };
+            if (simShift === 'B' || simShift === 'C') {
+                simFilled.push('A');
+                simData.A = { _empid: '002234' };
+                container.querySelectorAll('[data-estafet-slot="DAILY"]').forEach(function(el) {
+                    let bc = (el.getAttribute('data-base-col') || '').toLowerCase();
+                    if (bc && !el.classList.contains('dyn-auto-judgment')) simData.DAILY[bc] = (el.tagName === 'SELECT') ? '✔' : (el.getAttribute('data-min') || '0.40');
+                });
+                container.querySelectorAll('[data-estafet-slot="A"]').forEach(function(el) {
+                    let bc = (el.getAttribute('data-base-col') || '').toLowerCase();
+                    if (bc) simData.A[bc] = el.getAttribute('data-min') || '50';
+                });
+            }
+            if (simShift === 'C') {
+                simFilled.push('B');
+                simData.B = { _empid: '002273' };
+                container.querySelectorAll('[data-estafet-slot="B"]').forEach(function(el) {
+                    let bc = (el.getAttribute('data-base-col') || '').toLowerCase();
+                    if (bc) simData.B[bc] = el.getAttribute('data-min') || '50';
+                });
+            }
+            renderEstafetBoard({
+                exists: simFilled.length > 0,
+                number: simFilled.length > 0 ? 99001 : null,
+                filled_slots: simFilled,
+                next_slot: simShift,
+                slots_data: simData
+            });
+            return;
+        }
+
+        let procEl = document.getElementById('process-txt');
+        let machEl = document.getElementById('machno-txt');
+        let dateEl = document.getElementById('date');
+        let procVal = procEl ? (procEl.value || '').trim() : '';
+        let machVal = machEl ? (machEl.value || '').trim() : '';
+        let dateVal = dateEl ? (dateEl.value || '').trim() : '';
+
+        skippedSlotsLocal = [];
+        if (!procVal || !machVal) {
+            renderEstafetBoard(null);
+            return;
+        }
+
+        let url = "<?= base_url('startup/estafet-state') ?>?process=" + encodeURIComponent(procVal) + "&machno=" + encodeURIComponent(machVal) + "&date=" + encodeURIComponent(dateVal) + "&_=" + Date.now();
+        if (window.jQuery) {
+            window.jQuery.ajax({
+                url: url,
+                type: 'GET',
+                dataType: 'json',
+                cache: false,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                success: function(res) {
+                    if (!document.body.contains(container)) return;
+                    if (res && res.status === 'success') {
+                        renderEstafetBoard(res);
+                    }
+                }
+            });
+        } else {
+            fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function(r) { return r.json(); })
+                .then(function(res) {
+                    if (!document.body.contains(container)) return;
+                    if (res && res.status === 'success') {
+                        renderEstafetBoard(res);
+                    }
+                })
+                .catch(function() {});
+        }
+    }
+
+    if (isSplitAbcForm && !isEditSheetMode) {
+        let btnSkipEl  = container.querySelector('#btnEstafetSkipSlot');
+        let btnResetEl = container.querySelector('#btnEstafetResetSkip');
+        if (btnSkipEl) {
+            btnSkipEl.addEventListener('click', function() {
+                let slotInp = container.querySelector('#estafet-active-slot');
+                let curAct  = slotInp ? slotInp.value : 'A';
+                if ((curAct === 'A' || curAct === 'B') && skippedSlotsLocal.indexOf(curAct) === -1) {
+                    skippedSlotsLocal.push(curAct);
+                    let nextAfterSkip = (curAct === 'A') ? 'B' : 'C';
+                    let gSh = document.getElementById('shift-txt');
+                    if (gSh) gSh.value = nextAfterSkip;
+                    renderEstafetBoard(lastEstafetServerState, nextAfterSkip);
+                }
+            });
+        }
+        if (btnResetEl) {
+            btnResetEl.addEventListener('click', function() {
+                skippedSlotsLocal = [];
+                renderEstafetBoard(lastEstafetServerState, '');
+            });
+        }
+
+        if (window.jQuery) {
+            window.jQuery('#machno-txt').off('change.estafetAbc select2:select.estafetAbc select2:clear.estafetAbc').on('change.estafetAbc select2:select.estafetAbc select2:clear.estafetAbc', function() {
+                if (document.body.contains(container)) fetchMachineEstafetState();
+            });
+            window.jQuery('#date').off('change.estafetAbc').on('change.estafetAbc', function() {
+                if (document.body.contains(container)) fetchMachineEstafetState();
+            });
+        }
+        let lpSelEstafet = document.getElementById('lpShiftSimSelect');
+        if (lpSelEstafet) {
+            lpSelEstafet.addEventListener('change', function() {
+                if (document.body.contains(container)) fetchMachineEstafetState();
+            });
+        }
+        fetchMachineEstafetState();
+    }
+
     enforceExclusiveGroups();
+    applyContainerShiftRules();
     syncStandbyRequired();
     recalculateFormulas();
     evaluateAutoJudgments();

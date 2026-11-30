@@ -36,6 +36,7 @@ $routes->delete('/production/(:num)', 'Production::deleteProduction/$1');
 // ==========================================================
 $routes->get('/startup', 'Startup::index');
 $routes->get('/startup/data', 'Startup::dataStartup');
+$routes->get('/startup/estafet-state', 'Startup::estafetState');
 $routes->get('/startup/form', 'Startup::formInputStartup');
 $routes->post('/startup', 'Startup::createStartup');
 $routes->post('/startup/create', 'Startup::createStartup');
@@ -167,11 +168,15 @@ $routes->get('form-builder/preview', 'FormBuilder::previewForm');
 $routes->post('form-builder/clone-from', 'FormBuilder::cloneFromProcess');
 $routes->post('form-builder/restore-revisi', 'FormBuilder::restoreRevision');
 $routes->post('form-builder/save-sop-note', 'FormBuilder::saveSopNote');
+$routes->post('form-builder/save-preset-config', 'FormBuilder::savePresetConfig');
 $routes->post('form-builder/add-table', 'FormBuilder::addTable');
 $routes->post('form-builder/delete-table', 'FormBuilder::deleteTable');
+$routes->post('form-builder/parse-upload', 'FormBuilder::parseUpload');
+$routes->post('form-builder/apply-upload', 'FormBuilder::applyParsedUpload');
 $routes->post('form-builder/import-csv', 'FormBuilder::importCsv');
 $routes->get('form-builder/export-csv', 'FormBuilder::exportCsv');
 $routes->get('form-builder/export-hardcode', 'FormBuilder::exportHardcode');
+$routes->get('form-builder/blueprint-studio', 'FormBuilder::blueprintStudio');
 $routes->match(['GET', 'POST'], 'form-builder/render-input', 'FormBuilder::renderOperatorForm');
 
 // ==========================================================

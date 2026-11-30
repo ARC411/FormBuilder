@@ -450,6 +450,7 @@ function empAuto(empIdTag, shiftTag, groupTag, nameTag, empIdlTag) {
                     else if(shiftVal === '2') $(shiftTag).val('B');
                     else if(shiftVal === '3') $(shiftTag).val('C');
                     else $(shiftTag).val(shiftVal);
+                    $(shiftTag).trigger('change');
                 }
                 if (d.groupid && !$(groupTag).val()) $(groupTag).val(d.groupid);
                 if (d.name && (!$(nameTag).val() || $(nameTag).val() === '-')) $(nameTag).val(d.name);
@@ -599,6 +600,10 @@ function populateMachine(data, machineSelect) {
         for (let i = 0; i < data.length; i++) {
             var newOption = new Option(data[i].machine_name, data[i].machine_name, false, false);
             machineSelect.append(newOption);
+        }
+        // Jika proses ini hanya memiliki 1 mesin terdaftar, pilih otomatis agar status Estafet harian langsung termuat!
+        if (data.length === 1) {
+            machineSelect.val(data[0].machine_name);
         }
     } else {
          machineSelect.empty().append('<option value="">-- Mesin Belum Didaftarkan --</option>');
@@ -831,6 +836,10 @@ function applyStandbyMode(isActive) {
         $form.find('input, select, textarea').each(function() {
             var $el = $(this);
 
+            if ($el.attr('data-estafet-past') === '1' || $el.attr('data-estafet-future') === '1') {
+                return;
+            }
+
             if ($el.attr('type') === 'hidden') {
                 if ($el.attr('name') && $el.attr('name').indexOf('par') === 0) {
                     $el.val('-');
@@ -903,6 +912,10 @@ function applyStandbyMode(isActive) {
 
         $form.find('input, select, textarea').each(function() {
             var $el = $(this);
+
+            if ($el.attr('data-estafet-past') === '1' || $el.attr('data-estafet-future') === '1') {
+                return;
+            }
 
             if ($el.attr('type') === 'hidden') {
                 if ($el.attr('name') && $el.attr('name').indexOf('par') === 0 && $el.val() === '-') {

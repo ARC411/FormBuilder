@@ -36,6 +36,7 @@ if (!function_exists('prepareNodeForModal')) {
             $copy['satuan_opsi']    = $firstCell['satuan_opsi'];
             $copy['is_readonly']    = $firstCell['is_readonly'];
             $copy['is_required']    = $firstCell['is_required'] ?? 0;
+            $copy['shift_rule']     = $firstCell['shift_rule'] ?? ($node['shift_rule'] ?? 'all');
             $copy['rumus_otomatis'] = $firstCell['rumus_otomatis'];
             $copy['is_grid_column'] = true;
             $copy['children']       = [];
@@ -57,6 +58,16 @@ if (!function_exists('renderRuleBadges')) {
         $isLeafReq = (empty($node['children']) && !empty($node['is_required']) && empty($node['is_readonly']));
         if ($isLeafReq || $isGridReq) {
             $badges .= '<span class="badge bg-danger text-white d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-asterisk"></i> Wajib</span>';
+        }
+        $sRule = strtolower(trim((string)($node['shift_rule'] ?? ($node['children'][0]['shift_rule'] ?? 'all'))));
+        if ($sRule === 'split_abc') {
+            $badges .= '<span class="badge bg-primary text-white d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-columns"></i> 3 Kolom Shift (A | B | C)</span>';
+        } elseif ($sRule === 'shift_a') {
+            $badges .= '<span class="badge bg-info bg-opacity-25 text-dark border border-info d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-clock text-primary"></i> 1x/Hari (Shift A)</span>';
+        } elseif ($sRule === 'shift_ab') {
+            $badges .= '<span class="badge bg-info bg-opacity-25 text-dark border border-info d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-clock text-primary"></i> Shift A &amp; B</span>';
+        } elseif ($sRule === 'shift_bc') {
+            $badges .= '<span class="badge bg-info bg-opacity-25 text-dark border border-info d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-clock text-primary"></i> Shift B &amp; C</span>';
         }
         if (!empty($node['is_exclusive'])) {
             $badges .= '<span class="badge bg-info text-dark d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-lock"></i> Isi Salah Satu</span>';
@@ -278,6 +289,40 @@ if (!function_exists('buildHorizontalHeaders')) {
             </div>
         <?php endif; ?>
 
+        <?php
+        $vbPresetCfg = !empty($revision['preset_config'])
+            ? (is_string($revision['preset_config']) ? json_decode($revision['preset_config'], true) : $revision['preset_config'])
+            : null;
+        ?>
+        <?php if (!empty($vbPresetCfg['enabled']) && !empty($vbPresetCfg['options'])): ?>
+            <div class="alert alert-info py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+                <div>
+                    <i class="fas fa-layer-group text-primary me-1"></i>
+                    <b>Preset Varian Aktif (<?= esc(!empty($vbPresetCfg['label_dropdown']) ? $vbPresetCfg['label_dropdown'] : 'Pilih Varian') ?>):</b>
+                    <?php foreach ($vbPresetCfg['options'] as $vOpt): ?>
+                        <span class="badge bg-primary me-1"><?= esc($vOpt['name'] ?? '-') ?></span>
+                    <?php endforeach; ?>
+                </div>
+                <button type="button" class="btn btn-xs btn-outline-primary fw-bold py-0 px-2" onclick="$('#btnOpenPresetConfig').trigger('click');">
+                    <i class="fas fa-sliders-h"></i> Edit Preset Varian
+                </button>
+            </div>
+        <?php elseif (!empty($vbPresetCfg['options'])): ?>
+            <div class="alert alert-secondary py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+                <div>
+                    <i class="fas fa-layer-group text-secondary me-1"></i>
+                    <b>Preset Varian Tersimpan — Nonaktif Sementara<?= !empty($vbPresetCfg['label_dropdown']) ? ' (' . esc($vbPresetCfg['label_dropdown']) . ')' : '' ?>:</b>
+                    <?php foreach ($vbPresetCfg['options'] as $vOpt): ?>
+                        <span class="badge bg-secondary me-1"><?= esc($vOpt['name'] ?? '-') ?></span>
+                    <?php endforeach; ?>
+                    <span class="text-muted ms-1">(Data varian aman tersimpan, tidak tampil di Input Operator)</span>
+                </div>
+                <button type="button" class="btn btn-xs btn-outline-dark fw-bold py-0 px-2" onclick="$('#btnOpenPresetConfig').trigger('click');">
+                    <i class="fas fa-toggle-on"></i> Aktifkan / Edit Preset
+                </button>
+            </div>
+        <?php endif; ?>
+
         <?php if (empty($treeParams)): ?>
             <div class="alert alert-warning text-center">
                 Belum ada parameter. Silakan klik tombol <b>"Tambah Parameter Utama"</b>.
@@ -291,6 +336,18 @@ if (!function_exists('buildHorizontalHeaders')) {
             $verticalRows = [];
             $rowIndex = 0;
             buildStartupRows($treeParams, 0, $maxTableDepth, $verticalRows, $rowIndex, true);
+
+            $vbHasSplitAbc = false;
+            foreach ($verticalRows as $vrCheck) {
+                foreach ($vrCheck as $vcCheck) {
+                    if ($vcCheck['type'] === 'input' && strtolower(trim((string)($vcCheck['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                        $vbHasSplitAbc = true;
+                        break 2;
+                    }
+                }
+            }
+            $vbDataColSpan = $vbHasSplitAbc ? 3 : 1;
+            $vbPrevRowSplit = false;
             ?>
 
             <div class="table-responsive">
@@ -302,11 +359,33 @@ if (!function_exists('buildHorizontalHeaders')) {
                             <?php if ($maxTableDepth > 1): ?>
                                 <th>Standard</th>
                             <?php endif; ?>
-                            <th width="24%">Data</th>
+                            <th colspan="<?= $vbDataColSpan ?>" width="<?= $vbHasSplitAbc ? '30%' : '24%' ?>">
+                                <?= $vbHasSplitAbc ? 'Hasil Start Up (Otomatis 1 Kolom / 3 Kolom A-B-C)' : 'Data' ?>
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($verticalRows as $r): ?>
+                            <?php
+                            $vbCurRowSplit = false;
+                            foreach ($r as $cTest) {
+                                if ($cTest['type'] === 'input' && strtolower(trim((string)($cTest['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                                    $vbCurRowSplit = true;
+                                    break;
+                                }
+                            }
+                            ?>
+                            <?php if ($vbHasSplitAbc && $vbCurRowSplit && !$vbPrevRowSplit): ?>
+                                <tr class="table-warning fw-bold text-dark">
+                                    <td colspan="<?= $maxTableDepth + 1 ?>" class="bg-light text-end small text-muted fst-italic pe-3">
+                                        <i class="fas fa-magic text-primary me-1"></i> Baris pemisah Shift disisipkan otomatis oleh sistem:
+                                    </td>
+                                    <td width="10%">A</td>
+                                    <td width="10%">B</td>
+                                    <td width="10%">C</td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php $vbPrevRowSplit = $vbCurRowSplit; ?>
                             <tr>
                                 <?php foreach ($r as $cell): ?>
                                     <?php if ($cell['type'] === 'no'): ?>
@@ -318,9 +397,18 @@ if (!function_exists('buildHorizontalHeaders')) {
                                             <?= renderActionButtons($cell['node_data'], !empty($cell['can_prev']), !empty($cell['can_next']), true) ?>
                                         </td>
                                     <?php elseif ($cell['type'] === 'input'): ?>
-                                        <td class="p-2 bg-light">
-                                            <?= renderInputPreview($cell['node_data']) ?>
-                                        </td>
+                                        <?php if ($vbHasSplitAbc && $vbCurRowSplit): ?>
+                                            <?php foreach (['A', 'B', 'C'] as $sLbl): ?>
+                                                <td class="p-2 bg-light">
+                                                    <div class="badge bg-primary bg-opacity-10 text-primary border border-primary mb-1" style="font-size:9px;">Kolom <?= $sLbl ?></div>
+                                                    <?= renderInputPreview($cell['node_data']) ?>
+                                                </td>
+                                            <?php endforeach; ?>
+                                        <?php else: ?>
+                                            <td colspan="<?= $vbDataColSpan ?>" class="p-2 bg-light">
+                                                <?= renderInputPreview($cell['node_data']) ?>
+                                            </td>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
                             </tr>

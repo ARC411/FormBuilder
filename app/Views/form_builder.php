@@ -24,12 +24,66 @@
             max-height: 72vh;
             overflow-y: auto !important;
         }
+        /* Netralisir aturan global.css (label span { position: absolute }) agar badge/teks di modal tidak pernah tumpang tindih */
+        #modalForm label span,
+        #modalPresetConfig label span,
+        .eval-checklist-container label span {
+            position: static !important;
+            padding-left: 0 !important;
+            color: inherit;
+        }
+        .eval-checklist-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 6px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .eval-checklist-item:hover {
+            background-color: #f8fafc;
+        }
+        .eval-checklist-item .form-check-input {
+            margin: 0 !important;
+            flex-shrink: 0;
+        }
+        .eval-checklist-item .eval-check-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            margin: 0;
+            cursor: pointer;
+            min-width: 0;
+        }
+        .eval-checklist-item .eval-item-title {
+            flex: 1 1 auto;
+            min-width: 0;
+            word-break: break-word;
+            color: #1e293b;
+            line-height: 1.35;
+        }
+        .eval-checklist-item .eval-item-code {
+            flex-shrink: 0;
+            font-weight: 600;
+            background: #eff6ff;
+            color: #0d6efd;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            white-space: nowrap;
+        }
     </style>
 
     <div class="container-fluid mt-4">
         <div class="card shadow mb-5">
-            <div class="card-header py-3 bg-primary text-white d-flex justify-content-between align-items-center">
+            <div class="card-header py-3 bg-primary text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <h4 class="m-0 font-weight-bold"><i class="fas fa-hammer"></i> Form Builder & Revision Manager</h4>
+                <?php if (session()->get('isadmin')): ?>
+                    <a href="<?= base_url('form-builder/blueprint-studio') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-light text-primary fw-bold shadow-sm" title="Buka Studio Mindmap 360° & Flowchart Sistem (Privat Khusus Admin)">
+                        <i class="fas fa-project-diagram"></i> Blueprint Studio (Internal)
+                    </a>
+                <?php endif; ?>
             </div>
 
             <div class="card-body">
@@ -106,6 +160,9 @@
                         <button type="button" class="btn btn-outline-primary btn-sm" id="btnOpenCloneForm" title="Salin Struktur Parameter & SOP dari Proses Lain">
                             <i class="fas fa-clone"></i> Clone dari Proses Lain
                         </button>
+                        <button type="button" class="btn btn-outline-warning text-dark btn-sm fw-bold" id="btnOpenPresetConfig" title="Atur Pilihan Model / Tipe Chip / Resep yang Mengubah Batas Standar Parameter">
+                            <i class="fas fa-layer-group text-primary"></i> Preset Varian (Chip / Model)
+                        </button>
                         <button type="button" class="btn btn-outline-info btn-sm" id="btnOpenSopNote" title="Atur Catatan SOP & Mode Layout Form">
                             <i class="fas fa-sticky-note"></i> Catatan SOP & Layout
                         </button>
@@ -115,8 +172,8 @@
                         <button type="button" class="btn btn-outline-success btn-sm" id="btnExportCsv" title="Download Template CSV atau Export Parameter Saat Ini">
                             <i class="fas fa-file-csv"></i> Download CSV
                         </button>
-                        <button type="button" class="btn btn-primary btn-sm" id="btnOpenImportCsv" title="Upload CSV untuk meregenerate parameter secara otomatis">
-                            <i class="fas fa-file-upload"></i> Upload CSV (Regenerate)
+                        <button type="button" class="btn btn-primary btn-sm fw-bold" id="btnOpenImportCsv" title="Upload CSV, Excel (.xlsx/.xls), atau PDF (.pdf) untuk meregenerate parameter otomatis">
+                            <i class="fas fa-file-upload"></i> Upload CSV / Excel / PDF
                         </button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" id="btnResyncHtml" title="Reset mengikuti file form HTML bawaan">
                             <i class="fas fa-sync-alt"></i> Tarik Ulang dari File Asli
@@ -330,92 +387,108 @@
             </div>
         </div>
     </div>
-    <!-- MODAL 6: IMPORT & REGENERATE PARAMETER DARI CSV -->
+    <!-- MODAL 6: SMART IMPORT DOKUMEN (CSV / EXCEL / PDF) + INTERACTIVE PREVIEW WIZARD -->
     <div class="modal fade" id="modalImportCsv" tabindex="-1">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">
                 <form id="formImportCsv" enctype="multipart/form-data">
                     <div class="modal-header bg-primary text-white">
                         <h5 class="modal-title fw-bold">
-                            <i class="fas fa-file-csv"></i> Upload CSV & Regenerate Parameter
+                            <i class="fas fa-file-upload me-1"></i> Smart Upload Dokumen (CSV / Excel / PDF) &amp; Preview Parameter
                         </h5>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body bg-light">
                         <div class="alert alert-info py-2 px-3 small mb-3">
-                            <i class="fas fa-info-circle me-1"></i> <b>Fitur Cepat Revisi:</b> Jika Anda memiliki revisi hard file atau daftar parameter di Excel, Anda dapat langsung menyimpannya sebagai file <b>.csv</b> dan menguploadnya di sini. Sistem akan otomatis meregenerate seluruh struktur parameter form.
+                            <i class="fas fa-magic me-1"></i> <b>Mendukung 3 Format Sekaligus (.csv, .xlsx/.xls, &amp; .pdf):</b> Anda dapat mengupload <b>Template CSV Form Builder</b> maupun <b>Dokumen Checksheet Mentah Pabrik</b> (otomatis melewati kop dokumen, merangkai sel berjenjang seperti <i>LD &rarr; Us-Pwr &rarr; Pad/Lead</i>, membaca aturan <i>Shift A</i>, mengekstrak <i>Catatan SOP</i>, hingga <i>Tabel Referensi Varian Model/Chip</i>).
                         </div>
 
-                        <div class="mb-3">
-                            <label class="form-label fw-bold">Pilih File CSV <span class="text-danger">*</span></label>
-                            <input type="file" class="form-control" id="csvFileInput" name="csv_file" accept=".csv,text/csv" required>
-                            <div class="d-flex justify-content-between align-items-center mt-1">
-                                <small class="text-muted">Mendukung format koma (,) maupun titik koma (;) dari Microsoft Excel.</small>
-                                <a href="javascript:void(0)" id="btnDownloadTemplateInModal" class="small text-decoration-none fw-bold">
-                                    <i class="fas fa-download"></i> Download Template CSV
-                                </a>
-                            </div>
-                        </div>
-
-                        <div class="card p-3 border mb-3 bg-white">
-                            <label class="form-label fw-bold mb-2">Metode Import:</label>
-                            <div class="form-check mb-2">
-                                <input class="form-check-input" type="radio" name="import_mode" id="modeReplace" value="replace" checked>
-                                <label class="form-check-label fw-bold text-danger" for="modeReplace">
-                                    <i class="fas fa-sync-alt"></i> Regenerate Total (Rekomendasi)
-                                </label>
-                                <div class="text-muted small ps-4">
-                                    Menghapus parameter lama pada revisi ini dan menggantikannya secara bersih dengan isi file CSV.
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-7">
+                                <div class="card p-3 border bg-white h-100">
+                                    <label class="form-label fw-bold">Pilih File Dokumen (CSV / Excel / PDF) <span class="text-danger">*</span></label>
+                                    <input type="file" class="form-control" id="csvFileInput" name="csv_file" accept=".csv,.txt,.xlsx,.xls,.ods,.pdf,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mt-2">
+                                        <small class="text-muted">Format didukung: <code>.csv</code>, <code>.xlsx</code>, <code>.xls</code>, <code>.pdf</code> (teks digital).</small>
+                                        <a href="javascript:void(0)" id="btnDownloadTemplateInModal" class="small text-decoration-none fw-bold">
+                                            <i class="fas fa-download"></i> Download Template CSV
+                                        </a>
+                                    </div>
+                                    <div class="mt-3">
+                                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold w-100" id="btnAnalyzeUpload">
+                                            <i class="fas fa-search-plus me-1"></i> Analisis &amp; Tampilkan Preview Editable Sebelum Simpan (Rekomendasi)
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="radio" name="import_mode" id="modeAppend" value="append">
-                                <label class="form-check-label fw-bold text-success" for="modeAppend">
-                                    <i class="fas fa-plus"></i> Tambah ke Bawah (Append)
-                                </label>
-                                <div class="text-muted small ps-4">
-                                    Mempertahankan parameter yang sudah ada dan menambahkan parameter dari CSV ke bagian bawah.
-                                </div>
-                            </div>
-                        </div>
 
-                        <div class="accordion" id="accCsvGuide">
-                            <div class="accordion-item">
-                                <h2 class="accordion-header" id="headingGuide">
-                                    <button class="accordion-button collapsed py-2 small fw-bold bg-white" type="button" data-bs-toggle="collapse" data-bs-target="#collapseGuide">
-                                        <i class="fas fa-question-circle text-primary me-2"></i> Petunjuk Kolom Header CSV
-                                    </button>
-                                </h2>
-                                <div id="collapseGuide" class="accordion-collapse collapse" data-bs-parent="#accCsvGuide">
-                                    <div class="accordion-body small bg-light" style="line-height: 1.6;">
-                                        <ul>
-                                            <li><b>urutan</b>: Nomor urut baris (1, 2, 3, ...).</li>
-                                            <li><b>parent_urutan</b>: Kosongkan jika parameter utama. Jika merupakan sub-kolom, isi dengan nomor <b>urutan</b> induknya.</li>
-                                            <li><b>nama_parameter</b>: Nama parameter / header (Wajib diisi).</li>
-                                            <li><b>kolom_db</b>: Nama kolom database (opsional, contoh: <code>par001</code>). Jika dikosongkan, sistem akan otomatis membuat kode berikutnya.</li>
-                                            <li><b>tipe_input</b>: <code>number</code>, <code>dropdown_ok_ng</code>, <code>dropdown_custom</code>, <code>auto_judgment</code>, <code>text</code>, <code>textarea</code>, <code>time</code>, <code>date</code>, <code>header_only</code>.</li>
-                                            <li><b>standar_nilai</b>: Keterangan standar teks (contoh: <code>0.2 ~ 0.6 mm</code>).</li>
-                                            <li><b>batas_min</b> &amp; <b>batas_max</b>: Nilai numerik untuk validasi (contoh: <code>0.2</code> dan <code>0.6</code>).</li>
-                                            <li><b>step_value</b>: Presisi desimal (contoh: <code>any</code>, <code>1</code>, <code>0.1</code>, <code>0.001</code>, <code>0.00000001</code>).</li>
-                                            <li><b>rentang_ganda</b>: Toleransi dua rentang (contoh: <code>40,60,25,45</code>).</li>
-                                            <li><b>satuan_opsi</b>: Pilihan dropdown satuan (contoh: <code>N:0.6:1.0 | gr:60:100</code>).</li>
-                                            <li><b>opsi_dropdown</b>: Opsi kustom dipisahkan koma untuk dropdown (contoh: <code>V,A,CP,WP</code>).</li>
-                                            <li><b>target_evaluasi</b>: Target auto-judgment (<code>*</code> untuk semua, atau <code>par001,par002</code>).</li>
-                                            <li><b>rumus_otomatis</b>: Hitung otomatis (contoh: <code>ng:par013,par014</code> atau <code>yield:par013,par014</code>).</li>
-                                            <li><b>is_readonly</b>: Isi <code>1</code> jika readonly, <code>0</code> jika normal.</li>
-                                            <li><b>is_exclusive</b>: Isi <code>1</code> jika sub-parameternya saling mengunci (gray out).</li>
-                                        </ul>
+                            <div class="col-md-5">
+                                <div class="card p-3 border bg-white h-100">
+                                    <label class="form-label fw-bold mb-2">Metode Penerapan ke Form:</label>
+                                    <div class="form-check mb-2">
+                                        <input class="form-check-input" type="radio" name="import_mode" id="modeReplace" value="replace" checked>
+                                        <label class="form-check-label fw-bold text-danger" for="modeReplace">
+                                            <i class="fas fa-sync-alt"></i> Regenerate Total (Rekomendasi)
+                                        </label>
+                                        <div class="text-muted small ps-4">Mengganti parameter lama pada revisi ini secara bersih.</div>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="radio" name="import_mode" id="modeAppend" value="append">
+                                        <label class="form-check-label fw-bold text-success" for="modeAppend">
+                                            <i class="fas fa-plus"></i> Tambah ke Bawah (Append)
+                                        </label>
+                                        <div class="text-muted small ps-4">Menambahkan parameter hasil bacaan ke bagian bawah form.</div>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
+                        <!-- WIZARD STAGING PREVIEW (MUNCUL SAAT KLIK ANALISIS & PREVIEW) -->
+                        <div id="boxSmartUploadPreview" class="card border-primary shadow-sm mb-3 d-none">
+                            <div class="card-header bg-primary bg-opacity-10 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                                <div class="small fw-bold text-dark">
+                                    <i class="fas fa-clipboard-check text-primary me-1"></i> Hasil Deteksi Struktur:
+                                    <span id="lblPreviewFormatBadge" class="badge bg-primary ms-1">-</span>
+                                    <span id="lblPreviewItemCount" class="badge bg-dark ms-1">0 item</span>
+                                    <span id="lblPreviewPresetBadge" class="badge bg-warning text-dark ms-1 d-none">Preset Varian Terdeteksi!</span>
+                                </div>
+                                <small class="text-muted">Anda dapat mengedit nama, tipe, batas Min/Max, jadwal shift, atau menghapus baris sebelum disimpan.</small>
+                            </div>
+                            <div class="card-body p-2 bg-white">
+                                <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+                                    <table class="table table-sm table-bordered align-middle mb-2 small">
+                                        <thead class="table-light text-center sticky-top">
+                                            <tr>
+                                                <th width="6%">Urut</th>
+                                                <th width="7%">Induk</th>
+                                                <th>Nama Parameter / Sub-Item</th>
+                                                <th width="16%">Tipe Input</th>
+                                                <th width="10%">Min</th>
+                                                <th width="10%">Max</th>
+                                                <th width="15%">Jadwal Shift</th>
+                                                <th width="5%">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="tbodySmartUploadPreview"></tbody>
+                                    </table>
+                                </div>
+                                <div id="boxPreviewSopWrap" class="mt-2 d-none">
+                                    <label class="form-label small fw-bold mb-1"><i class="fas fa-sticky-note text-info"></i> Catatan SOP yang Ikut Terdeteksi (Dapat Diedit):</label>
+                                    <textarea id="txtPreviewSop" class="form-control form-control-sm" rows="3"></textarea>
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="modal-footer bg-white">
+                    <div class="modal-footer bg-white d-flex justify-content-between">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" class="btn btn-primary px-4" id="btnSubmitImportCsv">
-                            <i class="fas fa-upload"></i> Mulai Regenerate Parameter
-                        </button>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-success fw-bold px-4 d-none" id="btnApplyParsedUpload">
+                                <i class="fas fa-check-circle"></i> Konfirmasi &amp; Simpan Hasil Preview
+                            </button>
+                            <button type="submit" class="btn btn-primary px-4" id="btnSubmitImportCsv">
+                                <i class="fas fa-bolt"></i> Upload &amp; Regenerate Langsung
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -608,11 +681,21 @@
                                 <div class="alert alert-info py-1 px-2 small mb-0 flex-grow-1">
                                     <i class="fas fa-bolt me-1"></i> Anda dapat langsung mencoba mengetik angka (menguji warna merah Min/Max, rumus NG/Yield, kuncian <i>Isi Salah Satu</i>, hingga <i>Auto-Judgment</i>) tanpa menyimpan ke database produksi.
                                 </div>
-                                <div id="lpStandbyWrapper" class="form-check form-switch bg-warning bg-opacity-10 px-3 py-1 rounded border border-warning shadow-sm d-none">
-                                    <input class="form-check-input ms-0 me-2" type="checkbox" id="is-standby">
-                                    <label class="form-check-label small fw-bold text-dark" for="is-standby">
-                                        Simulasi Mode Mesin Stand By
-                                    </label>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <div id="lpShiftSimWrapper" class="d-flex align-items-center gap-1 bg-light px-2 py-1 rounded border shadow-sm">
+                                        <label for="lpShiftSimSelect" class="small fw-bold text-primary mb-0 text-nowrap"><i class="fas fa-clock"></i> Simulasi Shift:</label>
+                                        <select id="lpShiftSimSelect" class="form-select form-select-sm fw-bold py-0" style="width: auto; min-width: 105px;">
+                                            <option value="A">Shift A</option>
+                                            <option value="B">Shift B</option>
+                                            <option value="C">Shift C</option>
+                                        </select>
+                                    </div>
+                                    <div id="lpStandbyWrapper" class="form-check form-switch bg-warning bg-opacity-10 px-3 py-1 rounded border border-warning shadow-sm d-none mb-0">
+                                        <input class="form-check-input ms-0 me-2" type="checkbox" id="is-standby">
+                                        <label class="form-check-label small fw-bold text-dark" for="is-standby">
+                                            Simulasi Mode Mesin Stand By
+                                        </label>
+                                    </div>
                                 </div>
                             </div>
                             <div id="livePreviewInputContainer" class="overflow-auto"></div>
@@ -681,6 +764,105 @@
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 10: PENGATURAN PRESET VARIAN STANDAR (MODEL / TIPE CHIP / LAINNYA - OPSI B) -->
+    <div class="modal fade" id="modalPresetConfig" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-warning text-dark">
+                    <h5 class="modal-title fw-bold">
+                        <i class="fas fa-layer-group me-1"></i> Pengaturan Preset Standar Varian (Model / Tipe Chip / Lainnya)
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light">
+                    <div class="alert alert-warning border-warning py-2 px-3 small mb-3">
+                        <i class="fas fa-lightbulb me-1"></i>
+                        <b>Solusi Standar Beda per Chip / Model (Seperti Tabel Referensi Wire Bond):</b> Aktifkan fitur ini jika batas Min/Max beberapa parameter berubah mengikuti pilihan <b>Tipe Chip</b>, <b>Model</b>, atau <b>Resep/Kategori Lainnya</b> yang dipilih operator di atas tabel form.
+                    </div>
+
+                    <div class="card p-3 border bg-white mb-3">
+                        <div class="row g-3 align-items-start">
+                            <div class="col-md-3">
+                                <div class="form-check form-switch pt-4">
+                                    <input class="form-check-input" type="checkbox" id="chkPresetEnabled">
+                                    <label class="form-check-label fw-bold text-dark" for="chkPresetEnabled">Aktifkan Dropdown Varian</label>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold mb-1">Template Cepat Judul (Opsional):</label>
+                                <select id="selPresetCategory" class="form-select form-select-sm">
+                                    <option value="custom">-- Ketik Judul Sendiri (Bebas) --</option>
+                                    <option value="varian">Template: Pilih Varian</option>
+                                    <option value="model">Template: Pilih Model</option>
+                                    <option value="chip">Template: Pilih Tipe Chip</option>
+                                </select>
+                                <small class="text-muted d-block mt-1" style="font-size: 11px;">Alat bantu isi cepat ke kotak judul di kanan.</small>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold mb-1">Judul Label Dropdown di Atas Tabel Form:</label>
+                                <input type="text" id="inpPresetLabel" class="form-control form-control-sm fw-semibold" value="" placeholder="Ketik judul bebas, misal: Pilih Varian / Pilih Model...">
+                                <small class="text-muted d-block mt-1" style="font-size: 11px;">Teks judul yang tampil di sebelah kiri dropdown pada halaman Input Operator.</small>
+                            </div>
+                        </div>
+                        <div id="presetToggleStatusNote" class="alert alert-secondary py-1 px-2 small mt-2 mb-0 d-none">
+                            <i class="fas fa-shield-alt text-secondary me-1"></i>
+                            <b>Status Nonaktif:</b> Dropdown disembunyikan sementara dari halaman Input Operator, tetapi <b>seluruh daftar pilihan varian &amp; batas Min/Max di bawah tetap tersimpan aman</b> (tidak terhapus).
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <!-- Kolom Kiri: Daftar Varian -->
+                        <div class="col-md-4">
+                            <div class="card border bg-white h-100">
+                                <div class="card-header py-2 bg-light fw-bold small">1. Daftar Pilihan Varian</div>
+                                <div class="card-body p-2">
+                                    <div class="input-group input-group-sm mb-2">
+                                        <input type="text" id="inpNewVariantName" class="form-control" placeholder="Nama Chip / Model / Varian baru...">
+                                        <button type="button" class="btn btn-primary fw-bold" id="btnAddPresetVariant">
+                                            <i class="fas fa-plus"></i> Tambah
+                                        </button>
+                                    </div>
+                                    <div id="listPresetVariants" class="list-group small" style="max-height: 320px; overflow-y: auto;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Kolom Kanan: Tabel Batas Min/Max per Parameter -->
+                        <div class="col-md-8">
+                            <div class="card border bg-white h-100">
+                                <div class="card-header py-2 bg-light d-flex justify-content-between align-items-center small">
+                                    <span class="fw-bold">2. Atur Batas Min / Max untuk Varian: <span id="lblActiveVariantName" class="badge bg-primary">-</span></span>
+                                    <small class="text-muted">Kosongkan Min &amp; Max jika memakai standar bawaan parameter.</small>
+                                </div>
+                                <div class="card-body p-2">
+                                    <div class="table-responsive" style="max-height: 350px; overflow-y: auto;">
+                                        <table class="table table-sm table-bordered align-middle mb-0 small">
+                                            <thead class="table-light text-center sticky-top">
+                                                <tr>
+                                                    <th class="text-start">Jalur Parameter Angka [Kolom DB]</th>
+                                                    <th width="14%">Aktif</th>
+                                                    <th width="18%">Batas Min</th>
+                                                    <th width="18%">Batas Max</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="tbodyPresetParamRules"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-white">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-warning fw-bold text-dark px-4" id="btnSavePresetConfig">
+                        <i class="fas fa-save"></i> Simpan Pengaturan Preset Varian
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -1153,6 +1335,7 @@ $(document).ready(function() {
         let stepValue      = nodeData.step_value || 'any';
         let rentangGanda   = nodeData.rentang_ganda || '';
         let targetEvaluasi = nodeData.target_evaluasi || '*';
+        let shiftRule      = (nodeData.shift_rule || 'all').toLowerCase();
         let tableIndex     = nodeData.table_index || 1;
 
         let badgeColors = ['primary', 'success', 'warning text-dark', 'info text-dark', 'danger', 'dark'];
@@ -1189,11 +1372,22 @@ $(document).ready(function() {
 
             <div class="card-body py-3">
                 <div class="row g-2 mb-2">
-                    <div class="col-md-9">
+                    <div class="${level === 1 ? 'col-md-5' : 'col-md-10'}">
                         <label class="form-label fw-bold small mb-1">Nama Kolom / Parameter (Tingkat ${level}) <span class="text-danger">*</span></label>
                         <input type="text" class="form-control form-control-sm inp-node-name" placeholder="Contoh: Quantity / @ Transfer Air Pressure / In / Out" value="${namaParam}" required>
                     </div>
-                    <div class="col-md-3">
+                    ${level === 1 ? `
+                    <div class="col-md-5">
+                        <label class="form-label fw-bold small mb-1 text-primary"><i class="fas fa-columns"></i> Mode Kolom &amp; Jadwal Shift (Berlaku ke Sub-Parameter)</label>
+                        <select class="form-select form-select-sm sel-node-shift-rule fw-semibold">
+                            <option value="all" ${shiftRule === 'all' ? 'selected' : ''}>1 Kolom Penuh — Setiap Shift (Default)</option>
+                            <option value="split_abc" ${shiftRule === 'split_abc' ? 'selected' : ''}>Pecah 3 Kolom Shift (A | B | C) — Estafet Harian</option>
+                            <option value="shift_a" ${shiftRule === 'shift_a' ? 'selected' : ''}>1 Kolom Penuh — 1x/Hari (Khusus Awal Shift A)</option>
+                            <option value="shift_ab" ${shiftRule === 'shift_ab' ? 'selected' : ''}>1 Kolom Penuh — Hanya Shift A &amp; B</option>
+                            <option value="shift_bc" ${shiftRule === 'shift_bc' ? 'selected' : ''}>1 Kolom Penuh — Hanya Shift B &amp; C</option>
+                        </select>
+                    </div>` : `<input type="hidden" class="sel-node-shift-rule" value="${shiftRule}">`}
+                    <div class="col-md-2">
                         <label class="form-label fw-bold small mb-1">Urutan</label>
                         <input type="number" class="form-control form-control-sm inp-node-urutan" value="${urutan}">
                     </div>
@@ -1404,11 +1598,11 @@ $(document).ready(function() {
                 let chkId = 'chk_eval_' + (id || 'new') + '_' + idx + '_' + Math.floor(Math.random() * 10000);
                 let isChecked = preSelectedCols.includes(item.col) ? 'checked' : '';
                 evalChecklist.append(
-                    '<div class="form-check py-1 border-bottom border-light">' +
+                    '<div class="eval-checklist-item">' +
                     '<input class="form-check-input chk-eval-col-item" type="checkbox" id="' + chkId + '" value="' + item.col + '" ' + isChecked + '>' +
-                    '<label class="form-check-label d-flex justify-content-between align-items-center w-100" for="' + chkId + '" style="cursor:pointer;">' +
-                    '<span>' + $('<div>').text(item.label).html() + '</span>' +
-                    '<code class="ms-2 text-primary">[' + item.col + ']</code>' +
+                    '<label class="eval-check-label" for="' + chkId + '">' +
+                    '<div class="eval-item-title">' + $('<div>').text(item.label).html() + '</div>' +
+                    '<code class="eval-item-code">[' + item.col + ']</code>' +
                     '</label></div>'
                 );
             });
@@ -1588,6 +1782,7 @@ $(document).ready(function() {
         let tableIndex  = parseInt(card.attr('data-table-index')) || 1;
         let body        = card.children('.card-body');
         let namaParam   = body.find('.inp-node-name').first().val().trim();
+        let shiftRule   = (body.find('.sel-node-shift-rule').first().val() || 'all').trim();
         let urutan      = parseInt(body.find('.inp-node-urutan').first().val()) || 1;
 
         let childrenContainer = body.children('.node-children-container');
@@ -1691,6 +1886,7 @@ $(document).ready(function() {
             batas_max: batasMax,
             is_readonly: isReadonly,
             is_required: isReadonly ? 0 : isRequired,
+            shift_rule: shiftRule,
             is_exclusive: isExclusive,
             satuan_opsi: satuanOpsi.length > 0 ? satuanOpsi : null,
             rumus_otomatis: rumusOtomatis,
@@ -1893,6 +2089,7 @@ $(document).ready(function() {
         }
 
         $('#is-standby').prop('checked', false);
+        $('#lpShiftSimSelect').val('A');
         let curKat = (window.currentRevision && window.currentRevision.kategori_form) ? window.currentRevision.kategori_form : $('#docTypeSelect').val();
         let isStartupKat = (curKat === 'startup' || curKat === 'startup_horizontal');
         $('#lpStandbyWrapper').toggleClass('d-none', !isStartupKat);
@@ -2316,29 +2513,197 @@ $(document).ready(function() {
         window.location.href = "<?= base_url('form-builder/export-csv') ?>?revision_id=" + currentRevisionId;
     });
 
-    // 2. Buka Modal Upload CSV
+    // 2. Buka Modal Smart Upload (CSV / Excel / PDF)
+    let stagedUploadPresetConfig = null;
+
     $('#btnOpenImportCsv').click(function() {
         if (!currentRevisionId) {
             alert("Pilih dan muat form terlebih dahulu!");
             return;
         }
         $('#formImportCsv')[0].reset();
+        stagedUploadPresetConfig = null;
+        $('#boxSmartUploadPreview').addClass('d-none');
+        $('#btnApplyParsedUpload').addClass('d-none');
+        $('#tbodySmartUploadPreview').empty();
         $('#modalImportCsv').modal('show');
     });
 
-    // 3. Submit File CSV untuk Regenerate Parameter
+    function renderSmartPreviewRows(items) {
+        let tbody = $('#tbodySmartUploadPreview');
+        tbody.empty();
+        (items || []).forEach(function(it, idx) {
+            let t = it.tipe_input || '';
+            let sRule = it.shift_rule || 'all';
+            let minV = (it.batas_min !== null && it.batas_min !== undefined) ? it.batas_min : '';
+            let maxV = (it.batas_max !== null && it.batas_max !== undefined) ? it.batas_max : '';
+            let rawItemJson = $('<div>').text(JSON.stringify(it)).html();
+
+            tbody.append(
+                '<tr class="smart-prev-row" data-raw="' + rawItemJson + '">' +
+                '<td><input type="text" class="form-control form-control-sm text-center inp-sp-urutan" value="' + $('<div>').text(it.urutan || (idx + 1)).html() + '"></td>' +
+                '<td><input type="text" class="form-control form-control-sm text-center inp-sp-parent" value="' + $('<div>').text(it.parent_urutan || '').html() + '" placeholder="-"></td>' +
+                '<td><input type="text" class="form-control form-control-sm inp-sp-name fw-semibold" value="' + $('<div>').text(it.nama_parameter || '').html() + '"></td>' +
+                '<td><select class="form-select form-select-sm sel-sp-tipe">' +
+                    '<option value="" ' + (t === '' ? 'selected' : '') + '>-- Induk / Grup --</option>' +
+                    '<option value="number" ' + (t === 'number' ? 'selected' : '') + '>Angka (number)</option>' +
+                    '<option value="dropdown_ok_ng" ' + (t === 'dropdown_ok_ng' ? 'selected' : '') + '>OK / NG</option>' +
+                    '<option value="dropdown_custom" ' + (t === 'dropdown_custom' ? 'selected' : '') + '>Dropdown Custom</option>' +
+                    '<option value="auto_judgment" ' + (t === 'auto_judgment' ? 'selected' : '') + '>Auto-Judgment</option>' +
+                    '<option value="text" ' + (t === 'text' ? 'selected' : '') + '>Teks (1 Baris)</option>' +
+                    '<option value="textarea" ' + (t === 'textarea' ? 'selected' : '') + '>Catatan Panjang</option>' +
+                    '<option value="time" ' + (t === 'time' ? 'selected' : '') + '>Jam (Time)</option>' +
+                    '<option value="date" ' + (t === 'date' ? 'selected' : '') + '>Tanggal (Date)</option>' +
+                    '<option value="header_only" ' + (t === 'header_only' ? 'selected' : '') + '>Teks Statis</option>' +
+                '</select></td>' +
+                '<td><input type="number" step="any" class="form-control form-control-sm text-center inp-sp-min" value="' + minV + '" placeholder="-"></td>' +
+                '<td><input type="number" step="any" class="form-control form-control-sm text-center inp-sp-max" value="' + maxV + '" placeholder="-"></td>' +
+                '<td><select class="form-select form-select-sm sel-sp-shift">' +
+                    '<option value="all" ' + (sRule === 'all' ? 'selected' : '') + '>1 Kolom (Semua Shift)</option>' +
+                    '<option value="split_abc" ' + (sRule === 'split_abc' ? 'selected' : '') + '>3 Kolom (A | B | C)</option>' +
+                    '<option value="shift_a" ' + (sRule === 'shift_a' ? 'selected' : '') + '>1 Kolom (1x/Hari Shift A)</option>' +
+                    '<option value="shift_ab" ' + (sRule === 'shift_ab' ? 'selected' : '') + '>1 Kolom (Shift A & B)</option>' +
+                    '<option value="shift_bc" ' + (sRule === 'shift_bc' ? 'selected' : '') + '>1 Kolom (Shift B & C)</option>' +
+                '</select></td>' +
+                '<td class="text-center"><button type="button" class="btn btn-xs btn-outline-danger py-0 px-1 btn-del-sp-row" title="Hapus Baris"><i class="fas fa-times"></i></button></td>' +
+                '</tr>'
+            );
+        });
+        $('#lblPreviewItemCount').text((items || []).length + ' baris');
+    }
+
+    $(document).on('click', '.btn-del-sp-row', function() {
+        $(this).closest('tr').remove();
+        $('#lblPreviewItemCount').text($('#tbodySmartUploadPreview tr.smart-prev-row').length + ' baris');
+    });
+
+    // Analisis & Preview Struktur File Upload (.csv / .xlsx / .xls / .pdf)
+    $('#btnAnalyzeUpload').on('click', function() {
+        let fileInput = document.getElementById('csvFileInput');
+        if (!fileInput.files || fileInput.files.length === 0) {
+            alert("Pilih file CSV, Excel, atau PDF terlebih dahulu!");
+            return;
+        }
+
+        let fd = new FormData();
+        fd.append('revision_id', currentRevisionId);
+        fd.append('upload_file', fileInput.files[0]);
+
+        let btn = $(this);
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Membaca & Menganalisis Dokumen...');
+
+        $.ajax({
+            url: "<?= base_url('form-builder/parse-upload') ?>",
+            type: "POST",
+            data: fd,
+            processData: false,
+            contentType: false,
+            dataType: "json",
+            success: function(res) {
+                btn.prop('disabled', false).html('<i class="fas fa-search-plus me-1"></i> Analisis & Tampilkan Preview Editable Sebelum Simpan (Rekomendasi)');
+                if (res.status === 'success') {
+                    stagedUploadPresetConfig = res.preset_config || null;
+                    let fmtLbl = (res.format_detected === 'template_form_builder')
+                        ? 'Template Form Builder (' + (res.source_type || 'csv').toUpperCase() + ')'
+                        : 'Dokumen Checksheet Pabrik (' + (res.source_type || 'file').toUpperCase() + ')';
+                    $('#lblPreviewFormatBadge').text(fmtLbl);
+                    $('#lblPreviewPresetBadge').toggleClass('d-none', !stagedUploadPresetConfig);
+
+                    renderSmartPreviewRows(res.items || []);
+
+                    if (res.catatan_sop) {
+                        $('#txtPreviewSop').val(res.catatan_sop);
+                        $('#boxPreviewSopWrap').removeClass('d-none');
+                    } else {
+                        $('#txtPreviewSop').val('');
+                        $('#boxPreviewSopWrap').addClass('d-none');
+                    }
+
+                    $('#boxSmartUploadPreview').removeClass('d-none');
+                    $('#btnApplyParsedUpload').removeClass('d-none');
+                } else {
+                    alert(res.message || 'Gagal menganalisis dokumen.');
+                }
+            },
+            error: function(xhr) {
+                btn.prop('disabled', false).html('<i class="fas fa-search-plus me-1"></i> Analisis & Tampilkan Preview Editable Sebelum Simpan (Rekomendasi)');
+                if (xhr && xhr.status === 401) return;
+                alert("Gagal menganalisis file upload!");
+            }
+        });
+    });
+
+    // Simpan Hasil Preview Editable ke Form Builder
+    $('#btnApplyParsedUpload').on('click', function() {
+        let collected = [];
+        $('#tbodySmartUploadPreview tr.smart-prev-row').each(function() {
+            let baseObj = {};
+            try { baseObj = JSON.parse($(this).attr('data-raw') || '{}'); } catch (e) {}
+            baseObj.urutan         = $(this).find('.inp-sp-urutan').val().trim();
+            baseObj.parent_urutan  = $(this).find('.inp-sp-parent').val().trim();
+            baseObj.nama_parameter = $(this).find('.inp-sp-name').val().trim();
+            baseObj.tipe_input     = $(this).find('.sel-sp-tipe').val();
+            let minS = $(this).find('.inp-sp-min').val();
+            let maxS = $(this).find('.inp-sp-max').val();
+            baseObj.batas_min      = minS !== '' ? parseFloat(minS) : null;
+            baseObj.batas_max      = maxS !== '' ? parseFloat(maxS) : null;
+            baseObj.shift_rule     = $(this).find('.sel-sp-shift').val() || 'all';
+            if (baseObj.nama_parameter !== '') {
+                collected.push(baseObj);
+            }
+        });
+
+        if (collected.length === 0) {
+            alert('Daftar parameter pada preview kosong!');
+            return;
+        }
+
+        let mode = $('input[name="import_mode"]:checked').val() || 'replace';
+        let btn  = $(this);
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Menyimpan...');
+
+        $.ajax({
+            url: "<?= base_url('form-builder/apply-upload') ?>",
+            type: "POST",
+            data: {
+                revision_id: currentRevisionId,
+                import_mode: mode,
+                items_json: JSON.stringify(collected),
+                catatan_sop: $('#txtPreviewSop').val(),
+                preset_config: stagedUploadPresetConfig ? JSON.stringify(stagedUploadPresetConfig) : ''
+            },
+            dataType: "json",
+            success: function(res) {
+                btn.prop('disabled', false).html('<i class="fas fa-check-circle"></i> Konfirmasi & Simpan Hasil Preview');
+                if (res.status === 'success') {
+                    $('#modalImportCsv').modal('hide');
+                    alert(res.message);
+                    loadTableData(false, currentRevisionId);
+                } else {
+                    alert(res.message || 'Gagal menerapkan hasil preview.');
+                }
+            },
+            error: function(xhr) {
+                btn.prop('disabled', false).html('<i class="fas fa-check-circle"></i> Konfirmasi & Simpan Hasil Preview');
+                if (xhr && xhr.status === 401) return;
+                alert('Gagal menyimpan hasil preview!');
+            }
+        });
+    });
+
+    // 3. Submit Langsung File CSV / Excel / PDF untuk Regenerate Parameter
     $('#formImportCsv').submit(function(e) {
         e.preventDefault();
         let fileInput = document.getElementById('csvFileInput');
         if (!fileInput.files || fileInput.files.length === 0) {
-            alert("Pilih file CSV terlebih dahulu!");
+            alert("Pilih file CSV, Excel, atau PDF terlebih dahulu!");
             return;
         }
 
         let mode = $('input[name="import_mode"]:checked').val() || 'replace';
         let confirmMsg = (mode === 'replace')
-            ? "PERINGATAN: Mode Regenerate Total akan menghapus seluruh parameter lama pada revisi ini dan menggantikannya dengan isi file CSV.\n\nApakah Anda yakin ingin meregenerate parameter?"
-            : "Parameter dari file CSV akan ditambahkan ke bagian bawah form.\n\nLanjutkan?";
+            ? "PERINGATAN: Mode Regenerate Total akan menghapus seluruh parameter lama pada revisi ini dan menggantikannya dengan hasil pembacaan file.\n\nLanjutkan?"
+            : "Parameter dari file akan ditambahkan ke bagian bawah form.\n\nLanjutkan?";
 
         if (!confirm(confirmMsg)) {
             return;
@@ -2350,7 +2715,7 @@ $(document).ready(function() {
         formData.append('csv_file', fileInput.files[0]);
 
         let btn = $('#btnSubmitImportCsv');
-        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Memproses CSV...');
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Memproses Dokumen...');
 
         $.ajax({
             url: "<?= base_url('form-builder/import-csv') ?>",
@@ -2360,21 +2725,259 @@ $(document).ready(function() {
             contentType: false,
             dataType: "json",
             success: function(res) {
-                btn.prop('disabled', false).html('<i class="fas fa-upload"></i> Mulai Regenerate Parameter');
+                btn.prop('disabled', false).html('<i class="fas fa-bolt"></i> Upload & Regenerate Langsung');
                 if (res.status === 'success') {
                     $('#modalImportCsv').modal('hide');
                     alert(res.message);
-                    loadTableData(false);
+                    loadTableData(false, currentRevisionId);
                 } else {
-                    alert(res.message || 'Gagal memproses file CSV.');
+                    alert(res.message || 'Gagal memproses file.');
                 }
             },
             error: function(xhr) {
-                btn.prop('disabled', false).html('<i class="fas fa-upload"></i> Mulai Regenerate Parameter');
-                console.error("Import CSV Error:", xhr.responseText);
-                alert("Gagal mengupload CSV! Cek tab Console untuk detail.");
+                btn.prop('disabled', false).html('<i class="fas fa-bolt"></i> Upload & Regenerate Langsung');
+                if (xhr && xhr.status === 401) return;
+                alert("Gagal mengupload dokumen! Cek tab Console untuk detail.");
             }
         });
+    });
+
+    // ==========================================================
+    // FITUR PRESET STANDAR VARIAN (PILIH MODEL / TIPE CHIP / LAINNYA - OPSI B)
+    // ==========================================================
+    let presetDraft = { enabled: 0, category_type: 'chip', label_dropdown: 'Pilih Tipe Chip', options: [] };
+    let activePresetVarIdx = 0;
+
+    function getNumericLeavesWithBreadcrumbs() {
+        let list = window.currentParamsList || [];
+        let byId = {};
+        list.forEach(function(p) { byId[String(p.id)] = p; });
+
+        let out = [];
+        list.forEach(function(p) {
+            if (!p.kolom_db || p.tipe_input !== 'number') return;
+            let parts = [p.nama_parameter || p.kolom_db];
+            let pid = p.parent_id ? String(p.parent_id) : '';
+            let guard = 0;
+            while (pid && byId[pid] && guard++ < 8) {
+                parts.unshift(byId[pid].nama_parameter || '');
+                pid = byId[pid].parent_id ? String(byId[pid].parent_id) : '';
+            }
+            out.push({
+                col: String(p.kolom_db).toLowerCase(),
+                path: parts.filter(Boolean).join(' ➔ '),
+                defMin: p.batas_min,
+                defMax: p.batas_max
+            });
+        });
+        return out;
+    }
+
+    function syncCurrentPresetRulesFromDom() {
+        if (!presetDraft.options[activePresetVarIdx]) return;
+        let rules = {};
+        $('#tbodyPresetParamRules tr.preset-rule-row').each(function() {
+            let col = $(this).attr('data-col');
+            let act = $(this).find('.chk-pr-active').is(':checked') ? 1 : 0;
+            let minS = $(this).find('.inp-pr-min').val();
+            let maxS = $(this).find('.inp-pr-max').val();
+            if (act === 0 || minS !== '' || maxS !== '') {
+                rules[col] = {
+                    active: act,
+                    min: (act && minS !== '') ? parseFloat(minS) : null,
+                    max: (act && maxS !== '') ? parseFloat(maxS) : null
+                };
+            }
+        });
+        presetDraft.options[activePresetVarIdx].rules = rules;
+    }
+
+    function renderPresetVariantListAndTable() {
+        let listEl = $('#listPresetVariants');
+        listEl.empty();
+
+        if (presetDraft.options.length === 0) {
+            listEl.html('<div class="text-muted fst-italic p-2">Belum ada varian. Ketik nama Chip / Model di atas lalu klik + Tambah.</div>');
+            $('#lblActiveVariantName').text('Belum Ada Varian');
+            $('#tbodyPresetParamRules').html('<tr><td colspan="4" class="text-center text-muted py-3">Tambahkan minimal 1 pilihan varian di sebelah kiri terlebih dahulu.</td></tr>');
+            return;
+        }
+
+        if (activePresetVarIdx >= presetDraft.options.length) {
+            activePresetVarIdx = 0;
+        }
+
+        presetDraft.options.forEach(function(opt, idx) {
+            let isAct = (idx === activePresetVarIdx);
+            let ruleCnt = opt.rules ? Object.keys(opt.rules).length : 0;
+            listEl.append(
+                '<div class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 ' + (isAct ? 'active' : '') + ' item-preset-var" data-idx="' + idx + '" style="cursor:pointer;">' +
+                '<div class="text-truncate me-2"><span class="fw-bold">' + $('<div>').text(opt.name).html() + '</span><br><small class="' + (isAct ? 'text-light' : 'text-muted') + '">' + ruleCnt + ' parameter diatur</small></div>' +
+                '<button type="button" class="btn btn-xs ' + (isAct ? 'btn-light text-danger' : 'btn-outline-danger') + ' py-0 px-1 btn-del-preset-var" data-idx="' + idx + '" title="Hapus Varian"><i class="fas fa-trash"></i></button>' +
+                '</div>'
+            );
+        });
+
+        let curVar = presetDraft.options[activePresetVarIdx];
+        $('#lblActiveVariantName').text(curVar.name);
+
+        let numLeaves = getNumericLeavesWithBreadcrumbs();
+        let tbody = $('#tbodyPresetParamRules');
+        tbody.empty();
+
+        if (numLeaves.length === 0) {
+            tbody.html('<tr><td colspan="4" class="text-center text-muted py-3">Belum ada parameter bertipe Angka (number) pada form ini.</td></tr>');
+            return;
+        }
+
+        numLeaves.forEach(function(lf) {
+            let r = (curVar.rules && curVar.rules[lf.col]) ? curVar.rules[lf.col] : null;
+            let isAct = (!r || r.active === undefined || parseInt(r.active) === 1);
+            let minV = (r && r.min !== null && r.min !== undefined) ? r.min : '';
+            let maxV = (r && r.max !== null && r.max !== undefined) ? r.max : '';
+            let defHint = (lf.defMin !== null || lf.defMax !== null)
+                ? 'Default: ' + (lf.defMin !== null ? lf.defMin : '-∞') + ' ~ ' + (lf.defMax !== null ? lf.defMax : '∞')
+                : 'Default: Bebas';
+
+            tbody.append(
+                '<tr class="preset-rule-row" data-col="' + lf.col + '">' +
+                '<td><div class="fw-semibold">' + $('<div>').text(lf.path).html() + ' <code class="text-primary">[' + lf.col + ']</code></div><small class="text-muted">' + defHint + '</small></td>' +
+                '<td class="text-center"><input type="checkbox" class="form-check-input chk-pr-active" ' + (isAct ? 'checked' : '') + '></td>' +
+                '<td><input type="number" step="any" class="form-control form-control-sm text-center inp-pr-min" value="' + minV + '" placeholder="Default" ' + (isAct ? '' : 'disabled') + '></td>' +
+                '<td><input type="number" step="any" class="form-control form-control-sm text-center inp-pr-max" value="' + maxV + '" placeholder="Default" ' + (isAct ? '' : 'disabled') + '></td>' +
+                '</tr>'
+            );
+        });
+    }
+
+    function updatePresetToggleStatusNote() {
+        let isEn = $('#chkPresetEnabled').is(':checked');
+        let hasItems = Array.isArray(presetDraft.options) && presetDraft.options.length > 0;
+        $('#presetToggleStatusNote').toggleClass('d-none', isEn || !hasItems);
+    }
+
+    $('#btnOpenPresetConfig').on('click', function() {
+        if (!currentRevisionId) {
+            alert('Pilih dan muat form terlebih dahulu!');
+            return;
+        }
+        let rev = window.currentRevision || {};
+        let parsed = parseJsonSafe(rev.preset_config);
+        if (parsed && Array.isArray(parsed.options)) {
+            presetDraft = {
+                enabled: parsed.enabled ? 1 : 0,
+                category_type: parsed.category_type || 'custom',
+                label_dropdown: (parsed.label_dropdown !== undefined && parsed.label_dropdown !== null) ? String(parsed.label_dropdown) : '',
+                options: JSON.parse(JSON.stringify(parsed.options))
+            };
+        } else {
+            presetDraft = { enabled: 0, category_type: 'custom', label_dropdown: '', options: [] };
+        }
+        activePresetVarIdx = 0;
+        $('#chkPresetEnabled').prop('checked', !!presetDraft.enabled);
+        $('#selPresetCategory').val(presetDraft.category_type);
+        $('#inpPresetLabel').val(presetDraft.label_dropdown);
+        $('#inpNewVariantName').val('');
+        renderPresetVariantListAndTable();
+        updatePresetToggleStatusNote();
+        $('#modalPresetConfig').modal('show');
+    });
+
+    $('#chkPresetEnabled').on('change', function() {
+        presetDraft.enabled = $(this).is(':checked') ? 1 : 0;
+        updatePresetToggleStatusNote();
+    });
+
+    $('#selPresetCategory').on('change', function() {
+        let v = $(this).val();
+        let templateLabels = ['Pilih Varian', 'Pilih Model', 'Pilih Tipe Chip'];
+        if (v === 'varian') $('#inpPresetLabel').val('Pilih Varian');
+        else if (v === 'model') $('#inpPresetLabel').val('Pilih Model');
+        else if (v === 'chip') $('#inpPresetLabel').val('Pilih Tipe Chip');
+        else {
+            let cur = $('#inpPresetLabel').val().trim();
+            if (templateLabels.indexOf(cur) !== -1) {
+                $('#inpPresetLabel').val('');
+            }
+            $('#inpPresetLabel').focus();
+        }
+    });
+
+    $('#btnAddPresetVariant').on('click', function() {
+        syncCurrentPresetRulesFromDom();
+        let name = $('#inpNewVariantName').val().trim();
+        if (!name) {
+            alert('Ketik nama Varian / Model / Tipe terlebih dahulu!');
+            return;
+        }
+        presetDraft.options.push({ name: name, rules: {} });
+        activePresetVarIdx = presetDraft.options.length - 1;
+        $('#inpNewVariantName').val('');
+        $('#chkPresetEnabled').prop('checked', true);
+        presetDraft.enabled = 1;
+        renderPresetVariantListAndTable();
+        updatePresetToggleStatusNote();
+    });
+
+    $(document).on('click', '.item-preset-var', function(e) {
+        if ($(e.target).closest('.btn-del-preset-var').length > 0) return;
+        syncCurrentPresetRulesFromDom();
+        activePresetVarIdx = parseInt($(this).attr('data-idx'), 10) || 0;
+        renderPresetVariantListAndTable();
+    });
+
+    $(document).on('click', '.btn-del-preset-var', function(e) {
+        e.stopPropagation();
+        syncCurrentPresetRulesFromDom();
+        let idx = parseInt($(this).attr('data-idx'), 10);
+        presetDraft.options.splice(idx, 1);
+        if (activePresetVarIdx >= presetDraft.options.length) activePresetVarIdx = Math.max(0, presetDraft.options.length - 1);
+        renderPresetVariantListAndTable();
+        updatePresetToggleStatusNote();
+    });
+
+    $(document).on('change', '.chk-pr-active', function() {
+        let tr = $(this).closest('tr');
+        let act = $(this).is(':checked');
+        tr.find('.inp-pr-min, .inp-pr-max').prop('disabled', !act);
+        if (!act) tr.find('.inp-pr-min, .inp-pr-max').val('');
+    });
+
+    $('#btnSavePresetConfig').on('click', function() {
+        syncCurrentPresetRulesFromDom();
+        presetDraft.enabled        = $('#chkPresetEnabled').is(':checked') ? 1 : 0;
+        presetDraft.category_type  = $('#selPresetCategory').val() || 'custom';
+        presetDraft.label_dropdown = $('#inpPresetLabel').val().trim();
+
+        if (presetDraft.enabled && presetDraft.options.length === 0) {
+            alert('Tambahkan minimal 1 pilihan varian jika fitur Preset Varian diaktifkan!');
+            return;
+        }
+        if (presetDraft.enabled && !presetDraft.label_dropdown) {
+            alert('Isi terlebih dahulu "Judul Label Dropdown di Atas Tabel Form" (misal: Pilih Varian / Pilih Model)!');
+            $('#inpPresetLabel').focus();
+            return;
+        }
+
+        let btn = $(this);
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Menyimpan...');
+
+        $.post("<?= base_url('form-builder/save-preset-config') ?>", {
+            revision_id: currentRevisionId,
+            preset_config: JSON.stringify(presetDraft)
+        }, function(res) {
+            btn.prop('disabled', false).html('<i class="fas fa-save"></i> Simpan Pengaturan Preset Varian');
+            if (res.status === 'success') {
+                if (window.currentRevision) {
+                    window.currentRevision.preset_config = res.preset_config ? JSON.stringify(res.preset_config) : null;
+                }
+                $('#modalPresetConfig').modal('hide');
+                alert(res.message);
+                loadTableData(false, currentRevisionId);
+            } else {
+                alert(res.message || 'Gagal menyimpan Preset Varian.');
+            }
+        }, 'json');
     });
 
     // ==========================================================
