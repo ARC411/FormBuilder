@@ -523,6 +523,14 @@ class Production extends BaseController
                 }
             }
 
+            // Parameter UNLIMITED (par046+) di luar kolom sistem (par044/par045) otomatis dikemas ke extra_params JSON
+            $extraProd = \App\Libraries\ExtraParamsHelper::collectPostedParams($req, $suffix, true);
+            foreach ($extraProd as $epKey => $epVal) {
+                if (preg_match('/^par(\d+)$/i', (string)$epKey, $mEp) && (int)$mEp[1] >= 46) {
+                    $data[$epKey] = $epVal;
+                }
+            }
+
             $data['par045'] = $hasOperatorFinish ? 'Process Complete' : 'Process Start';
 
             $result = $this->ProductionModel->addProses($data);

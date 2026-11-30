@@ -26,6 +26,7 @@ class FormParameterModel extends Model
         'is_readonly',
         'is_required',
         'shift_rule',
+        'matrix_config',
         'is_exclusive',
         'rumus_otomatis',
         'standar_dinamis',

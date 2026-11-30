@@ -38,6 +38,9 @@
         <li class="nav-item">
           <a class="nav-link" href="<?php echo base_url();?>history"><i class="fas fa-history"></i> History</a>
         </li>
+        <li class="nav-item">
+          <a class="nav-link" href="<?= base_url('documentation') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-book-open"></i> Dokumentasi</a>
+        </li>
         <?php
           // Cek jika user sudah login (punya empid)
           if ($session->get('empid')) {

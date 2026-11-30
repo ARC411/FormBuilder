@@ -380,10 +380,13 @@ class Startup extends BaseController
         $slotsData   = ['DAILY' => [], 'A' => null, 'B' => null, 'C' => null];
 
         if (isset($byBlock[1])) {
-            for ($p = 1; $p <= 46; $p++) {
-                $k = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
-                if (!isset($splitCols[$k]) && isset($byBlock[1][$k]) && $byBlock[1][$k] !== null && $byBlock[1][$k] !== '') {
-                    $slotsData['DAILY'][$k] = (string)$byBlock[1][$k];
+            foreach ($byBlock[1] as $k => $v) {
+                if (!preg_match('/^par(\d+)$/i', (string)$k, $mK) || (int)$mK[1] < 1) {
+                    continue;
+                }
+                $kNorm = strtolower((string)$k);
+                if (!isset($splitCols[$kNorm]) && $v !== null && $v !== '') {
+                    $slotsData['DAILY'][$kNorm] = (string)$v;
                 }
             }
         }
@@ -521,25 +524,19 @@ class Startup extends BaseController
 
             $activePostedSlot = strtoupper(trim((string)($this->request->getVar('estafet_slot') ?: '')));
 
+            $postedDailyAll = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, null, true);
+
             $anySaved = false;
             foreach ($slotDefs as $blockNo => $sDef) {
                 $sfx     = $sDef['sfx'];
                 $prevRow = $existingByBlock[$blockNo] ?? null;
 
-                // Cek apakah slot ini memiliki kiriman nilai baru pada POST
+                // Cek apakah slot ini memiliki kiriman nilai baru pada POST (UNLIMITED parXXX)
+                $rawSlotPosted = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, $sfx, false);
                 $submittedSlotCols = [];
-                for ($p = 1; $p <= 46; $p++) {
-                    $key    = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
-                    $valSfx = $this->request->getVar($key . $sfx);
-                    if ($valSfx === null && $this->request->getVar($key . $sfx . '_val') !== null) {
-                        $rn = str_replace(',', '.', trim((string)$this->request->getVar($key . $sfx . '_val')));
-                        $ru = trim((string)($this->request->getVar($key . $sfx . '_unit') ?? ''));
-                        if ($rn !== '') {
-                            $valSfx = $ru !== '' ? ($rn . ' ' . $ru) : $rn;
-                        }
-                    }
-                    if ($valSfx !== null && trim((string)$valSfx) !== '') {
-                        $submittedSlotCols[$key] = trim((string)$valSfx);
+                foreach ($rawSlotPosted as $kSlot => $vSlot) {
+                    if ($vSlot !== null && trim((string)$vSlot) !== '') {
+                        $submittedSlotCols[$kSlot] = trim((string)$vSlot);
                     }
                 }
 
@@ -559,11 +556,9 @@ class Startup extends BaseController
                     // Slot sudah dikunci dari shift sebelumnya: hanya perbarui Judgment / Note harian di blok 1 bila berubah ke NG atau ada tambahan catatan
                     if ($blockNo === 1) {
                         $patchBlock1 = [];
-                        for ($p = 1; $p <= 46; $p++) {
-                            $key = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
-                            $postedDaily = $this->request->getVar($key);
-                            if ($postedDaily === null) continue;
-                            $postedDaily = trim((string)$postedDaily);
+                        foreach ($postedDailyAll as $key => $postedDailyRaw) {
+                            if ($postedDailyRaw === null) continue;
+                            $postedDaily = trim((string)$postedDailyRaw);
                             $oldVal      = isset($prevRow[$key]) ? trim((string)$prevRow[$key]) : '';
                             if ($oldVal === '' && $postedDaily !== '') {
                                 $patchBlock1[$key] = $postedDaily;
@@ -609,19 +604,28 @@ class Startup extends BaseController
                     'created_at'     => $rowCreatedAt,
                 ];
 
+                // Gabungkan semua kunci par (native 1..46 + semua overflow par047+ yang dikirim atau sudah ada)
+                $allKeys = [];
                 for ($p = 1; $p <= 46; $p++) {
-                    $key = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
+                    $allKeys['par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT)] = true;
+                }
+                foreach (array_keys($submittedSlotCols) as $sk) $allKeys[$sk] = true;
+                if ($blockNo === 1) {
+                    foreach (array_keys($postedDailyAll) as $dk) $allKeys[$dk] = true;
+                    if (is_array($prevRow)) {
+                        foreach (array_keys($prevRow) as $pk) {
+                            if (preg_match('/^par(\d+)$/i', (string)$pk, $mPk) && (int)$mPk[1] >= 1) {
+                                $allKeys[strtolower((string)$pk)] = true;
+                            }
+                        }
+                    }
+                }
+
+                foreach (array_keys($allKeys) as $key) {
                     if (isset($submittedSlotCols[$key])) {
                         $rowPayload[$key] = $submittedSlotCols[$key];
                     } elseif ($blockNo === 1) {
-                        $dailyVal = $this->request->getVar($key);
-                        if (($dailyVal === null || trim((string)$dailyVal) === '') && $this->request->getVar($key . '_val') !== null) {
-                            $rn = str_replace(',', '.', trim((string)$this->request->getVar($key . '_val')));
-                            $ru = trim((string)($this->request->getVar($key . '_unit') ?? ''));
-                            if ($rn !== '') {
-                                $dailyVal = $ru !== '' ? ($rn . ' ' . $ru) : $rn;
-                            }
-                        }
+                        $dailyVal = $postedDailyAll[$key] ?? null;
                         if (($dailyVal === null || trim((string)$dailyVal) === '') && isset($prevRow[$key]) && trim((string)$prevRow[$key]) !== '') {
                             $dailyVal = $prevRow[$key];
                         }
@@ -662,32 +666,18 @@ class Startup extends BaseController
                 'created_at' => $rowCreatedAt,
             ];
 
+            $collected = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, $sfx, $blockNo === 1);
             for ($p = 1; $p <= 46; $p++) {
                 $key = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
-                $valSfx = $this->request->getVar($key . $sfx);
-                if (($valSfx === null || trim((string)$valSfx) === '') && $this->request->getVar($key . $sfx . '_val') !== null) {
-                    $rawNumSfx  = str_replace(',', '.', trim((string)$this->request->getVar($key . $sfx . '_val')));
-                    $rawUnitSfx = trim((string)($this->request->getVar($key . $sfx . '_unit') ?? ''));
-                    if ($rawNumSfx !== '') {
-                        $valSfx = $rawUnitSfx !== '' ? ($rawNumSfx . ' ' . $rawUnitSfx) : $rawNumSfx;
-                    }
+                $rowPayload[$key] = $collected[$key] ?? null;
+                if ($blockNo === 1 && in_array($key . '_unit', ['par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 'par021_unit']) && $this->request->getVar($key . '_unit') !== null) {
+                    $rowPayload[$key . '_unit'] = trim((string)$this->request->getVar($key . '_unit'));
                 }
-                if ($blockNo === 1) {
-                    $finalVal = ($valSfx !== null) ? $valSfx : $this->request->getVar($key);
-                    if (($finalVal === null || trim((string)$finalVal) === '') && $this->request->getVar($key . '_val') !== null) {
-                        $rawNum = str_replace(',', '.', trim((string)$this->request->getVar($key . '_val')));
-                        $rawUnit = trim((string)($this->request->getVar($key . '_unit') ?? ''));
-                        if ($rawNum !== '') {
-                            $finalVal = $rawUnit !== '' ? ($rawNum . ' ' . $rawUnit) : $rawNum;
-                        }
-                    }
-                    $rowPayload[$key] = $finalVal;
-
-                    if (in_array($key . '_unit', ['par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 'par021_unit']) && $this->request->getVar($key . '_unit') !== null) {
-                        $rowPayload[$key . '_unit'] = trim((string)$this->request->getVar($key . '_unit'));
-                    }
-                } else {
-                    $rowPayload[$key] = $valSfx;
+            }
+            // Parameter UNLIMITED (par047+) akan otomatis dikemas ke extra_params JSON oleh StartupModel::addProses
+            foreach ($collected as $cKey => $cVal) {
+                if (preg_match('/^par(\d+)$/i', (string)$cKey, $mC) && (int)$mC[1] > 46) {
+                    $rowPayload[$cKey] = $cVal;
                 }
             }
 

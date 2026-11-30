@@ -434,6 +434,7 @@ class SmartFormImporter
         $idxIsRequired     = $colKey(['is_required', 'required', 'wajib', 'mandatory']);
         $idxIsExclusive    = $colKey(['is_exclusive', 'exclusive', 'gray_out', 'saling_kunci']);
         $idxShiftRule      = $colKey(['shift_rule', 'jadwal_shift', 'shift', 'frekuensi_shift']);
+        $idxMatrixConfig   = $colKey(['matrix_config', 'sub_matrix', 'matriks_config']);
 
         $items = [];
         $autoOrder = 1;
@@ -478,6 +479,7 @@ class SmartFormImporter
                 'is_required'     => in_array(strtolower($getVal($idxIsRequired)), ['1', 'true', 'yes', 'ya'], true) ? 1 : 0,
                 'is_exclusive'    => in_array(strtolower($getVal($idxIsExclusive)), ['1', 'true', 'yes', 'ya'], true) ? 1 : 0,
                 'shift_rule'      => $shiftVal,
+                'matrix_config'   => $getVal($idxMatrixConfig) ?: null,
             ];
         }
 
@@ -597,28 +599,36 @@ class SmartFormImporter
             }
 
             // Lewati baris footer sistem yang sudah otomatis dihandle oleh CMS (Operator, Checked, Status Approval)
-            if (preg_match('/^(operator|checked|diperiksa|approved|status\s*approval|time|waktu|paraf)$/i', trim($nonEmpty[0]))) {
+            // Catatan: "Time"/"Waktu" hanya dianggap footer jika berada di kolom 0 (kiri paling tepi), BUKAN sub-baris "TIME" pada parameter bonding (POWER / TIME / FORCE)!
+            $firstCellCol0 = trim((string)($row[0] ?? ''));
+            if (preg_match('/^(operator|checked|diperiksa|approved|status\s*approval|paraf)$/i', trim($nonEmpty[0]))) {
+                continue;
+            }
+            if ($firstCellCol0 !== '' && preg_match('/^(time|waktu)$/i', $firstCellCol0)) {
                 continue;
             }
 
             $rawBodyRows[] = ['rowIdx' => $r, 'cells' => $row];
         }
 
-        // 4. Bangun Pohon Parameter Rekursif (Mendukung Forward-Fill Merged Cells 2 s/d 5 Tingkat!)
+        // 4. Bangun Pohon Parameter Rekursif (Mendukung Forward-Fill Merged Cells 2 s/d 5 Tingkat & Sub-Matriks Multi-Kolom!)
         $nodesByKey  = []; // pathKey => index in $items
         $items       = [];
         $nextUrutan  = 1;
         $prevHierarchy = [];
         $activeItemNo  = null;
+        $dataStartCol  = $maxHierarchyCol + 1;
+        $rawBodyCount  = count($rawBodyRows);
 
-        foreach ($rawBodyRows as $bEntry) {
-            $rIdx  = $bEntry['rowIdx'];
-            $cells = $bEntry['cells'];
+        for ($bIdx = 0; $bIdx < $rawBodyCount; $bIdx++) {
+            $bEntry = $rawBodyRows[$bIdx];
+            $rIdx   = $bEntry['rowIdx'];
+            $cells  = $bEntry['cells'];
 
             $rawNo = $hasNoCol ? trim($cells[0] ?? '') : '';
             $startC = $hasNoCol ? 1 : 0;
 
-            // Ambil sel-sel pada area kolom hierarki kiri, buang sel kosong tengah akibat merge Excel (seperti col 2,3 kosong)
+            // Ambil sel-sel pada area kolom hierarki kiri
             $rawLevels = [];
             for ($c = $startC; $c <= $maxHierarchyCol; $c++) {
                 $rawLevels[] = trim($cells[$c] ?? '');
@@ -634,6 +644,133 @@ class SmartFormImporter
             if ($rawNo !== '' && is_numeric($rawNo)) {
                 $itemNoInt    = (int) round((float)$rawNo);
                 $activeItemNo = $itemNoInt;
+            }
+
+            // Deteksi baris terjemahan/subjudul murni ber-tanda kurung, mis. "(Pemeriksaan rute gold wire)"
+            $nonEmptyLvlIndices = [];
+            foreach ($rawLevels as $li => $lv) {
+                if ($lv !== '') $nonEmptyLvlIndices[] = $li;
+            }
+            if ($rawNo === '' && count($nonEmptyLvlIndices) === 1 && $nonEmptyLvlIndices[0] === 0 && preg_match('/^\*?[\(\[].+[\)\]]$/u', $rawLevels[0])) {
+                // Baris keterangan bahasa Indonesia di bawah judul item: jangan jadikan item terpisah!
+                continue;
+            }
+
+            // Deteksi Sub-Matriks Multi-Kolom (mis. SL-WB-002: LD/MS 1/MS 2/PD + Head A/Head B di sisi kanan!)
+            if ($itemNoInt !== null) {
+                $nextCells = ($bIdx + 1 < $rawBodyCount) ? $rawBodyRows[$bIdx + 1]['cells'] : [];
+                $detectedSubMat = $this->detectSubMatrixHeaders($cells, $nextCells, $dataStartCol);
+                if ($detectedSubMat !== null) {
+                    $rootItemName = trim($rawLevels[0] ?? '');
+                    if ($rootItemName === '') {
+                        $rootItemName = trim(implode(' ', array_filter($rawLevels, fn($v) => $v !== '')));
+                    }
+                    $stdHdrTokens = [];
+                    for ($c = 1; $c < count($rawLevels); $c++) {
+                        if ($rawLevels[$c] !== '') {
+                            $stdHdrTokens[] = $rawLevels[$c];
+                        }
+                    }
+                    $stdHdrLabel = !empty($stdHdrTokens) ? implode(' / ', $stdHdrTokens) : 'Parameter';
+
+                    $smParentUrutan = (string)$nextUrutan++;
+                    $smShiftRule = ($activeItemNo !== null && isset($shiftHintByNo[$activeItemNo])) ? $shiftHintByNo[$activeItemNo] : 'all';
+                    $smParentIdx = count($items);
+                    $smConfigObj = [
+                        'std_header' => $stdHdrLabel,
+                        'columns'    => $detectedSubMat['columns'],
+                    ];
+                    $items[] = $this->makeDraftItem(
+                        $smParentUrutan,
+                        '',
+                        $rootItemName,
+                        'sub_matrix',
+                        '',
+                        null,
+                        null,
+                        $smShiftRule,
+                        0,
+                        0,
+                        'any',
+                        null,
+                        json_encode($smConfigObj, JSON_UNESCAPED_UNICODE)
+                    );
+
+                    // Lewati baris header tier-2 (Head A / Head B) jika terpakai
+                    if ($detectedSubMat['consumed_next_row']) {
+                        $bIdx++;
+                    }
+
+                    // Konsumsi semua sub-baris milik Sub-Matriks ini (SEARCH HEIGHT, SEARCH SPEED, POWER, TIME, FORCE, ...)
+                    while ($bIdx + 1 < $rawBodyCount) {
+                        $subCells = $rawBodyRows[$bIdx + 1]['cells'];
+                        $subNo    = $hasNoCol ? trim($subCells[0] ?? '') : '';
+                        if ($subNo !== '' && is_numeric($subNo)) {
+                            break; // Mulai item nomor berikutnya!
+                        }
+                        $subLeft = [];
+                        for ($c = $startC; $c <= $maxHierarchyCol; $c++) {
+                            $subLeft[] = trim($subCells[$c] ?? '');
+                        }
+                        $subJoined = trim(implode(' ', array_filter($subLeft, fn($v) => $v !== '')));
+                        if ($subJoined === '' || $this->isJudgmentLabel($subJoined) || $this->isNoteLabel($subJoined)) {
+                            break;
+                        }
+                        $bIdx++;
+
+                        // Ambil label baris dari kolom sebelah kanan (kolom Standard), abaikan terjemahan "(Memeriksa...)" di col 0
+                        $rowLabel = '';
+                        for ($c = 1; $c < count($subLeft); $c++) {
+                            if ($subLeft[$c] !== '') {
+                                $rowLabel = $subLeft[$c];
+                                break;
+                            }
+                        }
+                        if ($rowLabel === '') {
+                            if (preg_match('/^\*?[\(\[].+[\)\]]$/u', $subLeft[0] ?? '')) {
+                                continue;
+                            }
+                            $rowLabel = $subLeft[0] ?? '';
+                        }
+                        if ($rowLabel === '') continue;
+
+                        if (preg_match('/^(lihat\s+note|see\s+note|note\s*:)/i', $rowLabel)) {
+                            $items[$smParentIdx]['standar_nilai'] = $rowLabel;
+                            continue;
+                        }
+
+                        $smRowUrutan = (string)$nextUrutan++;
+                        $items[] = $this->makeDraftItem($smRowUrutan, $smParentUrutan, $rowLabel, '', '', null, null, $smShiftRule, 0, 0);
+
+                        foreach ($detectedSubMat['columns'] as $colDef) {
+                            $cellUrutan = (string)$nextUrutan++;
+                            $cLbl = ($colDef['group'] !== '') ? ($colDef['group'] . ' - ' . $colDef['label']) : $colDef['label'];
+                            $items[] = $this->makeDraftItem(
+                                $cellUrutan,
+                                $smRowUrutan,
+                                $cLbl,
+                                $colDef['tipe_input'] ?: 'number',
+                                '',
+                                null,
+                                null,
+                                $smShiftRule,
+                                0,
+                                0,
+                                'any',
+                                $colDef['key']
+                            );
+                        }
+                    }
+
+                    $prevHierarchy = [];
+                    continue;
+                }
+            }
+
+            // Jika kolom 0 berisi subjudul bahasa Indonesia "(Pengukuran Standard Sample)" sementara kolom kanan ada nilai (seperti SL-FT-010 Holder 3),
+            // kosongkan kolom 0 agar forward-fill tidak menghapus kolom Standard ("Ukur standard sample...")!
+            if ($rawNo === '' && !empty($rawLevels[0]) && preg_match('/^\*?[\(\[].+[\)\]]$/u', $rawLevels[0]) && count($nonEmptyLvlIndices) > 1) {
+                $rawLevels[0] = '';
             }
 
             // Deteksi baris khusus tunggal: Judgment (Σ) atau Note (#)
@@ -758,6 +895,123 @@ class SmartFormImporter
         ];
     }
 
+    /**
+     * Deteksi header Sub-Matriks Multi-Kolom (1 atau 2 tingkat) di sisi kanan area Hasil Start Up,
+     * contoh: SL-WB-002 (LD | MS 1 | MS 2 | PD + Head A | Head B), sl56-s-wb2 (1st | 2nd), atau sl56-s-ft1 (In side | Out side).
+     */
+    private function detectSubMatrixHeaders(array $rowCells, array $nextRowCells, int $dataStartCol): ?array
+    {
+        $maxCol = max(count($rowCells), count($nextRowCells));
+        if ($maxCol <= $dataStartCol + 1) {
+            return null;
+        }
+
+        // Ambil irisan kanan mulai dari $dataStartCol
+        $tier1Raw = [];
+        $tier2Raw = [];
+        for ($c = $dataStartCol; $c < $maxCol; $c++) {
+            $tier1Raw[] = trim((string)($rowCells[$c] ?? ''));
+            $tier2Raw[] = trim((string)($nextRowCells[$c] ?? ''));
+        }
+
+        // Trim trailing empty cells
+        while (!empty($tier1Raw) && end($tier1Raw) === '' && (empty($tier2Raw) || end($tier2Raw) === '')) {
+            array_pop($tier1Raw);
+            if (!empty($tier2Raw)) array_pop($tier2Raw);
+        }
+
+        $t1NonEmpty = array_values(array_filter($tier1Raw, fn($v) => $v !== ''));
+        if (count($t1NonEmpty) < 2) {
+            return null;
+        }
+
+        // Jangan salah tangkap baris A | B | C Estafet sebagai Sub-Matriks
+        if ($this->isShiftAbcHeaderRow($t1NonEmpty)) {
+            return null;
+        }
+
+        // Cek apakah baris berikutnya adalah tier-2 header (seperti Head A, Head B, 1st, 2nd)
+        $nextLeftEmpty = true;
+        for ($c = 0; $c < $dataStartCol; $c++) {
+            if (trim((string)($nextRowCells[$c] ?? '')) !== '') {
+                $nextLeftEmpty = false;
+                break;
+            }
+        }
+        $t2NonEmpty = $nextLeftEmpty ? array_values(array_filter($tier2Raw, fn($v) => $v !== '')) : [];
+        $hasTier2   = (count($t2NonEmpty) >= 2);
+
+        // Cari panjang periode 1 hari (misal: LD muncul lagi di index 8 -> periode = 8 kolom!)
+        $firstTok = $tier1Raw[0] ?? '';
+        $period   = count($tier1Raw);
+        if ($firstTok !== '') {
+            for ($p = 2; $p <= min(12, count($tier1Raw) - 1); $p++) {
+                if (strcasecmp($tier1Raw[$p], $firstTok) === 0) {
+                    // Verifikasi token berikutnya juga cocok berulang (menghindari false positive)
+                    $matchCount = 1;
+                    $checkLen   = min($p, count($tier1Raw) - $p);
+                    for ($k = 1; $k < $checkLen; $k++) {
+                        if (strcasecmp($tier1Raw[$k], $tier1Raw[$p + $k]) === 0) {
+                            $matchCount++;
+                        }
+                    }
+                    if ($matchCount >= max(2, (int)floor($checkLen * 0.6))) {
+                        $period = $p;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($period < 2 || $period > 12) {
+            return null;
+        }
+
+        $columns = [];
+        if ($hasTier2) {
+            $curGrp = '';
+            for ($i = 0; $i < $period; $i++) {
+                $g = trim((string)($tier1Raw[$i] ?? ''));
+                if ($g !== '') {
+                    $curGrp = $g;
+                }
+                $sub = trim((string)($tier2Raw[$i] ?? ''));
+                if ($sub === '' && $curGrp === '') {
+                    continue;
+                }
+                $columns[] = [
+                    'key'        => 'c' . (count($columns) + 1),
+                    'group'      => $sub !== '' ? $curGrp : '',
+                    'label'      => $sub !== '' ? $sub : $curGrp,
+                    'tipe_input' => 'number',
+                ];
+            }
+        } else {
+            for ($i = 0; $i < $period; $i++) {
+                $lbl = trim((string)($tier1Raw[$i] ?? ''));
+                if ($lbl === '') {
+                    continue;
+                }
+                $tipe = preg_match('/^(j|judge|ok\/ng)$/i', $lbl) ? 'dropdown_ok_ng' : (preg_match('/^(box\s*id|remark|in\s*side|out\s*side)$/i', $lbl) ? 'text' : 'number');
+                $columns[] = [
+                    'key'        => 'c' . (count($columns) + 1),
+                    'group'      => '',
+                    'label'      => $lbl,
+                    'tipe_input' => $tipe,
+                ];
+            }
+        }
+
+        if (count($columns) < 2) {
+            return null;
+        }
+
+        return [
+            'columns'           => $columns,
+            'consumed_next_row' => $hasTier2,
+        ];
+    }
+
     private function makeDraftItem(
         $urutan,
         string $parentUrutan,
@@ -769,7 +1023,9 @@ class SmartFormImporter
         string $shiftRule = 'all',
         int $isReadonly = 0,
         int $isRequired = 0,
-        string $stepVal = 'any'
+        string $stepVal = 'any',
+        ?string $posisiGrid = null,
+        ?string $matrixConfig = null
     ): array {
         return [
             'table_index'     => 1,
@@ -788,11 +1044,12 @@ class SmartFormImporter
             'opsi_dropdown'   => '',
             'target_evaluasi' => $tipeInput === 'auto_judgment' ? '*' : '',
             'rumus_otomatis'  => '',
-            'posisi_grid'     => null,
+            'posisi_grid'     => $posisiGrid,
             'is_readonly'     => $isReadonly,
             'is_required'     => $isReadonly ? 0 : $isRequired,
             'is_exclusive'    => 0,
             'shift_rule'      => $shiftRule,
+            'matrix_config'   => $matrixConfig,
         ];
     }
 

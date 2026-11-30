@@ -44,7 +44,7 @@ class ProductionModel extends Model
         'par022', 'par023', 'par024', 'par025', 'par026', 'par027', 'par028',
         'par029', 'par030', 'par031', 'par032', 'par033', 'par034', 'par035',
         'par036', 'par037', 'par038', 'par039', 'par040', 'par041', 'par042',
-        'par043', 'par044', 'par045', 'foreman', 'leader', 'supervisor', 'docno', 'revisi', 'weekly_id',
+        'par043', 'par044', 'par045', 'extra_params', 'foreman', 'leader', 'supervisor', 'docno', 'revisi', 'weekly_id',
         'created_at', 'updated_at', 'deleted_at'
     ];
 
@@ -127,9 +127,11 @@ class ProductionModel extends Model
             $builder->where('machno', $machno);
         }
 
-        return $builder->orderBy('COALESCE(work_date, DATE(created_at)) ASC, created_at ASC', '', false)
-            ->get()
-            ->getResultArray();
+        return \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $builder->orderBy('COALESCE(work_date, DATE(created_at)) ASC, created_at ASC', '', false)
+                ->get()
+                ->getResultArray()
+        );
     }
 
     public function getLatestId()
@@ -151,7 +153,9 @@ class ProductionModel extends Model
                   WHERE pr.`number` = ? 
                   ORDER BY pr.`par001` ASC";
                   
-        return $this->query($query, [$number])->getResultArray();
+        return \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query, [$number])->getResultArray()
+        );
     }
 
     public function getApprovalData($status = "PENDING")
@@ -219,12 +223,14 @@ class ProductionModel extends Model
             $data['name2']   = null;
             $data['par009']  = null;
             $data['par045']  = 'Process Start';
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'production', null);
             $this->insert($data);
             return 'Add Production (Process Start)';
         }
 
         if ($result->par045 == 'Process Complete') {
             unset($data['created_at']);
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'production', $result->extra_params ?? null);
             $this->update($result->id, $data);
             return 'Update Production';
         }
@@ -236,6 +242,7 @@ class ProductionModel extends Model
         $data['par008'] = $result->par008;
         $data['par045'] = 'Process Complete';
         unset($data['created_at']);
+        $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'production', $result->extra_params ?? null);
         $this->update($result->id, $data);
         return 'Add Production (Process Complete)';
     }
@@ -263,6 +270,8 @@ class ProductionModel extends Model
                   LEFT JOIN device AS d ON pr.device = d.code
                   WHERE pr.`weekly_id` = ? 
                   ORDER BY pr.`created_at` ASC, pr.`number` ASC, pr.`par001` ASC";
-        return $this->query($query, [(int)$weeklyId])->getResultArray();
+        return \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query, [(int)$weeklyId])->getResultArray()
+        );
     }
 }

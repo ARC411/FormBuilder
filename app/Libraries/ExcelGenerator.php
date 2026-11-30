@@ -49,6 +49,7 @@ class ExcelGenerator
         
         $tableStartRow = 6; 
         $isAbcStartup = false;
+        $startupColsPerDay = max(1, (int)($tableElement->getAttribute('data-cols-per-day') ?: 0));
         if ($typeProcess === 'startup' && !empty($grid['origins'])) {
             foreach ($grid['origins'] as $gRow) {
                 $firstDataCell = $gRow[$identityCols + 1] ?? null;
@@ -65,10 +66,27 @@ class ExcelGenerator
                 }
             }
         }
+        if ($isAbcStartup && $startupColsPerDay < 3) {
+            $startupColsPerDay = 3;
+        }
+        $isMultiColStartup = ($typeProcess === 'startup' && $startupColsPerDay > 1);
 
-        $PER_PAGE = ($typeProcess === 'startup') ? ($isAbcStartup ? 21 : 7) : 20; 
-        $dataColsCount = ($typeProcess === 'startup' && $isAbcStartup)
-            ? max(3, (int)(($grid['totalCols'] ?? ($identityCols + 3)) - $identityCols))
+        if ($typeProcess === 'startup') {
+            if ($startupColsPerDay === 1) {
+                $PER_PAGE = 7;
+            } elseif ($startupColsPerDay === 3) {
+                $PER_PAGE = 21; // 7 hari × 3 kolom (A | B | C)
+            } else {
+                // Sub-Matriks Multi-Kolom: maksimal ~32 kolom data per halaman (Cth: 8 kol × 4 hari = 32 kol/hal ala SL-WB-002!)
+                $daysPerPage = min(7, max(1, (int)floor(32 / $startupColsPerDay)));
+                $PER_PAGE = $daysPerPage * $startupColsPerDay;
+            }
+        } else {
+            $PER_PAGE = 20;
+        }
+
+        $dataColsCount = $isMultiColStartup
+            ? max($startupColsPerDay, (int)(($grid['totalCols'] ?? ($identityCols + $startupColsPerDay)) - $identityCols))
             : count($alldata ?? []);
         $targetDataRowCount = 0;
 
@@ -122,8 +140,9 @@ class ExcelGenerator
                 $tableRange = "B" . $tableStartRowChunk . ":" . $lastColLetter . $validEndRow;
                 $sheet->getStyle($tableRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
                 
-                // UPDATE: Font size tabel parameter/data diubah menjadi 14
-                $sheet->getStyle($tableRange)->getFont()->setSize(14);
+                // Font size tabel parameter/data disesuaikan agar multi-kolom (Sub-Matriks 6-8 kol) tetap muat rapi
+                $startupFontSz = ($PER_PAGE >= 28) ? 11 : (($PER_PAGE >= 21) ? 12.5 : 14);
+                $sheet->getStyle($tableRange)->getFont()->setSize($startupFontSz);
                 
                 if ($validEndRow < $lastRowOfChunk) {
                     foreach ($sheet->getMergeCells() as $mergeRange) {
@@ -473,7 +492,15 @@ class ExcelGenerator
         }
 
         $lastColIndex = $identityCols + 1 + $PER_PAGE;
-        $singleDataWidth = ($PER_PAGE >= 21) ? 9.5 : 29.0;
+        if ($PER_PAGE >= 28) {
+            $singleDataWidth = 7.2;
+        } elseif ($PER_PAGE >= 21) {
+            $singleDataWidth = 9.5;
+        } elseif ($PER_PAGE >= 12) {
+            $singleDataWidth = 14.5;
+        } else {
+            $singleDataWidth = 29.0;
+        }
         for ($c = $identityCols + 2; $c <= $lastColIndex; $c++) {
             $widths[$c] = $singleDataWidth;
         }
@@ -744,19 +771,21 @@ class ExcelGenerator
             }
             $identityCols = ($detectedIdentityCols !== null) ? $detectedIdentityCols : max(1, $maxExistingCols - $dataColsCount);
 
-            // Deteksi apakah tabel Startup ini menggunakan layout 3 kolom Estafet (A | B | C)
-            $isAbcStartupDom = false;
-            foreach ($trs as $trCheck) {
-                $cellTexts = [];
-                foreach ($trCheck->childNodes as $chEl) {
-                    if ($chEl instanceof \DOMElement && in_array(strtolower($chEl->tagName), ['td', 'th'], true)) {
-                        $cellTexts[] = trim($chEl->textContent);
+            // Deteksi apakah tabel Startup ini menggunakan layout multi-kolom dinamis (Estafet A|B|C atau Sub-Matriks)
+            $isAbcStartupDom = ((int)($table->getAttribute('data-cols-per-day') ?: 0) > 1);
+            if (!$isAbcStartupDom) {
+                foreach ($trs as $trCheck) {
+                    $cellTexts = [];
+                    foreach ($trCheck->childNodes as $chEl) {
+                        if ($chEl instanceof \DOMElement && in_array(strtolower($chEl->tagName), ['td', 'th'], true)) {
+                            $cellTexts[] = trim($chEl->textContent);
+                        }
                     }
-                }
-                for ($k = 0; $k <= count($cellTexts) - 3; $k++) {
-                    if ($cellTexts[$k] === 'A' && $cellTexts[$k + 1] === 'B' && $cellTexts[$k + 2] === 'C') {
-                        $isAbcStartupDom = true;
-                        break 2;
+                    for ($k = 0; $k <= count($cellTexts) - 3; $k++) {
+                        if ($cellTexts[$k] === 'A' && $cellTexts[$k + 1] === 'B' && $cellTexts[$k + 2] === 'C') {
+                            $isAbcStartupDom = true;
+                            break 2;
+                        }
                     }
                 }
             }

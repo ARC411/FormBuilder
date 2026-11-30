@@ -142,6 +142,9 @@ if (!function_exists('histPrepareTree')) {
 
 if (!function_exists('histCountLeaves')) {
     function histCountLeaves($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return \App\Libraries\SubMatrixHelper::countStartupVisualRows($node);
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $count = 0;
@@ -154,6 +157,9 @@ if (!function_exists('histCountLeaves')) {
 
 if (!function_exists('histGetSubtreeDepth')) {
     function histGetSubtreeDepth($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return 2;
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $max = 0;
@@ -464,6 +470,61 @@ if (!function_exists('histBuildStartupRows')) {
                 ];
             }
 
+            $smCfg = \App\Libraries\SubMatrixHelper::parseConfig($node);
+            if ($smCfg !== null) {
+                $parentColspan = max(1, $maxDepth - $currentCol - 1);
+                $stdColspan    = max(1, $maxDepth - $currentCol - $parentColspan);
+                $verticalRows[$rowIndex][] = [
+                    'type'      => 'param',
+                    'name'      => $node['nama_parameter'],
+                    'rowspan'   => $rowspan,
+                    'colspan'   => $parentColspan,
+                    'node_data' => $node
+                ];
+                $verticalRows[$rowIndex][] = [
+                    'type'        => 'submatrix_hdr1',
+                    'cfg'         => $smCfg,
+                    'std_colspan' => $stdColspan,
+                    'std_rowspan' => $smCfg['header_rows'],
+                    'node_data'   => $node
+                ];
+                $rowIndex++;
+
+                if ($smCfg['has_groups']) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'      => 'submatrix_hdr2',
+                        'cfg'       => $smCfg,
+                        'node_data' => $node
+                    ];
+                    $rowIndex++;
+                }
+
+                $matrixRows = !empty($node['children']) ? array_values($node['children']) : [];
+                if (empty($matrixRows)) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'        => 'submatrix_row',
+                        'cfg'         => $smCfg,
+                        'std_colspan' => $stdColspan,
+                        'row_node'    => ['nama_parameter' => '-', 'standar_nilai' => '', 'children' => []]
+                    ];
+                    $rowIndex++;
+                } else {
+                    foreach ($matrixRows as $mRow) {
+                        if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                        $verticalRows[$rowIndex][] = [
+                            'type'        => 'submatrix_row',
+                            'cfg'         => $smCfg,
+                            'std_colspan' => $stdColspan,
+                            'row_node'    => $mRow
+                        ];
+                        $rowIndex++;
+                    }
+                }
+                continue;
+            }
+
             $verticalRows[$rowIndex][] = [
                 'type'      => 'param',
                 'name'      => $node['nama_parameter'],
@@ -584,7 +645,7 @@ $lenData      = count($alldata ?? []);
             }
         }
 
-        // Deteksi apakah form Startup ini menggunakan Mode 3 Kolom Shift (A | B | C)
+        // Deteksi apakah form Startup ini menggunakan Mode 3 Kolom Shift (A | B | C) dan/atau Blok Sub-Matriks Menyamping
         $histHasSplitAbc = false;
         foreach ($verticalRows as $vrAbc) {
             foreach ($vrAbc as $vcAbc) {
@@ -594,8 +655,12 @@ $lenData      = count($alldata ?? []);
                 }
             }
         }
+        $histLayoutInfo = \App\Libraries\SubMatrixHelper::analyzeStartupLayout($startupBodyTree, $histHasSplitAbc);
+        $histHasSubMat  = $histLayoutInfo['has_sub_matrix'];
+        $histColsPerDay = $histHasSplitAbc ? 3 : $histLayoutInfo['data_span'];
 
         $dailySheets = [];
+        $sheetCount  = 0;
         if ($histHasSplitAbc) {
             $sheetPosByNum = [];
             foreach (($alldata ?? []) as $sRow) {
@@ -616,6 +681,8 @@ $lenData      = count($alldata ?? []);
             }
             $sheetCount   = count($dailySheets);
             $dataColsSpan = max(3, $sheetCount * 3);
+        } else {
+            $dataColsSpan = max($histColsPerDay, max(1, $lenData) * $histColsPerDay);
         }
         // Konfigurasi Preset Varian (Model / Tipe Chip) untuk baris informasi khusus & evaluasi Min/Max per shift
         $histPresetCfg = !empty($revision['preset_config'])
@@ -654,7 +721,7 @@ $lenData      = count($alldata ?? []);
         $hariIdMap = [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
         $histPrevRowSplit = false;
         ?>
-        <table class="table table-bordered table-hover" id="table1">
+        <table class="table table-bordered table-hover" id="table1" data-cols-per-day="<?= $histColsPerDay ?>"<?= $histHasSubMat ? ' data-has-submatrix="1"' : '' ?>>
             <thead align="center">
                 <tr>
                     <th colspan="<?= $identityCols + $dataColsSpan ?>" scope="col">
@@ -683,15 +750,20 @@ $lenData      = count($alldata ?? []);
                         <?php endif; ?>
                     <?php elseif ($lenData > 0): ?>
                         <?php for ($i = 0; $i < $lenData; $i++): ?>
-                            <td>
-                                <?= !empty($alldata[$i]['created_at']) && $alldata[$i]['created_at'] !== '-' ? date('d/m/Y', strtotime((string)$alldata[$i]['created_at'])) : '-' ?>
-                                <?php if (!empty($alldata[$i]['shift']) && $alldata[$i]['shift'] !== '-'): ?>
+                            <?php
+                            $rawDtI = !empty($alldata[$i]['work_date']) ? (string)$alldata[$i]['work_date'] : (string)($alldata[$i]['created_at'] ?? '');
+                            $tsDtI  = ($rawDtI !== '' && $rawDtI !== '-') ? strtotime($rawDtI) : false;
+                            $dtLblI = $tsDtI ? (($histHasSubMat ? (($hariIdMap[(int)date('N', $tsDtI)] ?? '') . ', ') : '') . date('d/m/Y', $tsDtI)) : '-';
+                            ?>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '" class="fw-semibold"' : '' ?>>
+                                <?= esc($dtLblI) ?>
+                                <?php if (!$isExportMode && !empty($alldata[$i]['shift']) && $alldata[$i]['shift'] !== '-'): ?>
                                     <div class="small fw-bold text-primary">Shift <?= esc($alldata[$i]['shift']) ?></div>
                                 <?php endif; ?>
                             </td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td>-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?>>-</td>
                     <?php endif; ?>
                 </tr>
             </thead>
@@ -750,6 +822,72 @@ $lenData      = count($alldata ?? []);
                                 <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>">
                                     <?= esc($cell['name']) ?>
                                 </td>
+                            <?php elseif ($cell['type'] === 'submatrix_hdr1'): ?>
+                                <?php
+                                $hSmTiers  = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $histColsPerDay);
+                                $hStdHdr   = $cell['cfg']['std_header'] !== '' ? $cell['cfg']['std_header'] : '';
+                                $hDayLoops = $histHasSplitAbc ? max(1, $sheetCount) : max(1, $lenData);
+                                ?>
+                                <td rowspan="<?= $cell['std_rowspan'] ?>" colspan="<?= $cell['std_colspan'] ?>" align="center" class="bg-light fw-bold">
+                                    <?= esc($hStdHdr) ?>
+                                </td>
+                                <?php for ($di = 0; $di < $hDayLoops; $di++): ?>
+                                    <?php foreach ($hSmTiers['tier1'] as $th1): ?>
+                                        <td colspan="<?= $th1['colspan'] ?>" rowspan="<?= $th1['rowspan'] ?>" align="center" class="bg-light fw-bold">
+                                            <?= esc($th1['label']) ?>
+                                        </td>
+                                    <?php endforeach; ?>
+                                <?php endfor; ?>
+                            <?php elseif ($cell['type'] === 'submatrix_hdr2'): ?>
+                                <?php
+                                $hSmTiers2 = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $histColsPerDay);
+                                $hDayLoops2 = $histHasSplitAbc ? max(1, $sheetCount) : max(1, $lenData);
+                                ?>
+                                <?php for ($di = 0; $di < $hDayLoops2; $di++): ?>
+                                    <?php foreach ($hSmTiers2['tier2'] as $th2): ?>
+                                        <td colspan="<?= $th2['colspan'] ?>" align="center" class="bg-light fw-semibold">
+                                            <?= esc($th2['label']) ?>
+                                        </td>
+                                    <?php endforeach; ?>
+                                <?php endfor; ?>
+                            <?php elseif ($cell['type'] === 'submatrix_row'): ?>
+                                <?php
+                                $hSmRowNode = $cell['row_node'];
+                                $hSmCols    = $cell['cfg']['columns'];
+                                $hSmSpans   = \App\Libraries\SubMatrixHelper::calcCellSpans(count($hSmCols), $histColsPerDay);
+                                $hSmCells   = \App\Libraries\SubMatrixHelper::mapRowCells($hSmRowNode, $hSmCols);
+                                $hRowLabel  = (string)($hSmRowNode['nama_parameter'] ?? '-');
+                                if (!empty($hSmRowNode['standar_nilai'])) {
+                                    $hRowLabel .= ' (' . $hSmRowNode['standar_nilai'] . ')';
+                                }
+                                ?>
+                                <td colspan="<?= $cell['std_colspan'] ?>" align="center"><?= esc($hRowLabel) ?></td>
+                                <?php if ($histHasSplitAbc): ?>
+                                    <?php if ($sheetCount > 0): ?>
+                                        <?php foreach ($dailySheets as $sh): ?>
+                                            <?php $smRowSrc = $sh[1] ?? $sh['head']; ?>
+                                            <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                                <?php $cNode = $hSmCells[$cIdx] ?? null; ?>
+                                                <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center"><?= $cNode ? histFormatCellValue($smRowSrc, $cNode, $isExportMode, $regularLeafMap, $presetRulesByName) : '-' ?></td>
+                                            <?php endforeach; ?>
+                                        <?php endforeach; ?>
+                                    <?php else: ?>
+                                        <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                            <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center">-</td>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                <?php elseif ($lenData > 0): ?>
+                                    <?php for ($i = 0; $i < $lenData; $i++): ?>
+                                        <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                            <?php $cNode = $hSmCells[$cIdx] ?? null; ?>
+                                            <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center"><?= $cNode ? histFormatCellValue($alldata[$i], $cNode, $isExportMode, $regularLeafMap, $presetRulesByName) : '-' ?></td>
+                                        <?php endforeach; ?>
+                                    <?php endfor; ?>
+                                <?php else: ?>
+                                    <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                        <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center">-</td>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
                             <?php elseif ($cell['type'] === 'input'): ?>
                                 <?php if ($histHasSplitAbc): ?>
                                     <?php if ($sheetCount > 0): ?>
@@ -794,10 +932,10 @@ $lenData      = count($alldata ?? []);
                                     <?php endif; ?>
                                 <?php elseif ($lenData > 0): ?>
                                     <?php for ($i = 0; $i < $lenData; $i++): ?>
-                                        <td align="center"><?= histFormatCellValue($alldata[$i], $cell['node_data'], $isExportMode, $regularLeafMap, $presetRulesByName) ?></td>
+                                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= histFormatCellValue($alldata[$i], $cell['node_data'], $isExportMode, $regularLeafMap, $presetRulesByName) ?></td>
                                     <?php endfor; ?>
                                 <?php else: ?>
-                                    <td align="center">-</td>
+                                    <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                                 <?php endif; ?>
                             <?php endif; ?>
                         <?php endforeach; ?>
@@ -810,10 +948,10 @@ $lenData      = count($alldata ?? []);
                         <?php if ($lenData > 0): ?>
                             <?php for ($i = 0; $i < $lenData; $i++): ?>
                                 <?php $pvRow = !empty($alldata[$i]['preset_variant']) ? trim((string)$alldata[$i]['preset_variant']) : '-'; ?>
-                                <td align="center" class="fw-semibold text-primary"><?= esc($pvRow !== '' ? $pvRow : '-') ?></td>
+                                <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center" class="fw-semibold text-primary"><?= esc($pvRow !== '' ? $pvRow : '-') ?></td>
                             <?php endfor; ?>
                         <?php else: ?>
-                            <td align="center">-</td>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                         <?php endif; ?>
                     </tr>
                 <?php endif; ?>
@@ -839,10 +977,10 @@ $lenData      = count($alldata ?? []);
                         <?php for ($i = 0; $i < $lenData; $i++): 
                             $rawOp = !empty($alldata[$i]['empid']) ? $alldata[$i]['empid'] : ($alldata[$i]['name'] ?? $alldata[$i]['operator'] ?? $alldata[$i]['nama'] ?? '-');
                         ?>
-                            <td align="center"><?= esc(histResolveEmpId($rawOp)) ?></td>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc(histResolveEmpId($rawOp)) ?></td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td align="center">-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
 
@@ -859,10 +997,10 @@ $lenData      = count($alldata ?? []);
                         <?php endif; ?>
                     <?php elseif ($lenData > 0): ?>
                         <?php for ($i = 0; $i < $lenData; $i++): ?>
-                            <td align="center"><?= esc(histFormatCheckedEmpId($alldata[$i] ?? null)) ?></td>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc(histFormatCheckedEmpId($alldata[$i] ?? null)) ?></td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td align="center">-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
 
@@ -906,10 +1044,10 @@ $lenData      = count($alldata ?? []);
                                 }
                             }
                         ?>
-                            <td align="center"><?= esc($noteVal !== '' ? $noteVal : '-') ?></td>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc($noteVal !== '' ? $noteVal : '-') ?></td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td align="center">-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
             </tbody>

@@ -395,13 +395,15 @@ class Foregoing extends BaseController
                 'created_at' => $rowCreatedAt,
             ];
 
-            for ($p = 1; $p <= 44; $p++) {
+            $collectedFg = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, $sfx, $blockNo === 1);
+            for ($p = 1; $p <= 42; $p++) {
                 $key = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
-                $valSfx = $this->request->getVar($key . $sfx);
-                if ($blockNo === 1) {
-                    $rowPayload[$key] = ($valSfx !== null) ? $valSfx : $this->request->getVar($key);
-                } else {
-                    $rowPayload[$key] = $valSfx;
+                $rowPayload[$key] = $collectedFg[$key] ?? null;
+            }
+            // Parameter UNLIMITED (par043+) otomatis dikemas ke extra_params JSON oleh ForegoingModel::addProses
+            foreach ($collectedFg as $fgKey => $fgVal) {
+                if (preg_match('/^par(\d+)$/i', (string)$fgKey, $mFg) && (int)$mFg[1] > 42) {
+                    $rowPayload[$fgKey] = $fgVal;
                 }
             }
 

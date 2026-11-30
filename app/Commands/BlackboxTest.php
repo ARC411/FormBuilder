@@ -975,22 +975,30 @@ class BlackboxTest extends BaseCommand
 
     private function runFormBuilderAndHardcodeTests($db): void
     {
-        // TC-FMB-01: Smoke - Halaman Form Builder & Cascading Process
-        $t0   = microtime(true);
-        $rFb  = $this->httpRequest('GET', '/form-builder');
-        $rPrc = $this->httpRequest('GET', '/form-builder/get-processes?device=sl56');
-        $jPrc = json_decode($rPrc['body'], true);
-        $ok   = ($rFb['code'] === 200 && stripos($rFb['body'], 'btnOpenExportHardcode') !== false
-            && $rPrc['code'] === 200 && is_array($jPrc));
+        // TC-FMB-01: Smoke - Halaman Form Builder, Cascading Process, & Dokumentasi Publik
+        $t0    = microtime(true);
+        $rFb   = $this->httpRequest('GET', '/form-builder');
+        $rPrc  = $this->httpRequest('GET', '/form-builder/get-processes?device=sl56');
+        $rDoc1 = $this->httpRequest('GET', '/documentation', [], false);
+        $rDoc2 = $this->httpRequest('GET', '/docs', [], false);
+        $rDoc3 = $this->httpRequest('GET', '/form-builder/blueprint-studio', [], false);
+        $jPrc  = json_decode($rPrc['body'], true);
+        $docOk = ($rDoc1['code'] === 200 && $rDoc2['code'] === 200 && $rDoc3['code'] === 200
+            && stripos($rDoc1['body'], 'Dokumentasi Resmi Sistem') !== false
+            && stripos($rDoc1['body'], 'playground') === false
+            && stripos($rDoc1['body'], 'INTERNAL / PRIVATE') === false);
+        $ok    = ($rFb['code'] === 200 && stripos($rFb['body'], 'btnOpenExportHardcode') !== false
+            && stripos($rFb['body'], 'Dokumentasi Sistem') !== false
+            && $rPrc['code'] === 200 && is_array($jPrc) && $docOk);
         $this->record(
             'TC-FMB-01',
             'Form Builder',
             'Smoke Test',
-            'Buka Halaman Form Builder Visual & Tombol Export Hard Code Tersedia',
-            'GET `/form-builder` & GET `/form-builder/get-processes?device=sl56`',
-            '`device=sl56`',
-            'HTTP 200, UI Form Builder memuat tombol `Export / Salin Hard Code` & daftar proses JSON',
-            'HTTP 200, tombol Hardcode aktif, proses SL56: ' . (is_array($jPrc) ? count($jPrc) : 0),
+            'Buka Halaman Form Builder Visual, Tombol Export Hard Code, & Dokumentasi Resmi Publik',
+            'GET `/form-builder`, `/form-builder/get-processes?device=sl56`, & GET publik `/documentation`, `/docs`, `/form-builder/blueprint-studio` tanpa cookie',
+            '`device=sl56` + akses publik dokumentasi',
+            'HTTP 200, UI Form Builder & Dokumentasi Resmi terbuka untuk semua pengguna tanpa label private/playground',
+            'HTTP 200, tombol Hardcode & Dokumentasi aktif, DocsPublic=' . ($docOk ? 'OK' : 'ERR') . ', proses SL56: ' . (is_array($jPrc) ? count($jPrc) : 0),
             $ok,
             $t0
         );
@@ -1759,6 +1767,316 @@ class BlackboxTest extends BaseCommand
             '`model` bersih, `preset_variant` terpisah & tampil per shift di History + Excel tanpa offside, filter Machine seragam',
             sprintf('PresetSafe=%s, Estafet+Var=%s, Hist=%s, ExcelAligned=%s, MachFilter=%s', $presetKeptWhenOff ? 'OK' : 'ERR', ($stateAfterAOk && $antiCollisionOk) ? 'OK' : 'ERR', $histAbcOk ? 'OK' : 'ERR', $xlsAbcOk ? 'OK' : 'ERR', $machUiOk ? 'OK' : 'ERR'),
             $ok12,
+            $t0
+        );
+
+        // TC-FMB-13: Thinker (Unlimited parXXX Hybrid Native + JSON extra_params & Blok Sub-Matriks 8x5 ala SL-WB-002)
+        $t0 = microtime(true);
+        $db->table('startup')->where('process', 'tst9-s-fbstartup')->delete();
+        $db->table('form_parameters')->where('revision_id', $sbStRevId)->delete();
+
+        // 1. Pastikan kolom migrasi extra_params & matrix_config aktif di DB
+        $migSchemaOk = ($db->fieldExists('extra_params', 'startup')
+            && $db->fieldExists('extra_params', 'production')
+            && $db->fieldExists('extra_params', 'foregoing')
+            && $db->fieldExists('matrix_config', 'form_parameters'));
+
+        // 2. Bangun struktur SL-WB-002 + 4 item tambahan agar tembus > par046 (par047..par050 via extra_params JSON!)
+        // Item 1..8 (8 slot: par001..par008) + Item 9 Sub-Matriks 8-kolom x 5-baris (40 slot: par009..par048!) + Item 10 Cleaning (par049) + Note (par050) = 50 PARAMETER!
+        for ($iPre = 1; $iPre <= 8; $iPre++) {
+            $this->httpRequest('POST', '/form-builder/save-tree', [
+                'revision_id' => $sbStRevId,
+                'tree_json'   => json_encode([
+                    'nama_parameter' => '@ Check Item ' . $iPre,
+                    'jenis_elemen'   => 'input',
+                    'tipe_input'     => 'number',
+                    'batas_min'      => 0,
+                    'batas_max'      => 100,
+                    'urutan'         => $iPre,
+                    'children'       => [],
+                ], JSON_UNESCAPED_UNICODE),
+            ]);
+        }
+
+        $wb002Cols = [
+            ['key' => 'c1', 'group' => 'LD',   'label' => 'Head A', 'tipe_input' => 'number'],
+            ['key' => 'c2', 'group' => 'LD',   'label' => 'Head B', 'tipe_input' => 'number'],
+            ['key' => 'c3', 'group' => 'MS 1', 'label' => 'Head A', 'tipe_input' => 'number'],
+            ['key' => 'c4', 'group' => 'MS 1', 'label' => 'Head B', 'tipe_input' => 'number'],
+            ['key' => 'c5', 'group' => 'MS 2', 'label' => 'Head A', 'tipe_input' => 'number'],
+            ['key' => 'c6', 'group' => 'MS 2', 'label' => 'Head B', 'tipe_input' => 'number'],
+            ['key' => 'c7', 'group' => 'PD',   'label' => 'Head A', 'tipe_input' => 'number'],
+            ['key' => 'c8', 'group' => 'PD',   'label' => 'Head B', 'tipe_input' => 'number'],
+        ];
+        $wb002RowDefs = ['SEARCH HEIGHT', 'SEARCH SPEED', 'POWER', 'TIME', 'FORCE'];
+        $wb002RowsPayload = [];
+        foreach ($wb002RowDefs as $rIdx => $rTitle) {
+            $cellsArr = [];
+            foreach ($wb002Cols as $cIdx => $cDef) {
+                $cellsArr[] = [
+                    'posisi_grid'    => $cDef['key'],
+                    'nama_parameter' => $cDef['group'] . ' - ' . $cDef['label'],
+                    'jenis_elemen'   => 'input',
+                    'tipe_input'     => 'number',
+                    'batas_min'      => 10,
+                    'batas_max'      => 900,
+                    'urutan'         => $cIdx + 1,
+                ];
+            }
+            $wb002RowsPayload[] = [
+                'nama_parameter' => $rTitle,
+                'standar_nilai'  => ($rTitle === 'TIME' ? 'ms' : ($rTitle === 'FORCE' ? 'g' : '')),
+                'jenis_elemen'   => 'header',
+                'urutan'         => $rIdx + 1,
+                'children'       => $cellsArr,
+            ];
+        }
+
+        $rSaveSm = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbStRevId,
+            'tree_json'   => json_encode([
+                'nama_parameter' => '@ Checking of bonding parameter',
+                'jenis_elemen'   => 'header',
+                'tipe_input'     => 'sub_matrix',
+                'standar_nilai'  => 'Lihat Note dibawah.',
+                'urutan'         => 9,
+                'matrix_config'  => ['std_header' => 'LD / MS / PD', 'columns' => $wb002Cols],
+                'children'       => $wb002RowsPayload,
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+        $jSaveSm = json_decode($rSaveSm['body'], true);
+
+        // Tambah Item 10 (par049) & Note (par050) untuk menguji batas UNLIMITED jauh di atas par046!
+        $rSave49 = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbStRevId,
+            'tree_json'   => json_encode([
+                'nama_parameter' => '* Cleaning of machine',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'dropdown_ok_ng',
+                'urutan'         => 10,
+                'children'       => [],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+        $rSave50 = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbStRevId,
+            'tree_json'   => json_encode([
+                'nama_parameter' => 'Note #',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'text',
+                'urutan'         => 11,
+                'children'       => [],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+        $jSave49 = json_decode($rSave49['body'], true);
+        $jSave50 = json_decode($rSave50['body'], true);
+
+        $smAllParams = $db->table('form_parameters')->where('revision_id', $sbStRevId)->get()->getResultArray();
+        $smColsAllocated = array_values(array_filter(array_column($smAllParams, 'kolom_db')));
+        $hasUnlimitedPar50 = (in_array('par047', $smColsAllocated, true)
+            && in_array('par048', $smColsAllocated, true)
+            && in_array('par049', $smColsAllocated, true)
+            && in_array('par050', $smColsAllocated, true)
+            && count($smColsAllocated) === 50);
+
+        // 3. Uji Visual Builder & Operator Input render Sub-Matriks 8 kolom + par047..par050
+        $rLoadSm = $this->httpRequest('POST', '/form-builder/load', [
+            'process'  => 'tst9-s-fbstartup',
+            'doc_type' => 'startup',
+        ]);
+        $jLoadSm = json_decode($rLoadSm['body'], true);
+        $vbSmHtml = (string)($jLoadSm['html'] ?? '');
+        $vbSmOk = (($jLoadSm['status'] ?? '') === 'success'
+            && strpos($vbSmHtml, 'Sub-Matriks 5 Baris × 8 Kolom') !== false
+            && strpos($vbSmHtml, 'Unlimited') !== false);
+
+        $rInpSm = $this->httpRequest('GET', '/form-builder/render-input?device=tst9&process=tst9-s-fbstartup&doc_type=startup');
+        $jInpSm = json_decode($rInpSm['body'], true);
+        $inpSmHtml = (string)($jInpSm['html'] ?? '');
+        $inpSmOk = (strpos($inpSmHtml, 'SEARCH HEIGHT') !== false
+            && strpos($inpSmHtml, 'Head B') !== false
+            && strpos($inpSmHtml, 'id="par047"') !== false
+            && strpos($inpSmHtml, 'id="par048"') !== false
+            && strpos($inpSmHtml, 'id="par049"') !== false
+            && strpos($inpSmHtml, 'id="par050"') !== false);
+
+        // 4. Submit data transaksi Startup yang mengisi par001..par050 (menguji Hybrid Native + extra_params JSON round-trip!)
+        $postSm = [
+            'cnt-proses'  => '1',
+            'device-txt'  => 'tst9',
+            'process-txt' => 'tst9-s-fbstartup',
+            'machno-txt'  => 'SHIB-01',
+            'model-txt'   => 'GH05TEST',
+            'lotno-txt'   => 'LOT-SM01',
+            'revisi-txt'  => '0',
+            'empid-txt'   => 'ADMIN01',
+            'name-txt'    => 'Admin Smoke',
+            'group-txt'   => 'A',
+            'shift-txt'   => 'A',
+            'date'        => $todayStr,
+        ];
+        for ($p = 1; $p <= 48; $p++) {
+            $postSm['par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT)] = (string)(100 + $p);
+        }
+        $postSm['par049'] = '✔';
+        $postSm['par050'] = 'OVERFLOW_NOTE_OK';
+        $this->httpRequest('POST', '/startup', $postSm);
+
+        // Baca kembali lewat StartupModel::getByNumber & cek raw DB extra_params JSON!
+        $smModel = new \App\Models\StartupModel();
+        $rawSavedSm = $db->table('startup')->where('process', 'tst9-s-fbstartup')->orderBy('id', 'DESC')->get()->getRowArray();
+        $rawExtraJson = !empty($rawSavedSm['extra_params']) ? json_decode((string)$rawSavedSm['extra_params'], true) : [];
+        $hydratedSmRows = !empty($rawSavedSm['number']) ? $smModel->getByNumber($rawSavedSm['number']) : [];
+        $hyd0 = $hydratedSmRows[0] ?? [];
+
+        $unlimitedRoundTripOk = (!empty($rawExtraJson)
+            && ($rawExtraJson['par047'] ?? '') === '147'
+            && ($rawExtraJson['par048'] ?? '') === '148'
+            && ($rawExtraJson['par049'] ?? '') === '✔'
+            && ($rawExtraJson['par050'] ?? '') === 'OVERFLOW_NOTE_OK'
+            && ($hyd0['par001'] ?? '') === '101'
+            && ($hyd0['par046'] ?? '') === '146'
+            && ($hyd0['par047'] ?? '') === '147'
+            && ($hyd0['par048'] ?? '') === '148'
+            && ($hyd0['par049'] ?? '') === '✔'
+            && ($hyd0['par050'] ?? '') === 'OVERFLOW_NOTE_OK');
+
+        // 5. Uji History, Export Excel 8-Kolom (32 kol = 4 hari/halaman ala SL-WB-002), & Hardcode Generator lint!
+        $rHistSm = $this->httpRequest('GET', '/history/data?typeProcess=startup&device=tst9&process=tst9-s-fbstartup&dateStart=' . $todayStr . '&dateEnd=' . $todayStr . '&machno=SHIB-01');
+        $histSmBody = (string)($rHistSm['body'] ?? '');
+        $histSmOk = ($rHistSm['code'] === 200
+            && strpos($histSmBody, 'data-cols-per-day="8"') !== false
+            && strpos($histSmBody, 'SEARCH HEIGHT') !== false
+            && strpos($histSmBody, '147') !== false
+            && strpos($histSmBody, '148') !== false
+            && strpos($histSmBody, 'OVERFLOW_NOTE_OK') !== false);
+
+        $rXlsSm = $this->httpRequest('GET', '/history/exportExcel?typeProcess=startup&device=tst9&process=tst9-s-fbstartup&dateStart=' . $todayStr . '&dateEnd=' . $todayStr . '&machno=SHIB-01');
+        $xlsSmOk = false;
+        if ($rXlsSm['code'] === 200 && strlen($rXlsSm['body']) > 2000 && substr($rXlsSm['body'], 0, 2) === 'PK') {
+            $tmpXlsSm = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_sm_verify.xlsx';
+            file_put_contents($tmpXlsSm, $rXlsSm['body']);
+            try {
+                $spSm = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmpXlsSm);
+                $shSm = $spSm->getActiveSheet();
+                $found147 = false;
+                $found148 = false;
+                $foundNote = false;
+                $foundHeadB = false;
+                $hiR = $shSm->getHighestRow();
+                $hiC = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($shSm->getHighestColumn());
+                for ($rr = 1; $rr <= $hiR; $rr++) {
+                    for ($cc = 1; $cc <= $hiC; $cc++) {
+                        $vCell = trim((string)$shSm->getCell(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($cc) . $rr)->getValue());
+                        if ($vCell === '147') $found147 = true;
+                        if ($vCell === '148') $found148 = true;
+                        if ($vCell === 'OVERFLOW_NOTE_OK') $foundNote = true;
+                        if ($vCell === 'Head B') $foundHeadB = true;
+                    }
+                }
+                // Lebar halaman Excel 8 kol x 4 hari = 32 data cols + 3 identity + 1 margin A = 36 kolom!
+                $xlsSmOk = ($found147 && $found148 && $foundNote && $foundHeadB && $hiC === 36);
+            } catch (\Throwable $eSmX) {
+                $xlsSmOk = false;
+            }
+            @unlink($tmpXlsSm);
+        }
+
+        $rHcSm = $this->httpRequest('GET', '/form-builder/export-hardcode?revision_id=' . $sbStRevId);
+        $jHcSm = json_decode($rHcSm['body'], true);
+        $tmpHcSmIn = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_hc_sm_in.php';
+        $tmpHcSmHi = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_hc_sm_hi.php';
+        file_put_contents($tmpHcSmIn, (string)($jHcSm['input_code'] ?? ''));
+        file_put_contents($tmpHcSmHi, (string)($jHcSm['history_code'] ?? ''));
+        exec($phpBin . ' -l ' . escapeshellarg($tmpHcSmIn) . ' 2>&1', $oSm1, $rcSmIn);
+        exec($phpBin . ' -l ' . escapeshellarg($tmpHcSmHi) . ' 2>&1', $oSm2, $rcSmHi);
+        @unlink($tmpHcSmIn);
+        @unlink($tmpHcSmHi);
+
+        $ok13 = ($migSchemaOk && ($jSaveSm['status'] ?? '') === 'success' && ($jSave49['status'] ?? '') === 'success' && ($jSave50['status'] ?? '') === 'success'
+            && $hasUnlimitedPar50 && $vbSmOk && $inpSmOk && $unlimitedRoundTripOk && $histSmOk && $xlsSmOk && $rcSmIn === 0 && $rcSmHi === 0);
+        $this->record(
+            'TC-FMB-13',
+            'Form Builder & Startup',
+            'Thinker (Unlimited parXXX & Sub-Matriks 8×5 ala SL-WB-002)',
+            'Unlimited Parameter (`par001`–`par050` Hybrid Native + `extra_params` JSON) & Sub-Matriks 2-Tingkat 8×5 di Visual, Input, History, Excel 32-Kolom, & Hardcode',
+            'Simpan 50 param + Sub-Matriks 8×5 -> Submit Startup `par001..par050` -> Cek `extra_params`, History, `.xlsx` (4 hari/hal = 36 col), & `php -l` Hardcode',
+            '8 Item + Sub-Matriks `LD/MS1/MS2/PD [Head A|B]` × 5 Baris + `par049` + `par050`',
+            '50 parameter tersimpan tanpa limit, `par047..par050` tersimpan di JSON & ter-hydrate utuh, Excel 36 kolom presisi, Hardcode valid',
+            sprintf('Par50=%s, RoundTrip=%s, Hist=%s, Excel36Col=%s, Hardcode=%s', $hasUnlimitedPar50 ? 'OK' : 'ERR', $unlimitedRoundTripOk ? 'OK' : 'ERR', $histSmOk ? 'OK' : 'ERR', $xlsSmOk ? 'OK' : 'ERR', ($rcSmIn === 0 && $rcSmHi === 0) ? 'OK' : 'ERR'),
+            $ok13,
+            $t0
+        );
+
+        // TC-FMB-14: Thinker (SmartFormImporter Auto-Detect Sub-Matriks SL-WB-002 & 3-Tingkat SL-FT-010)
+        $t0 = microtime(true);
+        $slWb002Csv = implode("\n", [
+            'No,Start Up Check Item,,,Standard,,,Hasil Start Up,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            '1.0,Checking of gold wire route,,,Lap dan bersihkan wire guide,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            ',(Pemeriksaan rute gold wire),,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            '2.0,@ Checking of air pressure,,,-75 ~ -25 KPa,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            '5.0,@ Checking of bonding parameter,,,LD,MS,PD,LD,,MS 1,,MS 2,,PD,,LD,,MS 1,,MS 2,,PD,',
+            ',,,,,,,Head A,Head B,Head A,Head B,Head A,Head B,Head A,Head B,Head A,Head B,Head A,Head B,Head A,Head B,Head A,Head B',
+            ',(Memeriksa parameter bonding),,,SEARCH HEIGHT,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            ',,,,SEARCH SPEED,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            ',,,,POWER,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            ',,,,TIME,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            ',,,,FORCE,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            ',,,,Lihat Note dibawah.,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+            '6.0,Cleaning of machine,,,Bersihkan mesin,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,',
+        ]);
+        $tmpWb002 = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_sl_wb_002.csv';
+        file_put_contents($tmpWb002, $slWb002Csv);
+        $parsedWb002 = $importer->parseUploadedFile($tmpWb002, 'csv', 'startup');
+        @unlink($tmpWb002);
+
+        $wbSmParent = null;
+        $wbSmCellCnt = 0;
+        foreach (($parsedWb002['items'] ?? []) as $itW) {
+            if (($itW['tipe_input'] ?? '') === 'sub_matrix' && !empty($itW['matrix_config'])) {
+                $wbSmParent = $itW;
+            }
+            if (!empty($itW['posisi_grid'])) {
+                $wbSmCellCnt++;
+            }
+        }
+        $wbSmCfgDecoded = $wbSmParent ? json_decode((string)$wbSmParent['matrix_config'], true) : null;
+        $wb002AutoOk = ($wbSmParent !== null
+            && is_array($wbSmCfgDecoded)
+            && count($wbSmCfgDecoded['columns'] ?? []) === 8
+            && $wbSmCellCnt === 40);
+
+        $slFt010Csv = implode("\n", [
+            'No,Start up Check Item,,Standard,,Hasil Start Up,,,,,,',
+            '1.0,@Air Pressure,,0.4~0.6 MPa,,,,,,,,',
+            '2.0,*Standard Sample Measurement,,Ukur standard sample pada setiap holder,1.0,,,,,,,',
+            ',,,,2.0,,,,,,,',
+            ',*(Pengukuran Standard Sample),,,3.0,,,,,,,',
+            ',,,,4.0,,,,,,,',
+        ]);
+        $tmpFt010 = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'tmp_sl_ft_010.csv';
+        file_put_contents($tmpFt010, $slFt010Csv);
+        $parsedFt010 = $importer->parseUploadedFile($tmpFt010, 'csv', 'startup');
+        @unlink($tmpFt010);
+
+        $ftHolders = 0;
+        foreach (($parsedFt010['items'] ?? []) as $itF) {
+            if (in_array(trim((string)($itF['nama_parameter'] ?? '')), ['1.0', '2.0', '3.0', '4.0'], true) && !empty($itF['parent_urutan'])) {
+                $ftHolders++;
+            }
+        }
+        $ft010AutoOk = ($ftHolders === 4);
+
+        $ok14 = ($wb002AutoOk && $ft010AutoOk);
+        $this->record(
+            'TC-FMB-14',
+            'Form Builder',
+            'Thinker (Smart Importer Sub-Matriks & 3-Tingkat)',
+            'Smart Import Auto-Deteksi Sub-Matriks 2-Tingkat `SL-WB-002` (8×5 = 40 Sel) & Hirarki 3-Tingkat `SL-FT-010`',
+            'Parse CSV mentah `SL-WB-002` & `SL-FT-010` lewat `SmartFormImporter::parseUploadedFile()`',
+            'CSV `SL-WB-002` (`LD/MS1/MS2/PD Head A/B` × 5 baris) & `SL-FT-010` (Holder `1.0–4.0`)',
+            '`SL-WB-002` terdeteksi sebagai Sub-Matriks 8 kolom × 5 baris (40 sel) dan `SL-FT-010` 4 holder tersambung utuh',
+            sprintf('SL-WB-002(Cols=%d,Cells=%d), SL-FT-010(Holders=%d)', count($wbSmCfgDecoded['columns'] ?? []), $wbSmCellCnt, $ftHolders),
+            $ok14,
             $t0
         );
 

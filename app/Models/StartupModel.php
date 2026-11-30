@@ -15,7 +15,7 @@ class StartupModel extends Model
         'par013','par014','par015','par016','par017','par018','par019','par020',
         'par021','par022','par023','par024','par025','par026','par027','par028',
         'par029','par030','par031','par032','par033','par034','par035','par036',
-        'par037','par038','par039','par040','par041','par042','par043','par044','par045','par046',
+        'par037','par038','par039','par040','par041','par042','par043','par044','par045','par046','extra_params',
         'status','role','foreman','leader','supervisor','name', 'docno', 'revisi',
         'par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 
         'par021_unit', 'weekly_id', 'edit_status', 'unlocked_by', 'reject_reason', 'reject_by', 'reject_date',
@@ -313,13 +313,16 @@ class StartupModel extends Model
 
         if ($result == null) {
             $data['edit_status'] = 0;
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'startup', null);
             $this->insert($data);
             return "Add Startup";
         } else {
-            // Pertahankan revisi asli saat dokumen lama diedit
+            // Pertahankan revisi asli saat dokumen lama diedit (jangan timpa par041 bila dipakai sebagai input parameter!)
             if (!empty($result->revisi) && $result->revisi !== '-') {
                 $data['revisi'] = $result->revisi;
-                $data['par041'] = $result->revisi;
+                if (!isset($data['par041']) || $data['par041'] === null || $data['par041'] === '') {
+                    $data['par041'] = $result->revisi;
+                }
             }
             if (($result->status ?? '') === 'Reject') {
                 $data['status']        = 'Pending';
@@ -330,6 +333,7 @@ class StartupModel extends Model
             $data['edit_status'] = 0;
             $rowId = $result->id;
             unset($data['created_at']);
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'startup', $result->extra_params ?? null);
             $this->update(
                 $rowId,
                 $data
@@ -458,9 +462,9 @@ class StartupModel extends Model
 
         $sql .= " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC, s.id ASC";
 
-        return $this->query(
-            $sql
-        )->getResultArray();
+        return \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($sql)->getResultArray()
+        );
     }
 
     public function getLatestId()
@@ -519,7 +523,9 @@ class StartupModel extends Model
 
         $sql .= " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.`number` ASC, CAST(s.`par000` AS UNSIGNED) ASC, s.created_at ASC";
 
-        return $this->query($sql)->getResultArray();
+        return \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($sql)->getResultArray()
+        );
     }
 
     /**
@@ -549,11 +555,13 @@ class StartupModel extends Model
             return [];
         }
 
-        return $this->db->table('startup')
-            ->where('number', (int)$latestHead['number'])
-            ->orderBy('CAST(par000 AS UNSIGNED)', 'ASC')
-            ->get()
-            ->getResultArray();
+        return \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->db->table('startup')
+                ->where('number', (int)$latestHead['number'])
+                ->orderBy('CAST(par000 AS UNSIGNED)', 'ASC')
+                ->get()
+                ->getResultArray()
+        );
     }
 
     public function deleteByNumber($number)
@@ -648,6 +656,6 @@ class StartupModel extends Model
             unset($r);
         }
 
-        return $rows;
+        return \App\Libraries\ExtraParamsHelper::hydrateRows($rows);
     }
 }

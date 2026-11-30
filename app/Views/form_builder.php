@@ -79,11 +79,9 @@
         <div class="card shadow mb-5">
             <div class="card-header py-3 bg-primary text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <h4 class="m-0 font-weight-bold"><i class="fas fa-hammer"></i> Form Builder & Revision Manager</h4>
-                <?php if (session()->get('isadmin')): ?>
-                    <a href="<?= base_url('form-builder/blueprint-studio') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-light text-primary fw-bold shadow-sm" title="Buka Studio Mindmap 360° & Flowchart Sistem (Privat Khusus Admin)">
-                        <i class="fas fa-project-diagram"></i> Blueprint Studio (Internal)
-                    </a>
-                <?php endif; ?>
+                <a href="<?= base_url('documentation') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-light text-primary fw-bold shadow-sm" title="Buka Dokumentasi Resmi Sistem (Panduan Peran, Arsitektur 360°, & Alur Proses)">
+                    <i class="fas fa-book-open"></i> Dokumentasi Sistem
+                </a>
             </div>
 
             <div class="card-body">
@@ -1253,7 +1251,7 @@ $(document).ready(function() {
                             seenCols[cDb] = true;
                             items.push({
                                 col: cDb,
-                                label: fullPath + ' (' + gc.posisi_grid + ')'
+                                label: fullPath + ' ➔ ' + (gc.nama_parameter || gc.posisi_grid)
                             });
                         }
                     });
@@ -1311,6 +1309,212 @@ $(document).ready(function() {
         try { return JSON.parse(val); } catch (e) { return null; }
     }
 
+    function smEscAttr(str) {
+        return String(str === null || str === undefined ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    const SM_QUICK_TEMPLATES = {
+        sl_wb_002: {
+            std_header: 'LD / MS / PD',
+            columns: [
+                { key: 'c1', group: 'LD',   label: 'Head A', tipe_input: 'number' },
+                { key: 'c2', group: 'LD',   label: 'Head B', tipe_input: 'number' },
+                { key: 'c3', group: 'MS 1', label: 'Head A', tipe_input: 'number' },
+                { key: 'c4', group: 'MS 1', label: 'Head B', tipe_input: 'number' },
+                { key: 'c5', group: 'MS 2', label: 'Head A', tipe_input: 'number' },
+                { key: 'c6', group: 'MS 2', label: 'Head B', tipe_input: 'number' },
+                { key: 'c7', group: 'PD',   label: 'Head A', tipe_input: 'number' },
+                { key: 'c8', group: 'PD',   label: 'Head B', tipe_input: 'number' }
+            ],
+            rows: [
+                { nama_parameter: 'SEARCH HEIGHT', standar_nilai: '' },
+                { nama_parameter: 'SEARCH SPEED',  standar_nilai: '' },
+                { nama_parameter: 'POWER',         standar_nilai: '' },
+                { nama_parameter: 'TIME',          standar_nilai: 'ms' },
+                { nama_parameter: 'FORCE',         standar_nilai: 'g' }
+            ]
+        },
+        wb_6col: {
+            std_header: 'LD / MS / PD',
+            columns: [
+                { key: 'c1', group: 'LD', label: '1st', tipe_input: 'number' },
+                { key: 'c2', group: 'LD', label: '2nd', tipe_input: 'number' },
+                { key: 'c3', group: 'MS', label: '1st', tipe_input: 'number' },
+                { key: 'c4', group: 'MS', label: '2nd', tipe_input: 'number' },
+                { key: 'c5', group: 'PD', label: '1st', tipe_input: 'number' },
+                { key: 'c6', group: 'PD', label: '2nd', tipe_input: 'number' }
+            ],
+            rows: [
+                { nama_parameter: 'POWER', standar_nilai: '' },
+                { nama_parameter: 'TIME',  standar_nilai: '' },
+                { nama_parameter: 'PRESS', standar_nilai: '' }
+            ]
+        },
+        wb_3col: {
+            std_header: 'LD / MS / PD',
+            columns: [
+                { key: 'c1', group: '', label: 'LD', tipe_input: 'number' },
+                { key: 'c2', group: '', label: 'MS', tipe_input: 'number' },
+                { key: 'c3', group: '', label: 'PD', tipe_input: 'number' }
+            ],
+            rows: [
+                { nama_parameter: 'POWER', standar_nilai: '' },
+                { nama_parameter: 'TIME',  standar_nilai: '' },
+                { nama_parameter: 'PRESS', standar_nilai: '' }
+            ]
+        },
+        ft_2col: {
+            std_header: 'Holder',
+            columns: [
+                { key: 'c1', group: '', label: 'In side',  tipe_input: 'text' },
+                { key: 'c2', group: '', label: 'Out side', tipe_input: 'text' }
+            ],
+            rows: [1,2,3,4,5,6,7,8].map(function(n) { return { nama_parameter: String(n), standar_nilai: '' }; })
+        },
+        bi_2col: {
+            std_header: 'No',
+            columns: [
+                { key: 'c1', group: '', label: 'Box ID', tipe_input: 'text' },
+                { key: 'c2', group: '', label: 'J',      tipe_input: 'dropdown_ok_ng' }
+            ],
+            rows: [1,2,3,4,5,6,7,8].map(function(n) { return { nama_parameter: String(n), standar_nilai: '' }; })
+        },
+        periodical_2col: {
+            std_header: 'Item / Periode',
+            columns: [
+                { key: 'c1', group: '', label: 'Date',         tipe_input: 'date' },
+                { key: 'c2', group: '', label: 'Judgment (J)', tipe_input: 'dropdown_custom', opsi_dropdown: '-, V, A, CP, WP' }
+            ],
+            rows: [
+                { nama_parameter: 'Mengganti contact probe pin', standar_nilai: '1 bulan' },
+                { nama_parameter: 'Membersihkan air filter',     standar_nilai: '1 bulan' }
+            ]
+        }
+    };
+
+    function createSmColRowHtml(col, idx) {
+        col = col || {};
+        let cKey  = col.key || ('c' + (idx + 1));
+        let cGrp  = col.group || '';
+        let cLbl  = col.label || '';
+        let cTipe = col.tipe_input || 'number';
+        let cOpt  = col.opsi_dropdown || '';
+        let cReq  = parseInt(col.is_required || 0) === 1;
+        return '<tr class="sm-col-row" data-col-key="' + smEscAttr(cKey) + '">' +
+            '<td><input type="text" class="form-control form-control-sm inp-sm-col-group" placeholder="Kosongkan jika 1 tingkat (Cth: LD)" value="' + smEscAttr(cGrp) + '"></td>' +
+            '<td><input type="text" class="form-control form-control-sm inp-sm-col-label fw-semibold" placeholder="Cth: Head A / In side / Box ID" value="' + smEscAttr(cLbl) + '"></td>' +
+            '<td><select class="form-select form-select-sm sel-sm-col-tipe">' +
+                '<option value="number" ' + (cTipe === 'number' ? 'selected' : '') + '>Angka</option>' +
+                '<option value="dropdown_ok_ng" ' + (cTipe === 'dropdown_ok_ng' ? 'selected' : '') + '>OK / NG</option>' +
+                '<option value="text" ' + (cTipe === 'text' ? 'selected' : '') + '>Teks</option>' +
+                '<option value="dropdown_custom" ' + (cTipe === 'dropdown_custom' ? 'selected' : '') + '>Dropdown Custom</option>' +
+                '<option value="date" ' + (cTipe === 'date' ? 'selected' : '') + '>Tanggal</option>' +
+                '<option value="time" ' + (cTipe === 'time' ? 'selected' : '') + '>Waktu</option>' +
+            '</select>' +
+            '<input type="text" class="form-control form-control-sm mt-1 inp-sm-col-opsi ' + (cTipe === 'dropdown_custom' ? '' : 'd-none') + '" placeholder="Opsi koma: -, V, A, CP, WP" value="' + smEscAttr(cOpt) + '"></td>' +
+            '<td class="text-center"><input type="checkbox" class="form-check-input chk-sm-col-req" ' + (cReq ? 'checked' : '') + ' title="Wajib Diisi"></td>' +
+            '<td class="text-center"><button type="button" class="btn btn-xs btn-outline-danger py-0 px-1 btn-sm-del-col" title="Hapus Kolom"><i class="fas fa-times"></i></button></td>' +
+            '</tr>';
+    }
+
+    function readSmColumnsFromBox(smBox) {
+        let cols = [];
+        smBox.find('.tbody-sm-cols tr.sm-col-row').each(function(idx) {
+            let tr = $(this);
+            let k  = tr.attr('data-col-key') || ('c' + (idx + 1));
+            cols.push({
+                key: k,
+                group: (tr.find('.inp-sm-col-group').val() || '').trim(),
+                label: (tr.find('.inp-sm-col-label').val() || '').trim() || ('Col ' + (idx + 1)),
+                tipe_input: tr.find('.sel-sm-col-tipe').val() || 'number',
+                opsi_dropdown: (tr.find('.inp-sm-col-opsi').val() || '').trim(),
+                is_required: tr.find('.chk-sm-col-req').is(':checked') ? 1 : 0
+            });
+        });
+        return cols;
+    }
+
+    function renderSmRowCellsGridHtml(columns, existingCells) {
+        let byKey = {};
+        (existingCells || []).forEach(function(c, i) {
+            let k = (c.posisi_grid || ('c' + (i + 1))).trim();
+            byKey[k] = c;
+        });
+
+        let html = '<div class="d-flex justify-content-between align-items-center mb-1">' +
+            '<small class="text-muted">Batas Min/Max per kolom (opsional — boleh dikosongkan bila diatur lewat <b>Preset Standar Varian</b>):</small>' +
+            '<button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-sm-copy-minmax" title="Salin Min/Max dari kolom pertama ke semua kolom baris ini"><i class="fas fa-copy"></i> Samakan Min/Max</button>' +
+            '</div>' +
+            '<div class="table-responsive"><table class="table table-sm table-bordered mb-0 bg-white align-middle" style="font-size:11px;">' +
+            '<thead class="table-light"><tr><th>Kolom</th><th width="16%">Kolom DB</th><th width="18%">Min</th><th width="18%">Max</th><th width="26%">Rentang Ganda</th></tr></thead><tbody>';
+
+        columns.forEach(function(col, idx) {
+            let cell = byKey[col.key] || (existingCells && existingCells[idx] ? existingCells[idx] : {});
+            let fullLbl = col.group ? (col.group + ' - ' + col.label) : col.label;
+            let cId  = cell.id || '';
+            let cDb  = cell.kolom_db || '';
+            let cMin = (cell.batas_min !== null && cell.batas_min !== undefined) ? cell.batas_min : '';
+            let cMax = (cell.batas_max !== null && cell.batas_max !== undefined) ? cell.batas_max : '';
+            let cRg  = cell.rentang_ganda || '';
+            let isNum = (col.tipe_input === 'number');
+
+            html += '<tr class="sm-cell-cfg-row" data-col-key="' + smEscAttr(col.key) + '" data-cell-id="' + smEscAttr(cId) + '">' +
+                '<td class="fw-semibold">' + smEscAttr(fullLbl) + ' <span class="badge bg-light text-secondary border">' + smEscAttr(col.tipe_input) + '</span></td>' +
+                '<td><input type="text" class="form-control form-control-sm font-monospace py-0 inp-sm-cell-db" placeholder="Auto" value="' + smEscAttr(cDb) + '"></td>' +
+                '<td><input type="number" step="any" class="form-control form-control-sm py-0 inp-sm-cell-min" placeholder="-" value="' + smEscAttr(cMin) + '" ' + (isNum ? '' : 'disabled') + '></td>' +
+                '<td><input type="number" step="any" class="form-control form-control-sm py-0 inp-sm-cell-max" placeholder="-" value="' + smEscAttr(cMax) + '" ' + (isNum ? '' : 'disabled') + '></td>' +
+                '<td><input type="text" class="form-control form-control-sm py-0 inp-sm-cell-rg" placeholder="Min1,Max1,Min2,Max2" value="' + smEscAttr(cRg) + '" ' + (isNum ? '' : 'disabled') + '></td>' +
+                '</tr>';
+        });
+
+        html += '</tbody></table></div>';
+        return html;
+    }
+
+    function createSmDataRowHtml(rowObj, columns) {
+        rowObj = rowObj || {};
+        let rId   = rowObj.id || '';
+        let rName = rowObj.nama_parameter || '';
+        let rStd  = rowObj.standar_nilai || '';
+        let cells = Array.isArray(rowObj.children) ? rowObj.children : [];
+
+        let card = $('<div class="border rounded bg-white p-2 mb-2 sm-data-row" data-row-id="' + smEscAttr(rId) + '">' +
+            '<div class="row g-2 align-items-center">' +
+                '<div class="col-md-5"><input type="text" class="form-control form-control-sm inp-sm-row-name fw-semibold" placeholder="Nama Baris (Cth: SEARCH HEIGHT / POWER / Holder 1)" value="' + smEscAttr(rName) + '"></div>' +
+                '<div class="col-md-3"><input type="text" class="form-control form-control-sm inp-sm-row-std" placeholder="Ket. Standar / Unit (Opsional)" value="' + smEscAttr(rStd) + '"></div>' +
+                '<div class="col-md-3"><button type="button" class="btn btn-sm btn-outline-secondary w-100 btn-sm-toggle-cells"><i class="fas fa-sliders-h"></i> Min/Max (' + columns.length + ' Sel)</button></div>' +
+                '<div class="col-md-1 text-end"><button type="button" class="btn btn-sm btn-outline-danger btn-sm-del-row" title="Hapus Baris"><i class="fas fa-trash-alt"></i></button></div>' +
+            '</div>' +
+            '<div class="sm-row-cells-panel mt-2 p-2 bg-light border rounded d-none">' + renderSmRowCellsGridHtml(columns, cells) + '</div>' +
+        '</div>');
+
+        return card;
+    }
+
+    function syncAllSmRowCells(smBox) {
+        let cols = readSmColumnsFromBox(smBox);
+        smBox.find('.sm-rows-container .sm-data-row').each(function() {
+            let rCard = $(this);
+            let existingCells = [];
+            rCard.find('.sm-cell-cfg-row').each(function() {
+                existingCells.push({
+                    id: $(this).attr('data-cell-id') || '',
+                    posisi_grid: $(this).attr('data-col-key') || '',
+                    kolom_db: ($(this).find('.inp-sm-cell-db').val() || '').trim(),
+                    batas_min: $(this).find('.inp-sm-cell-min').val(),
+                    batas_max: $(this).find('.inp-sm-cell-max').val(),
+                    rentang_ganda: ($(this).find('.inp-sm-cell-rg').val() || '').trim()
+                });
+            });
+            rCard.find('.btn-sm-toggle-cells').html('<i class="fas fa-sliders-h"></i> Min/Max (' + cols.length + ' Sel)');
+            rCard.find('.sm-row-cells-panel').html(renderSmRowCellsGridHtml(cols, existingCells));
+        });
+    }
+
     function createNodeCard(nodeData, level, isRootCard) {
         nodeData = nodeData || {};
         level = level || 1;
@@ -1337,6 +1541,10 @@ $(document).ready(function() {
         let targetEvaluasi = nodeData.target_evaluasi || '*';
         let shiftRule      = (nodeData.shift_rule || 'all').toLowerCase();
         let tableIndex     = nodeData.table_index || 1;
+        let matrixCfg      = parseJsonSafe(nodeData.matrix_config);
+        let isSubMatrix    = !!(matrixCfg && Array.isArray(matrixCfg.columns) && matrixCfg.columns.length > 0);
+        let isStartupVert  = !!(window.currentRevision && window.currentRevision.kategori_form === 'startup');
+        let showSubMatOpt  = (level === 1 && (isStartupVert || isSubMatrix));
 
         let badgeColors = ['primary', 'success', 'warning text-dark', 'info text-dark', 'danger', 'dark'];
         let badgeColor  = badgeColors[(level - 1) % badgeColors.length];
@@ -1392,6 +1600,70 @@ $(document).ready(function() {
                         <input type="number" class="form-control form-control-sm inp-node-urutan" value="${urutan}">
                     </div>
                 </div>
+
+                ${showSubMatOpt ? `
+                <div class="p-2 rounded border mb-2" style="background:#f8f5ff; border-color:#c5b3f6 !important;">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input chk-node-submatrix" type="checkbox" ${isSubMatrix ? 'checked' : ''}>
+                        <label class="form-check-label fw-bold small" style="color:#4b2991;">
+                            <i class="fas fa-th me-1"></i> Jadikan Blok Sub-Matriks Menyamping (Multi-Kolom — Cth: LD/MS/PD Head A-B, In side/Out side, Box ID + Judge)
+                        </label>
+                    </div>
+                </div>
+
+                <div class="box-submatrix-designer p-3 rounded border mb-2 ${isSubMatrix ? '' : 'd-none'}" style="background:#fbfaff; border-color:#b79ef5 !important;">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 pb-2 border-bottom">
+                        <span class="fw-bold small" style="color:#4b2991;"><i class="fas fa-magic me-1"></i> Template Cepat (1-Klik):</span>
+                        <div class="d-flex flex-wrap gap-1">
+                            <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-sm-apply-tpl" data-tpl="sl_wb_002">8 Kolom (SL-WB-002: LD/MS1/MS2/PD Head A-B)</button>
+                            <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-sm-apply-tpl" data-tpl="wb_6col">6 Kolom (LD/MS/PD 1st-2nd)</button>
+                            <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-sm-apply-tpl" data-tpl="wb_3col">3 Kolom (LD/MS/PD)</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 btn-sm-apply-tpl" data-tpl="ft_2col">2 Kolom (In/Out side)</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 btn-sm-apply-tpl" data-tpl="bi_2col">2 Kolom (Box ID + J)</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 btn-sm-apply-tpl" data-tpl="periodical_2col">2 Kolom (Date + J)</button>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small mb-1">Judul Kolom Standard di Baris Header Matriks (Opsional)</label>
+                            <input type="text" class="form-control form-control-sm inp-sm-std-header" placeholder="Cth: LD / MS / PD atau Holder" value="${smEscAttr(isSubMatrix ? (matrixCfg.std_header || '') : '')}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small mb-1">Catatan Bawah Blok / Keterangan Referensi (Opsional)</label>
+                            <input type="text" class="form-control form-control-sm inp-sm-note" placeholder="Cth: Lihat Note dibawah." value="${smEscAttr(standarNilai)}">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fw-bold small mb-0 text-dark"><i class="fas fa-columns text-primary"></i> 1. Daftar Kolom Menyamping (1 atau 2 Tingkat):</label>
+                            <button type="button" class="btn btn-xs btn-primary py-0 px-2 btn-sm-add-col"><i class="fas fa-plus"></i> Tambah Kolom</button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered bg-white align-middle mb-0">
+                                <thead class="table-light small">
+                                    <tr>
+                                        <th width="25%">Grup Induk (Opsional)</th>
+                                        <th width="27%">Label Sub-Kolom <span class="text-danger">*</span></th>
+                                        <th width="32%">Tipe Input</th>
+                                        <th width="8%" class="text-center">Wajib</th>
+                                        <th width="8%" class="text-center">Hapus</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="tbody-sm-cols"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fw-bold small mb-0 text-dark"><i class="fas fa-list text-success"></i> 2. Daftar Baris Sub-Item (Otomatis Dapat Kode parXXX Unlimited):</label>
+                            <button type="button" class="btn btn-xs btn-success py-0 px-2 btn-sm-add-row"><i class="fas fa-plus"></i> Tambah Baris</button>
+                        </div>
+                        <div class="sm-rows-container"></div>
+                    </div>
+                </div>` : ''}
 
                 <div class="node-parent-settings p-2 rounded bg-light border mb-2 d-none">
                     <div class="d-flex flex-wrap gap-4 align-items-center">
@@ -1628,10 +1900,35 @@ $(document).ready(function() {
         }
 
         let childrenContainer = card.find('.node-children-container').first();
-        if (children.length > 0) {
-            children.forEach(function(ch) {
-                childrenContainer.append(createNodeCard(ch, level + 1, false));
+        if (isSubMatrix) {
+            let smBox = card.find('.box-submatrix-designer').first();
+            let colTbody = smBox.find('.tbody-sm-cols').first();
+            matrixCfg.columns.forEach(function(col, idx) {
+                colTbody.append(createSmColRowHtml(col, idx));
             });
+            let smRowsCont = smBox.find('.sm-rows-container').first();
+            let colsNow = readSmColumnsFromBox(smBox);
+            if (children.length > 0) {
+                children.forEach(function(rObj) {
+                    smRowsCont.append(createSmDataRowHtml(rObj, colsNow));
+                });
+            } else {
+                smRowsCont.append(createSmDataRowHtml({ nama_parameter: 'Baris 1' }, colsNow));
+            }
+        } else {
+            if (showSubMatOpt) {
+                // Siapkan default 2 kolom & 2 baris bila nanti admin menyalakan toggle Sub-Matriks
+                let smBox = card.find('.box-submatrix-designer').first();
+                smBox.find('.tbody-sm-cols').append(createSmColRowHtml({ key: 'c1', group: '', label: 'Kolom 1', tipe_input: 'number' }, 0));
+                smBox.find('.tbody-sm-cols').append(createSmColRowHtml({ key: 'c2', group: '', label: 'Kolom 2', tipe_input: 'number' }, 1));
+                let initCols = readSmColumnsFromBox(smBox);
+                smBox.find('.sm-rows-container').append(createSmDataRowHtml({ nama_parameter: 'Baris 1' }, initCols));
+            }
+            if (children.length > 0) {
+                children.forEach(function(ch) {
+                    childrenContainer.append(createNodeCard(ch, level + 1, false));
+                });
+            }
         }
 
         syncCardMode(card);
@@ -1639,10 +1936,31 @@ $(document).ready(function() {
     }
 
     function syncCardMode(card) {
-        let childrenContainer = card.children('.card-body').children('.node-children-container');
-        let parentSettings    = card.children('.card-body').children('.node-parent-settings');
-        let leafSettings      = card.children('.card-body').children('.node-leaf-settings');
-        let childCount        = childrenContainer.children('.tree-node-card').length;
+        let body              = card.children('.card-body');
+        let childrenContainer = body.children('.node-children-container');
+        let parentSettings    = body.children('.node-parent-settings');
+        let leafSettings      = body.children('.node-leaf-settings');
+        let smChk             = body.find('.chk-node-submatrix').first();
+        let smBox             = body.children('.box-submatrix-designer');
+        let addSubBtn         = card.children('.card-header').find('.btn-add-subnode').first();
+        let isSubMat          = smChk.length > 0 && smChk.is(':checked');
+
+        if (isSubMat) {
+            smBox.removeClass('d-none');
+            childrenContainer.addClass('d-none');
+            parentSettings.addClass('d-none');
+            leafSettings.addClass('d-none');
+            addSubBtn.addClass('d-none');
+            let shiftSel = body.find('.sel-node-shift-rule').first();
+            if (shiftSel.val() === 'split_abc') {
+                shiftSel.val('all');
+            }
+            return;
+        }
+
+        smBox.addClass('d-none');
+        addSubBtn.removeClass('d-none');
+        let childCount = childrenContainer.children('.tree-node-card').length;
 
         if (childCount > 0) {
             childrenContainer.removeClass('d-none');
@@ -1654,6 +1972,97 @@ $(document).ready(function() {
             leafSettings.removeClass('d-none');
         }
     }
+
+    // Event handlers untuk Sub-Matriks Designer
+    $(document).on('change', '.chk-node-submatrix', function() {
+        syncCardMode($(this).closest('.tree-node-card'));
+    });
+
+    $(document).on('click', '.btn-sm-apply-tpl', function() {
+        let tplKey = $(this).data('tpl');
+        let tpl = SM_QUICK_TEMPLATES[tplKey];
+        if (!tpl) return;
+        let smBox = $(this).closest('.box-submatrix-designer');
+        smBox.find('.inp-sm-std-header').val(tpl.std_header || '');
+        let tbody = smBox.find('.tbody-sm-cols').empty();
+        tpl.columns.forEach(function(col, idx) {
+            tbody.append(createSmColRowHtml(col, idx));
+        });
+        let colsNow = readSmColumnsFromBox(smBox);
+        let rCont = smBox.find('.sm-rows-container').empty();
+        tpl.rows.forEach(function(rObj) {
+            rCont.append(createSmDataRowHtml(rObj, colsNow));
+        });
+    });
+
+    $(document).on('click', '.btn-sm-add-col', function() {
+        let smBox = $(this).closest('.box-submatrix-designer');
+        let tbody = smBox.find('.tbody-sm-cols');
+        let maxN = 0;
+        tbody.find('tr.sm-col-row').each(function() {
+            let m = String($(this).attr('data-col-key') || '').match(/^c(\d+)$/);
+            if (m && parseInt(m[1]) > maxN) maxN = parseInt(m[1]);
+        });
+        let nextKey = 'c' + (maxN + 1);
+        tbody.append(createSmColRowHtml({ key: nextKey, group: '', label: 'Col ' + (maxN + 1), tipe_input: 'number' }, maxN));
+        syncAllSmRowCells(smBox);
+    });
+
+    $(document).on('click', '.btn-sm-del-col', function() {
+        let smBox = $(this).closest('.box-submatrix-designer');
+        if (smBox.find('.tbody-sm-cols tr.sm-col-row').length <= 1) {
+            alert('Minimal harus ada 1 kolom menyamping.');
+            return;
+        }
+        $(this).closest('tr.sm-col-row').remove();
+        syncAllSmRowCells(smBox);
+    });
+
+    $(document).on('change input', '.inp-sm-col-group, .inp-sm-col-label, .sel-sm-col-tipe', function() {
+        let tr = $(this).closest('tr.sm-col-row');
+        if ($(this).hasClass('sel-sm-col-tipe')) {
+            tr.find('.inp-sm-col-opsi').toggleClass('d-none', $(this).val() !== 'dropdown_custom');
+        }
+        syncAllSmRowCells($(this).closest('.box-submatrix-designer'));
+    });
+
+    $(document).on('click', '.btn-sm-add-row', function() {
+        let smBox = $(this).closest('.box-submatrix-designer');
+        let colsNow = readSmColumnsFromBox(smBox);
+        let nextIdx = smBox.find('.sm-rows-container .sm-data-row').length + 1;
+        smBox.find('.sm-rows-container').append(createSmDataRowHtml({ nama_parameter: 'Baris ' + nextIdx }, colsNow));
+    });
+
+    $(document).on('click', '.btn-sm-del-row', function() {
+        let smBox = $(this).closest('.box-submatrix-designer');
+        if (smBox.find('.sm-rows-container .sm-data-row').length <= 1) {
+            alert('Minimal harus ada 1 baris sub-item.');
+            return;
+        }
+        $(this).closest('.sm-data-row').remove();
+    });
+
+    $(document).on('click', '.btn-sm-toggle-cells', function() {
+        $(this).closest('.sm-data-row').find('.sm-row-cells-panel').toggleClass('d-none');
+    });
+
+    $(document).on('click', '.btn-sm-copy-minmax', function() {
+        let panel = $(this).closest('.sm-row-cells-panel');
+        let firstNum = panel.find('.sm-cell-cfg-row').filter(function() {
+            return !$(this).find('.inp-sm-cell-min').prop('disabled');
+        }).first();
+        if (firstNum.length === 0) return;
+        let minV = firstNum.find('.inp-sm-cell-min').val();
+        let maxV = firstNum.find('.inp-sm-cell-max').val();
+        let rgV  = firstNum.find('.inp-sm-cell-rg').val();
+        panel.find('.sm-cell-cfg-row').each(function() {
+            if (!$(this).find('.inp-sm-cell-min').prop('disabled')) {
+                $(this).find('.inp-sm-cell-min').val(minV);
+                $(this).find('.inp-sm-cell-max').val(maxV);
+                $(this).find('.inp-sm-cell-rg').val(rgV);
+            }
+        });
+    });
 
     $(document).on('input', '.inp-node-name', function() {
         let val = $(this).val().trim();
@@ -1784,6 +2193,70 @@ $(document).ready(function() {
         let namaParam   = body.find('.inp-node-name').first().val().trim();
         let shiftRule   = (body.find('.sel-node-shift-rule').first().val() || 'all').trim();
         let urutan      = parseInt(body.find('.inp-node-urutan').first().val()) || 1;
+
+        // Jika Mode Sub-Matriks Menyamping aktif, serialisasikan matrix_config + baris + sel
+        let smChk = body.find('.chk-node-submatrix').first();
+        if (smChk.length > 0 && smChk.is(':checked')) {
+            let smBox = body.children('.box-submatrix-designer');
+            let smCols = readSmColumnsFromBox(smBox);
+            let smStdHdr = (smBox.find('.inp-sm-std-header').val() || '').trim();
+            let smNote   = (smBox.find('.inp-sm-note').val() || '').trim();
+            let smRowsData = [];
+
+            smBox.find('.sm-rows-container .sm-data-row').each(function(rIdx) {
+                let rCard = $(this);
+                let rId   = rCard.attr('data-row-id') || null;
+                let rName = (rCard.find('.inp-sm-row-name').val() || '').trim() || ('Baris ' + (rIdx + 1));
+                let rStd  = (rCard.find('.inp-sm-row-std').val() || '').trim();
+                let rCells = [];
+
+                rCard.find('.sm-cell-cfg-row').each(function(cIdx) {
+                    let cTr  = $(this);
+                    let cKey = cTr.attr('data-col-key') || (smCols[cIdx] ? smCols[cIdx].key : ('c' + (cIdx + 1)));
+                    let cDef = smCols.find(function(x) { return x.key === cKey; }) || smCols[cIdx] || { tipe_input: 'number', label: 'Col' };
+                    rCells.push({
+                        id: cTr.attr('data-cell-id') || null,
+                        posisi_grid: cKey,
+                        nama_parameter: cDef.group ? (cDef.group + ' - ' + cDef.label) : cDef.label,
+                        kolom_db: (cTr.find('.inp-sm-cell-db').val() || '').trim() || null,
+                        jenis_elemen: 'input',
+                        tipe_input: cDef.tipe_input || 'number',
+                        opsi_dropdown: cDef.opsi_dropdown || null,
+                        is_required: cDef.is_required ? 1 : 0,
+                        batas_min: cTr.find('.inp-sm-cell-min').val(),
+                        batas_max: cTr.find('.inp-sm-cell-max').val(),
+                        rentang_ganda: (cTr.find('.inp-sm-cell-rg').val() || '').trim() || null,
+                        urutan: cIdx + 1
+                    });
+                });
+
+                smRowsData.push({
+                    id: rId,
+                    nama_parameter: rName,
+                    standar_nilai: rStd,
+                    jenis_elemen: 'header',
+                    urutan: rIdx + 1,
+                    children: rCells
+                });
+            });
+
+            return {
+                id: id,
+                nama_parameter: namaParam,
+                kolom_db: null,
+                table_index: tableIndex,
+                urutan: urutan,
+                jenis_elemen: 'header',
+                tipe_input: 'sub_matrix',
+                standar_nilai: smNote,
+                shift_rule: (shiftRule === 'split_abc') ? 'all' : shiftRule,
+                matrix_config: {
+                    std_header: smStdHdr,
+                    columns: smCols
+                },
+                children: smRowsData
+            };
+        }
 
         let childrenContainer = body.children('.node-children-container');
         let childCards        = childrenContainer.children('.tree-node-card');
@@ -2546,6 +3019,7 @@ $(document).ready(function() {
                 '<td><input type="text" class="form-control form-control-sm inp-sp-name fw-semibold" value="' + $('<div>').text(it.nama_parameter || '').html() + '"></td>' +
                 '<td><select class="form-select form-select-sm sel-sp-tipe">' +
                     '<option value="" ' + (t === '' ? 'selected' : '') + '>-- Induk / Grup --</option>' +
+                    '<option value="sub_matrix" ' + (t === 'sub_matrix' ? 'selected' : '') + '>Sub-Matriks (Multi-Kolom)</option>' +
                     '<option value="number" ' + (t === 'number' ? 'selected' : '') + '>Angka (number)</option>' +
                     '<option value="dropdown_ok_ng" ' + (t === 'dropdown_ok_ng' ? 'selected' : '') + '>OK / NG</option>' +
                     '<option value="dropdown_custom" ' + (t === 'dropdown_custom' ? 'selected' : '') + '>Dropdown Custom</option>' +

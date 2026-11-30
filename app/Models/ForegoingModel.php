@@ -14,7 +14,7 @@ class ForegoingModel extends Model
         'par009', 'par010', 'par011', 'par012', 'par013', 'par014', 'par015', 'par016', 'par017', 'par018',
         'par019', 'par020', 'par021', 'par022', 'par023', 'par024', 'par025', 'par026', 'par027', 'par028',
         'par029', 'par030', 'par031', 'par032', 'par033', 'par034', 'par035', 'par036', 'par037', 'par038',
-        'par039', 'par040', 'par041', 'par042', 'docno', 'revisi',
+        'par039', 'par040', 'par041', 'par042', 'extra_params', 'docno', 'revisi',
         'status', 'role', 'foreman', 'leader', 'supervisor', 'edit_status', 'unlocked_by',
         'reject_reason', 'reject_by', 'reject_date',
         'created_at', 'updated_at', 'deleted_at'
@@ -176,7 +176,9 @@ class ForegoingModel extends Model
                   . $whereEmp
                   . " ORDER BY CASE WHEN s.status = 'Reject' THEN 0 ELSE 1 END, s.created_at DESC";
 
-        $rows = $this->query($query)->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query)->getResultArray()
+        );
         return $this->attachOperatorNames($rows);
     }
 
@@ -220,13 +222,16 @@ class ForegoingModel extends Model
                 $data['status'] = 'Pending';
             }
             $data['edit_status'] = 0;
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'foregoing', null);
             $this->insert($data);
             return "Add foregoing";
         } else {
-            // Pertahankan revisi asli saat dokumen lama diedit
+            // Pertahankan revisi asli saat dokumen lama diedit (jangan timpa par041 bila dipakai sebagai input parameter!)
             if (!empty($result->revisi) && $result->revisi !== '-') {
                 $data['revisi'] = $result->revisi;
-                $data['par041'] = $result->revisi;
+                if (!isset($data['par041']) || $data['par041'] === null || $data['par041'] === '') {
+                    $data['par041'] = $result->revisi;
+                }
             }
             if (($result->status ?? '') === 'Reject') {
                 $data['status']        = 'Pending';
@@ -236,6 +241,7 @@ class ForegoingModel extends Model
             }
             $data['edit_status'] = 0;
             unset($data['created_at']);
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'foregoing', $result->extra_params ?? null);
             $this->update($result->id, $data);
             return "Update foregoing";
         }
@@ -309,7 +315,9 @@ class ForegoingModel extends Model
                   . $machnoCondition
                   . " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC, s.number ASC, s.par000 ASC";
 
-        $rows = $this->query($query)->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query)->getResultArray()
+        );
         return $this->attachOperatorNames($rows);
     }
 
@@ -322,7 +330,9 @@ class ForegoingModel extends Model
                   WHERE s.`number` = ? 
                   ORDER BY s.`par000` ASC";
         
-        $rows = $this->query($query, [(int) $number])->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query, [(int) $number])->getResultArray()
+        );
         return $this->attachOperatorNames($rows);
     }
 

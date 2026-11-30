@@ -2,6 +2,9 @@
 // --- HELPER REKURSIF UNTUK HALAMAN INPUT OPERATOR ---
 if (!function_exists('opCountLeaves')) {
     function opCountLeaves($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return \App\Libraries\SubMatrixHelper::countStartupVisualRows($node);
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $count = 0;
@@ -14,6 +17,9 @@ if (!function_exists('opCountLeaves')) {
 
 if (!function_exists('opGetSubtreeDepth')) {
     function opGetSubtreeDepth($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return 2;
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $max = 0;
@@ -348,6 +354,62 @@ if (!function_exists('opBuildStartupRows')) {
                 ];
             }
 
+            $smCfg = \App\Libraries\SubMatrixHelper::parseConfig($node);
+            if ($smCfg !== null) {
+                $parentColspan = max(1, $maxDepth - $currentCol - 1);
+                $stdColspan    = max(1, $maxDepth - $currentCol - $parentColspan);
+                $verticalRows[$rowIndex][] = [
+                    'type'      => 'param',
+                    'name'      => $node['nama_parameter'],
+                    'std'       => $node['standar_nilai'] ?? null,
+                    'rowspan'   => $rowspan,
+                    'colspan'   => $parentColspan,
+                    'node_data' => $node
+                ];
+                $verticalRows[$rowIndex][] = [
+                    'type'        => 'submatrix_hdr1',
+                    'cfg'         => $smCfg,
+                    'std_colspan' => $stdColspan,
+                    'std_rowspan' => $smCfg['header_rows'],
+                    'node_data'   => $node
+                ];
+                $rowIndex++;
+
+                if ($smCfg['has_groups']) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'      => 'submatrix_hdr2',
+                        'cfg'       => $smCfg,
+                        'node_data' => $node
+                    ];
+                    $rowIndex++;
+                }
+
+                $matrixRows = !empty($node['children']) ? array_values($node['children']) : [];
+                if (empty($matrixRows)) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'        => 'submatrix_row',
+                        'cfg'         => $smCfg,
+                        'std_colspan' => $stdColspan,
+                        'row_node'    => ['nama_parameter' => '-', 'standar_nilai' => '', 'children' => []]
+                    ];
+                    $rowIndex++;
+                } else {
+                    foreach ($matrixRows as $mRow) {
+                        if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                        $verticalRows[$rowIndex][] = [
+                            'type'        => 'submatrix_row',
+                            'cfg'         => $smCfg,
+                            'std_colspan' => $stdColspan,
+                            'row_node'    => $mRow
+                        ];
+                        $rowIndex++;
+                    }
+                }
+                continue;
+            }
+
             $verticalRows[$rowIndex][] = [
                 'type'      => 'param',
                 'name'      => $node['nama_parameter'],
@@ -540,9 +602,18 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
         $verticalRows = [];
         $rowIndex = 0;
         opBuildStartupRows($treeParams, 0, $maxTableDepth, $verticalRows, $rowIndex, true);
-        $opDataColSpan = $opHasSplitAbc ? 3 : 1;
+        $opLayoutInfo  = \App\Libraries\SubMatrixHelper::analyzeStartupLayout($treeParams, $opHasSplitAbc);
+        $opDataColSpan = $opLayoutInfo['data_span'];
+        $opHasSubMat   = $opLayoutInfo['has_sub_matrix'];
         $opPrevRowSplit = false;
         ?>
+        <?php if ($opHasSubMat): ?>
+            <style>
+                .submatrix-compact-td .form-control,
+                .submatrix-compact-td .form-select { min-width: 70px !important; padding: 0.25rem 0.35rem; font-size: 0.85rem; }
+                .submatrix-compact-td .dyn-std-label { font-size: 9px !important; white-space: nowrap; }
+            </style>
+        <?php endif; ?>
         <?php if ($opHasSplitAbc && !isset($number)): ?>
             <div id="estafetStatusBanner" class="alert alert-primary border-primary py-2 px-3 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2 small shadow-sm">
                 <div id="estafetStatusText">
@@ -572,8 +643,8 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                     <?php if ($maxTableDepth > 1): ?>
                         <th scope="col">Standard</th>
                     <?php endif; ?>
-                    <th colspan="<?= $opDataColSpan ?>" scope="col" width="<?= $opHasSplitAbc ? '33%' : '24%' ?>">
-                        <?= $opHasSplitAbc ? 'Hasil Start Up' : 'Data' ?>
+                    <th colspan="<?= $opDataColSpan ?>" scope="col" width="<?= ($opHasSplitAbc || $opHasSubMat) ? '45%' : '24%' ?>">
+                        <?= ($opHasSplitAbc || $opHasSubMat) ? 'Hasil Start Up' : 'Data' ?>
                     </th>
                 </tr>
             </thead>
@@ -589,11 +660,12 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                     }
                     ?>
                     <?php if ($opHasSplitAbc && $opCurRowSplit && !$opPrevRowSplit): ?>
+                        <?php $opAbcSpans = \App\Libraries\SubMatrixHelper::calcCellSpans(3, $opDataColSpan); ?>
                         <tr class="table-secondary fw-bold text-dark estafet-abc-header-row">
                             <td colspan="<?= $maxTableDepth + 1 ?>" class="bg-light"></td>
-                            <td width="11%" class="estafet-col-hdr" data-slot="A">A <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="A"></span></td>
-                            <td width="11%" class="estafet-col-hdr" data-slot="B">B <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="B"></span></td>
-                            <td width="11%" class="estafet-col-hdr" data-slot="C">C <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="C"></span></td>
+                            <td colspan="<?= $opAbcSpans[0] ?>" class="estafet-col-hdr" data-slot="A">A <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="A"></span></td>
+                            <td colspan="<?= $opAbcSpans[1] ?>" class="estafet-col-hdr" data-slot="B">B <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="B"></span></td>
+                            <td colspan="<?= $opAbcSpans[2] ?>" class="estafet-col-hdr" data-slot="C">C <span class="badge bg-primary ms-1 d-none estafet-slot-pill" data-slot="C"></span></td>
                         </tr>
                     <?php endif; ?>
                     <?php $opPrevRowSplit = $opCurRowSplit; ?>
@@ -608,10 +680,54 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                                         <div class="text-muted small"><?= esc($cell['std']) ?></div>
                                     <?php endif; ?>
                                 </td>
+                            <?php elseif ($cell['type'] === 'submatrix_hdr1'): ?>
+                                <?php
+                                $smTiers = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $opDataColSpan);
+                                $stdHdr  = $cell['cfg']['std_header'] !== '' ? $cell['cfg']['std_header'] : '';
+                                ?>
+                                <td rowspan="<?= $cell['std_rowspan'] ?>" colspan="<?= $cell['std_colspan'] ?>" class="fw-bold small bg-light">
+                                    <?= esc($stdHdr) ?>
+                                </td>
+                                <?php foreach ($smTiers['tier1'] as $th1): ?>
+                                    <td colspan="<?= $th1['colspan'] ?>" rowspan="<?= $th1['rowspan'] ?>" class="fw-bold small" style="background:#e9f2ff;">
+                                        <?= esc($th1['label']) ?>
+                                    </td>
+                                <?php endforeach; ?>
+                            <?php elseif ($cell['type'] === 'submatrix_hdr2'): ?>
+                                <?php $smTiers2 = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $opDataColSpan); ?>
+                                <?php foreach ($smTiers2['tier2'] as $th2): ?>
+                                    <td colspan="<?= $th2['colspan'] ?>" class="fw-semibold small" style="background:#f5f9ff;">
+                                        <?= esc($th2['label']) ?>
+                                    </td>
+                                <?php endforeach; ?>
+                            <?php elseif ($cell['type'] === 'submatrix_row'): ?>
+                                <?php
+                                $smRowNode = $cell['row_node'];
+                                $smCols    = $cell['cfg']['columns'];
+                                $smSpans   = \App\Libraries\SubMatrixHelper::calcCellSpans(count($smCols), $opDataColSpan);
+                                $smCells   = \App\Libraries\SubMatrixHelper::mapRowCells($smRowNode, $smCols);
+                                $compactCls = (count($smCols) >= 5) ? 'submatrix-compact-td' : '';
+                                ?>
+                                <td colspan="<?= $cell['std_colspan'] ?>" class="fw-semibold">
+                                    <?= esc($smRowNode['nama_parameter'] ?? '-') ?>
+                                    <?php if (!empty($smRowNode['standar_nilai'])): ?>
+                                        <div class="text-muted small fw-normal"><?= esc($smRowNode['standar_nilai']) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <?php foreach ($smCols as $cIdx => $colDef): ?>
+                                    <?php
+                                    $cNode = $smCells[$cIdx] ?? null;
+                                    $cLbl  = ($smRowNode['nama_parameter'] ?? '') . ' - ' . \App\Libraries\SubMatrixHelper::fullColLabel($colDef);
+                                    ?>
+                                    <td colspan="<?= $smSpans[$cIdx] ?>" class="estafet-daily-td <?= $compactCls ?>">
+                                        <?= $cNode ? opRenderActiveInput($cNode, $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap, $cLbl) : '-' ?>
+                                    </td>
+                                <?php endforeach; ?>
                             <?php elseif ($cell['type'] === 'input'): ?>
                                 <?php if ($opHasSplitAbc && $opCurRowSplit): ?>
+                                    <?php $opAbcSpansI = \App\Libraries\SubMatrixHelper::calcCellSpans(3, $opDataColSpan); ?>
                                     <?php foreach ([0 => 'a', 1 => 'b', 2 => 'c'] as $sIdx => $sSfx): ?>
-                                        <td class="estafet-slot-td" data-slot="<?= strtoupper($sSfx) ?>">
+                                        <td colspan="<?= $opAbcSpansI[$sIdx] ?>" class="estafet-slot-td" data-slot="<?= strtoupper($sSfx) ?>">
                                             <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, $sIdx, $exclusiveMap, $dynamicStdTargetMap, '', $sSfx) ?>
                                         </td>
                                     <?php endforeach; ?>

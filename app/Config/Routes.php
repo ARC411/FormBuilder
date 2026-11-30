@@ -77,6 +77,8 @@ $routes->get('/log-activity', 'LogActivity::index');
 $routes->get('/input', 'Input::index');
 $routes->get('/input/note-form/(:any)', 'Input::formStandard/$1');
 $routes->get('/history', 'History::index');
+$routes->get('/documentation', 'FormBuilder::blueprintStudio');
+$routes->get('/docs', 'FormBuilder::blueprintStudio');
 $routes->get('/history/export/ff-d2-001', 'History::exportFF_D2_001');
 $routes->get('history/revisions', 'History::getRevisions');
 $routes->get('history/data', 'History::getDataTable');
