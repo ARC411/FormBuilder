@@ -377,6 +377,16 @@ class Production extends BaseController
         }
     }
 
+    private function isRegularOperator(): bool
+    {
+        $pos = (string) $this->session->get('positionid');
+        $isAdmin = (bool) $this->session->get('isadmin');
+        if ($isAdmin) {
+            return false;
+        }
+        return (stripos($pos, 'operator') !== false);
+    }
+
     private function pick(string $key, string $suffix)
     {
         $v = $this->request->getVar($key . $suffix);
@@ -419,6 +429,10 @@ class Production extends BaseController
         $nowHour = (int)date('H');
         $shiftVal = strtoupper(trim((string)($req->getVar('shift-txt') ?: '')));
         if ($shiftVal === '3') $shiftVal = 'C';
+        if (empty($shiftVal)) {
+            helper('workdate');
+            $shiftVal = getAutoShift();
+        }
         $inputDate = trim((string)$req->getVar('date'));
         $yesterday = date('Y-m-d', strtotime('-1 day'));
 
@@ -446,32 +460,66 @@ class Production extends BaseController
 
         $hasOperatorFinish = ($empid2Val !== '' && $empid2Val !== '-');
 
-        $origRow1 = $existingMap[1] ?? [];
-        $startEmpId = (!$hasEmp2Input && !empty($origRow1['empid']))
-            ? $origRow1['empid']
-            : $req->getVar('empid-txt');
-        $startGroup = (!$hasEmp2Input && !empty($origRow1['group']))
-            ? $origRow1['group']
-            : $req->getVar('group-txt');
-            $startShift = (!$hasEmp2Input && !empty($origRow1['shift']))
-            ? $origRow1['shift']
-            : $shiftVal;
-        $startName  = (!$hasEmp2Input && !empty($origRow1['name']))
-            ? $origRow1['name']
-            : ($req->getVar('name-txt') ?: '');
+                $origRow1 = $existingMap[1] ?? [];
+        $isEditMode = !empty($editNumber) && !empty($origRow1);
+        $isRegOpEdit = $isEditMode && $this->isRegularOperator();
 
+        if ($isRegOpEdit) {
+            // Operator tidak boleh mengubah header transaksi (Model, Lot, Machine, Operator Start, Date) saat edit
+            $modelVal   = $origRow1['model'] ?? $req->getVar('model-txt');
+            $lotnoVal   = $origRow1['lotno'] ?? $req->getVar('lotno-txt');
+            $machnoVal  = $origRow1['machno'] ?? $req->getVar('machno-txt');
+            $startEmpId = $origRow1['empid'] ?? $req->getVar('empid-txt');
+            $startGroup = $origRow1['group'] ?? $req->getVar('group-txt');
+            $startShift = $origRow1['shift'] ?? $shiftVal;
+            $startName  = $origRow1['name'] ?? ($req->getVar('name-txt') ?: '');
             $timeInDateTime = $nowDateTime;
-            $workDate = calculateWorkDate($timeInDateTime, $startShift);
+            $createdAtVal   = null; // Pertahankan created_at asli
+            $origCreated    = !empty($origRow1['created_at']) ? $origRow1['created_at'] : date('Y-m-d H:i:s');
+            $workDate       = !empty($origRow1['work_date']) ? $origRow1['work_date'] : calculateWorkDate($origCreated, $startShift);
+        } else {
+            $modelVal  = $req->getVar('model-txt');
+            $lotnoVal  = $req->getVar('lotno-txt');
+            $machnoVal = $req->getVar('machno-txt');
+            $startEmpId = (!$hasEmp2Input && !empty($origRow1['empid']))
+                ? $origRow1['empid']
+                : $req->getVar('empid-txt');
+            $startGroup = (!$hasEmp2Input && !empty($origRow1['group']))
+                ? $origRow1['group']
+                : $req->getVar('group-txt');
+            $startShift = (!$hasEmp2Input && !empty($origRow1['shift']))
+                ? $origRow1['shift']
+                : $shiftVal;
+            $startName  = (!$hasEmp2Input && !empty($origRow1['name']))
+                ? $origRow1['name']
+                : ($req->getVar('name-txt') ?: '');
+
+            if ($isEditMode) {
+                // Non-Operator mengedit: sinkronkan created_at & work_date jika Date atau Shift diubah
+                $origTime = !empty($origRow1['created_at']) ? date('H:i:s', strtotime($origRow1['created_at'])) : date('H:i:s');
+                if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
+                    $createdAtVal = $inputDate . ' ' . $origTime;
+                } else {
+                    $createdAtVal = !empty($origRow1['created_at']) ? $origRow1['created_at'] : date('Y-m-d H:i:s');
+                }
+                $timeInDateTime = $createdAtVal;
+                $workDate = calculateWorkDate($createdAtVal, $startShift);
+            } else {
+                $timeInDateTime = $nowDateTime;
+                $createdAtVal   = $timeInDateTime;
+                $workDate       = calculateWorkDate($timeInDateTime, $startShift);
+            }
+        }
 
         $common = [
             'number'         => $number,
             'device'         => $req->getVar('device-txt'),
-            'model'          => $req->getVar('model-txt'),
-            'preset_variant' => trim((string)($req->getVar('preset_variant') ?? '')) ?: null,
+            'model'          => $modelVal,
+            'preset_variant' => trim((string)($req->getVar('preset_variant') ?? '')) ?: ($origRow1['preset_variant'] ?? null),
             'process'        => $req->getVar('process-txt'),
-            'lotno'        => $req->getVar('lotno-txt'),
-            'machno'       => $req->getVar('machno-txt'),
-            'revisi'       => $req->getVar('revisi-txt') ?: null,
+            'lotno'          => $lotnoVal,
+            'machno'         => $machnoVal,
+            'revisi'         => $req->getVar('revisi-txt') ?: ($origRow1['revisi'] ?? null),
             'empid'        => $startEmpId,
             'group'        => $startGroup,
             'shift'        => $startShift,
@@ -482,8 +530,8 @@ class Production extends BaseController
             'shift2'       => $hasOperatorFinish ? $shift2Val : null,
             'name2'        => $hasOperatorFinish ? $name2Val : null,
             'std_die_bond' => $req->getVar('std_die_bond') ?: null,
-            // Modifikasi 'created_at' agar history grid ikut sinkron dengan waktu statis jika baru dibuat
-            'created_at'   => empty($editNumber) ? $timeInDateTime : date('Y-m-d H:i:s'),
+            // Sinkronkan created_at saat baru dibuat atau saat non-Operator mengubah tanggal di Edit
+            'created_at'   => $createdAtVal,
         ];
 
         $suffixes  = ['a', 'b', 'c', 'd', 'e'];

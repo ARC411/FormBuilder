@@ -173,7 +173,7 @@ class Cleansing extends BaseController
             $sql = "SELECT id, number, device, process, machno, model, lotno, shift, `group`, empid, name, created_at
                     FROM `{$tbl}`
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '07:00:00'
+                      AND TIME(created_at) < '08:00:00'
                       AND (shift = 'C' OR shift = '3')
                     ORDER BY id ASC";
             $rows = $db->query($sql, [$targetDate])->getResultArray();
@@ -254,30 +254,33 @@ class Cleansing extends BaseController
 
         // 1. Update Foregoing
         $db->query("UPDATE foregoing 
-                    SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) 
+                    SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY),
+                        work_date = ?
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '07:00:00' 
-                      AND (shift = 'C' OR shift = '3')", [$targetDate]);
+                      AND TIME(created_at) < '08:00:00' 
+                      AND (shift = 'C' OR shift = '3')", [$prevDate, $targetDate]);
         $totalForegoing = $db->affectedRows();
 
         // 2. Update Production
         $db->query("UPDATE production 
                     SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY),
+                        work_date = ?,
                         par008 = CASE 
                             WHEN par008 LIKE CONCAT(?, '%') THEN DATE_SUB(par008, INTERVAL 1 DAY) 
                             ELSE par008 
                         END
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '07:00:00' 
-                      AND (shift = 'C' OR shift = '3')", [$targetDate, $targetDate]);
+                      AND TIME(created_at) < '08:00:00' 
+                      AND (shift = 'C' OR shift = '3')", [$prevDate, $targetDate, $targetDate]);
         $totalProduction = $db->affectedRows();
 
         // 3. Update Startup
         $db->query("UPDATE startup 
-                    SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) 
+                    SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY),
+                        work_date = ?
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '07:00:00' 
-                      AND (shift = 'C' OR shift = '3')", [$targetDate]);
+                      AND TIME(created_at) < '08:00:00' 
+                      AND (shift = 'C' OR shift = '3')", [$prevDate, $targetDate]);
         $totalStartup = $db->affectedRows();
 
         $grandTotal = $totalForegoing + $totalProduction + $totalStartup;

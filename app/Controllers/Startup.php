@@ -460,6 +460,10 @@ class Startup extends BaseController
 
         $shiftVal = strtoupper(trim((string)$this->request->getVar('shift-txt')));
         if ($shiftVal === '3') $shiftVal = 'C';
+        if (empty($shiftVal)) {
+            helper('workdate');
+            $shiftVal = getAutoShift();
+        }
         $inputDate = trim((string)$this->request->getVar('date'));
 
         // === LOGIKA ROLLBACK REALTIME ===
@@ -643,7 +647,47 @@ class Startup extends BaseController
             return redirect()->to($redirectUrl);
         }
 
-        $number = $isEdit ? $this->request->getVar('number-edit') : ($this->StartupModel->getLatestId() + 1);
+        $number      = $isEdit ? $this->request->getVar('number-edit') : ($this->StartupModel->getLatestId() + 1);
+        $existingRow = $isEdit ? ($this->StartupModel->getByNumber($number)[0] ?? null) : null;
+        $isRegOpEdit = $isEdit && $this->isRegularOperator();
+
+        if ($isEdit && $existingRow) {
+            if ($isRegOpEdit) {
+                // Operator tidak boleh mengubah header transaksi saat edit
+                $modelVal     = (string)($existingRow['model'] ?? $this->request->getVar('model-txt'));
+                $lotnoVal     = (string)($existingRow['lotno'] ?? $this->request->getVar('lotno-txt'));
+                $machnoVal    = (string)($existingRow['machno'] ?? $this->request->getVar('machno-txt'));
+                $empidVal     = (string)($existingRow['empid'] ?? $this->request->getVar('empid-txt'));
+                $groupVal     = (string)($existingRow['group'] ?? $this->request->getVar('group-txt'));
+                $shiftVal     = (string)($existingRow['shift'] ?? $shiftVal);
+                $operatorName = (string)($existingRow['name'] ?? $operatorName);
+                $rowCreatedAt = null; // Pertahankan created_at asli
+                $origCreated  = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                $workDate     = !empty($existingRow['work_date']) ? $existingRow['work_date'] : calculateWorkDate($origCreated, $shiftVal);
+            } else {
+                // Non-Operator boleh mengubah header transaksi termasuk Date & Shift
+                $modelVal  = (string)$this->request->getVar('model-txt');
+                $lotnoVal  = (string)$this->request->getVar('lotno-txt');
+                $machnoVal = (string)$this->request->getVar('machno-txt');
+                $empidVal  = (string)$this->request->getVar('empid-txt');
+                $groupVal  = (string)$this->request->getVar('group-txt');
+                $origTime  = !empty($existingRow['created_at']) ? date('H:i:s', strtotime($existingRow['created_at'])) : date('H:i:s');
+                if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
+                    $rowCreatedAt = $inputDate . ' ' . $origTime;
+                } else {
+                    $rowCreatedAt = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                }
+                $workDate = calculateWorkDate($rowCreatedAt, $shiftVal);
+            }
+        } else {
+            $modelVal     = (string)$this->request->getVar('model-txt');
+            $lotnoVal     = (string)$this->request->getVar('lotno-txt');
+            $machnoVal    = (string)$this->request->getVar('machno-txt');
+            $empidVal     = (string)$this->request->getVar('empid-txt');
+            $groupVal     = (string)$this->request->getVar('group-txt');
+            $rowCreatedAt = ($customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
+            $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
+        }
 
         $suffixes = ['a', 'b', 'c', 'd', 'e'];
         foreach ($suffixes as $idx => $sfx) {
@@ -653,17 +697,17 @@ class Startup extends BaseController
                 'par000'         => $blockNo,
                 'device'         => (string)$this->request->getVar('device-txt'),
                 'model'          => $modelVal,
-                'preset_variant' => $presetVariantVal !== '' ? $presetVariantVal : null,
+                'preset_variant' => $presetVariantVal !== '' ? $presetVariantVal : ($existingRow['preset_variant'] ?? null),
                 'process'        => $processCode,
-                'lotno'      => (string)$this->request->getVar('lotno-txt'),
-                'machno'     => $machnoVal,
-                'revisi'     => (string)($this->request->getVar('revisi-txt') ?: ''),
-                'empid'      => (string)$this->request->getVar('empid-txt'),
-                'group'      => (string)$this->request->getVar('group-txt'),
-                'shift'      => $shiftVal,
-                'work_date'  => $workDate,
-                'name'       => $operatorName,
-                'created_at' => $rowCreatedAt,
+                'lotno'          => $lotnoVal,
+                'machno'         => $machnoVal,
+                'revisi'         => (string)($this->request->getVar('revisi-txt') ?: ($existingRow['revisi'] ?? '')),
+                'empid'          => $empidVal,
+                'group'          => $groupVal,
+                'shift'          => $shiftVal,
+                'work_date'      => $workDate,
+                'name'           => $operatorName,
+                'created_at'     => $rowCreatedAt,
             ];
 
             $collected = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, $sfx, $blockNo === 1);

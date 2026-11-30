@@ -1,5 +1,15 @@
 <div class="table-responsive mt-3" id="sl33-s-wb">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $val === '✔' || $valStr === '✔' || $valStr === 'V' || $valStr === 'GO' || $valStr === 'PASS' || $valStr === 'CHECK' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $val === '✖' || $valStr === '✖' || $valStr === 'X' || $valStr === 'NOT') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <?php $lenData = count($alldata) ?>
 <input type="hidden" id="cnt-table" value="1">
 <table class="table table-bordered table-hover" id="table1">
@@ -29,7 +39,7 @@
             <td >Memeriksa Rute Gold Wire <br> (Checking of Gold Wire Route)</td>
             <td >Bersihkan/lap wire guide dan ring guide dengan bemcoat dan alkohol</td>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= $alldata[$i]['par001']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par001'] ?? '-'); ?></td>
             <?php } ?>
         </tr>
 
@@ -63,7 +73,7 @@
             <td >Memeriksa Batas Pemakaian Cappilary <br> (Checking of Limit Usage Capillary) </td>
             <td >Check pemakaian gold wire</td>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= $alldata[$i]['par005']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par005'] ?? '-'); ?></td>
             <?php } ?>
         </tr>
 
@@ -72,7 +82,7 @@
             <td >Memeriksa Bonding Parameter <br> (Checking of Bonding Parameter) </td>
             <td >Parameter harus sesuai dengan kondisi <br> setup mesin (pada Work Instruction)</td>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= $alldata[$i]['par006']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par006'] ?? '-'); ?></td>
             <?php } ?>
         </tr>
 
@@ -81,7 +91,7 @@
             <td >Membersihkan Mesin <br> (Cleaning of the Machine) </td>
             <td >Bersihkan mesin dan lingkungan sekitarnya <br> dari debu dan kotoran</td>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= $alldata[$i]['par007']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par007'] ?? '-'); ?></td>
             <?php } ?>
         </tr>
         

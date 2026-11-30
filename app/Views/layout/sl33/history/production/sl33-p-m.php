@@ -2,39 +2,37 @@
 <?= csrf_field(); ?>
 <input type="hidden" id="cnt-table" value="1">
 <input type="hidden" name="cnt-proses" value="1">
-  <table class="table table-bordered table-hover" id="table1"
-    >
+  <table class="table table-bordered table-hover" id="table1">
     <thead align="center">
       <tr>
-        <th colspan="25" scope="col"><?php echo nl2br("PRODUCTION PROCESS CONTROL SHEET MARKING")?></th>
+        <th colspan="24" scope="col"><?php echo nl2br("PRODUCTION PROCESS CONTROL SHEET MARKING\n(SINGLE LASER 3.3)")?></th>
       </tr>
     </thead>
     <thead align="center">
       <tr>
-        <th rowspan="3" >No.</th>
-        <th rowspan="3" >Operator Start</th>         
-        <th rowspan="3" >Shift/Group </th>
-        <th rowspan="3" >Operator Finish</th>         
-        <th rowspan="3" >Shift/Group </th>
-        <th rowspan="3" >Mch. No.</th>         
-        <th rowspan="3" >Model</th>
-        <th rowspan="3" >Lot No.</th>
-        <th rowspan="3" >Date (dd/mm/yyyy)</th>
+        <th rowspan="3">No.</th>
+        <th rowspan="3">Operator Start</th>         
+        <th rowspan="3">Shift/Group</th>
+        <th rowspan="3">Operator Finish</th>         
+        <th rowspan="3">Shift/Group</th>
+        <th rowspan="3">Mch. No.</th>         
+        <th rowspan="3">Model</th>
+        <th rowspan="3">Lot No.</th>
+        <th rowspan="3">Date (dd/mm/yyyy)</th>
         <th colspan="2" scope="col">Time</th>
-        <th colspan="4" scope="col" >Quantity</th>
-        <th colspan="3" scope="col" >Marking Item</th>
-        <th colspan="6" scope="col" >Foregoing Inspection</th>
+        <th colspan="3" scope="col">Quantity</th>
+        <th colspan="3" scope="col">Marking Item</th>
+        <th colspan="6" scope="col">Foregoing Inspection</th>
       </tr>
       <tr>
         <th rowspan="2">In</th>
         <th rowspan="2">Out</th>
-        <th rowspan="2" >Input</th>
-        <th rowspan="2" >Output</th>
-        <th rowspan="2" >Reject</th>
-        <th rowspan="2" >Yield (%)</th>
-        <th rowspan="2" >ID No by model</th>
-        <th rowspan="2" >ID No by user</th>
-        <th rowspan="2" >SSI (9)</th>
+        <th rowspan="2">Input</th>
+        <th rowspan="2">Output</th>
+        <th rowspan="2">Reject</th>
+        <th rowspan="2">ID No by model</th>
+        <th rowspan="2">ID No by user</th>
+        <th rowspan="2">SSI (9)</th>
         <th colspan="3">Visual check 5 pcs/lot</th>
         <th colspan="3">Visual sampling inspection 20 pcs</th>
       </tr>
@@ -45,65 +43,42 @@
         <th scope="col">Pecah</th>
         <th scope="col">Tipis</th>
         <th scope="col">Bentuk</th>
-    </tr>
+      </tr>
     </thead>
     <tbody>
-        <?php for($i = 0; $i < count($alldata); $i=$i+1) { ?>
+        <?php for($i = 0; $i < count($alldata); $i++) { ?>
             <tr>
-                <td><?= $i/1+1; ?></td>
-                <td ><?= $alldata[$i]['name'];?></td>
-                  <td ><?= $alldata[$i]['shift'] .' / '. $alldata[$i]['group'];?></td>
-                  <td >
+                <td><?= $i + 1; ?></td>
+                <td><?= esc($alldata[$i]['name'] ?? ''); ?></td>
+                <td><?= esc(($alldata[$i]['shift'] ?? '') . ' / ' . ($alldata[$i]['group'] ?? '')); ?></td>
+                <td><?= esc($alldata[$i]['name2'] ?? ''); ?></td>
+                <td>
                   <?php
-                      if($alldata[$i]['name2']){
-                      echo  $alldata[$i]['name2'];
-                      }
-                      else{
-                      echo "";
-                      }
-                  ?>
-                  </td>
-                  <td >
-                  <?php
-                      if($alldata[$i]['shift2']){
-                      echo $alldata[$i]['shift2'] . ' / ' . $alldata[$i]['group2'];
-                      }
-                      else{
-                      echo "";
-                      }
-                  ?>
-                  </td>
-                <td><?= $alldata[$i]['machno']; ?></td>
-                <td><?= $alldata[$i]['model']; ?></td>
-                <td><?= $alldata[$i]['lotno']; ?></td>
-                <td><?= date('d/m/Y', strtotime($alldata[$i]['created_at'])); ?></td>
-                <td><?= date('H:i', strtotime($alldata[$i]['par008'])); ?></td>
-                <td >
-                  <?php
-                    if($alldata[$i]['par009']){
-                      echo date('H:i', strtotime($alldata[$i]['par009'])); 
-                    }
-                    else{
-                      echo "";
+                    if(!empty($alldata[$i]['shift2'])){
+                      echo esc($alldata[$i]['shift2'] . ' / ' . ($alldata[$i]['group2'] ?? ''));
                     }
                   ?>
                 </td>
-                <td><?= $alldata[$i]['par013']; ?></td>
-                <td><?= $alldata[$i]['par014']; ?></td>
-                <td><?= $alldata[$i]['par015']; ?></td>
-                <td><?= $alldata[$i]['par016']; ?></td>
-                <td><?= $alldata[$i]['par002']; ?></td>
-                <td><?= $alldata[$i]['par003']; ?></td>
-                <td><?= $alldata[$i]['par004']; ?></td>
-                <td><?= $alldata[$i]['par017']; ?></td>
-                <td><?= $alldata[$i]['par018']; ?></td>
-                <td><?= $alldata[$i]['par019']; ?></td>
-                <td><?= $alldata[$i]['par020']; ?></td>
-                <td><?= $alldata[$i]['par021']; ?></td>
-                <td><?= $alldata[$i]['par022']; ?></td>
+                <td><?= esc($alldata[$i]['machno'] ?? ''); ?></td>
+                <td><?= esc($alldata[$i]['model'] ?? ''); ?></td>
+                <td><?= esc($alldata[$i]['lotno'] ?? ''); ?></td>
+                <td><?= !empty($alldata[$i]['created_at']) ? date('d/m/Y', strtotime($alldata[$i]['created_at'])) : '-'; ?></td>
+                <td><?= !empty($alldata[$i]['par008']) ? date('H:i', strtotime($alldata[$i]['par008'])) : '-'; ?></td>
+                <td><?= !empty($alldata[$i]['par009']) ? date('H:i', strtotime($alldata[$i]['par009'])) : ''; ?></td>
+                <td><?= esc($alldata[$i]['par013'] ?? ''); ?></td>
+                <td><?= esc($alldata[$i]['par014'] ?? ''); ?></td>
+                <td><?= esc($alldata[$i]['par015'] ?? ''); ?></td>
+                <td><?= esc($alldata[$i]['par002'] ?? ''); ?></td>
+                <td><?= esc($alldata[$i]['par003'] ?? ''); ?></td>
+                <td><?= esc($alldata[$i]['par004'] ?? ''); ?></td>
+                <td class="text-center"><?= esc($alldata[$i]['par017'] ?? ''); ?></td>
+                <td class="text-center"><?= esc($alldata[$i]['par018'] ?? ''); ?></td>
+                <td class="text-center"><?= esc($alldata[$i]['par019'] ?? ''); ?></td>
+                <td class="text-center"><?= esc($alldata[$i]['par020'] ?? ''); ?></td>
+                <td class="text-center"><?= esc($alldata[$i]['par021'] ?? ''); ?></td>
+                <td class="text-center"><?= esc($alldata[$i]['par022'] ?? ''); ?></td>
             </tr>
         <?php } ?>
-
     </tbody>
   </table>
 </div>

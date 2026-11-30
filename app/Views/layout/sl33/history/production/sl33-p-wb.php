@@ -1,5 +1,15 @@
 <div class="table-responsive mt-3" id="sl33-p-wb">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $val === '✔' || $valStr === '✔' || $valStr === 'V' || $valStr === 'GO' || $valStr === 'PASS' || $valStr === 'CHECK' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $val === '✖' || $valStr === '✖' || $valStr === 'X' || $valStr === 'NOT') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <input type="hidden" id="cnt-table" value="1">
     <table class="table table-bordered table-hover" id="table1">
         <thead align="center">
@@ -117,10 +127,10 @@
                     }
                   ?>
                 </td>
-                <td rowspan="2" ><?= (string)$alldata[$i]['par004']; ?></td>
-                <td rowspan="2" ><?= (string)$alldata[$i]['par005']; ?></td>
-                <td rowspan="2" ><?= (string)$alldata[$i]['par006']; ?></td>
-                <td rowspan="2" ><?= (string)$alldata[$i]['par007']; ?></td>
+                <td rowspan="2" ><?= renderOkNg($alldata[$i]['par004'] ?? '-'); ?></td>
+                <td rowspan="2" ><?= renderOkNg($alldata[$i]['par005'] ?? '-'); ?></td>
+                <td rowspan="2" ><?= renderOkNg($alldata[$i]['par006'] ?? '-'); ?></td>
+                <td rowspan="2" ><?= renderOkNg($alldata[$i]['par007'] ?? '-'); ?></td>
                 <td rowspan="1" ><b>Sample 1</b></td>
                 <td rowspan="1" ><?= (string)$alldata[$i]['par017']; ?></td>
                 <td rowspan="1" ><?= (string)$alldata[$i]['par035']; ?></td>

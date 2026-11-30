@@ -189,3 +189,23 @@ $routes->post('model/auto-register', 'ModelData::autoRegister');
 $routes->post('model/save', 'ModelData::saveModel');
 $routes->post('model/save-standards', 'ModelData::saveStandards');
 $routes->post('model/delete', 'ModelData::deleteModel');
+
+// ==========================================================
+// 14. FORM SOSIALISASI (EC-EG-001)
+// ==========================================================
+$routes->get('/sosialisasi', 'Socialization::index');
+$routes->get('/sosialisasi/create', 'Socialization::create');
+$routes->post('/sosialisasi/store', 'Socialization::store');
+$routes->get('/sosialisasi/detail/(:num)', 'Socialization::detail/$1');
+$routes->get('/sosialisasi/edit/(:num)', 'Socialization::edit/$1');
+$routes->post('/sosialisasi/update/(:num)', 'Socialization::update/$1');
+$routes->post('/sosialisasi/delete/(:num)', 'Socialization::delete/$1');
+$routes->post('/sosialisasi/sign/(:num)', 'Socialization::signSelf/$1');
+$routes->post('/sosialisasi/recipient/add/(:num)', 'Socialization::addRecipient/$1');
+$routes->post('/sosialisasi/recipient/stamp/(:num)/(:num)', 'Socialization::stampRecipient/$1/$2');
+$routes->post('/sosialisasi/recipient/delete/(:num)/(:num)', 'Socialization::deleteRecipient/$1/$2');
+$routes->post('/sosialisasi/confirm/(:num)', 'Socialization::confirmSectionHead/$1');
+$routes->post('/sosialisasi/return-doc/(:num)', 'Socialization::returnDocControl/$1');
+$routes->get('/sosialisasi/lookup-emp', 'Socialization::lookupEmp');
+$routes->get('/sosialisasi/print/(:num)', 'Socialization::printView/$1');
+$routes->get('/sosialisasi/pdf/(:num)', 'Socialization::exportPdf/$1');

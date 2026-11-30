@@ -42,6 +42,14 @@
           <a class="nav-link" href="<?= base_url('documentation') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-book-open"></i> Dokumentasi</a>
         </li>
         <?php
+          if ($session->get('empid')) {
+            $activeSos = (strpos(uri_string(), 'sosialisasi') === 0) ? ' active fw-semibold text-primary' : '';
+            echo '<li class="nav-item">
+              <a class="nav-link' . $activeSos . '" href="' . base_url('sosialisasi') . '"><i class="fas fa-file-signature"></i> Form Sosialisasi</a>
+            </li>';
+          }
+        ?>
+        <?php
           // Cek jika user sudah login (punya empid)
           if ($session->get('empid')) {
               $position_string = (string)$session->get('positionid');

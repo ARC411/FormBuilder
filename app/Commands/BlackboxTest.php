@@ -2114,12 +2114,16 @@ class BlackboxTest extends BaseCommand
             $t0
         );
 
-        // TC-UTL-02: Thinker (Time Simulation) - Logika Tanggal Kerja Operasional Shift C Lewat Tengah Malam
-        $t0  = microtime(true);
-        $wd1 = calculateWorkDate('2026-11-25 02:30:00', 'C'); // Lewat tengah malam Shift C -> harus mundur ke 2026-11-24
-        $wd2 = calculateWorkDate('2026-11-25 06:59:59', '3'); // Batas akhir Shift 3/C -> harus 2026-11-24
-        $wd3 = calculateWorkDate('2026-11-25 07:00:00', 'C'); // Tepat jam 07:00 -> sudah hari baru 2026-11-25
-        $wd4 = calculateWorkDate('2026-11-25 02:30:00', 'A'); // Shift A -> tetap 2026-11-25
+        // TC-UTL-02: Thinker (Time Simulation) - Logika Tanggal Kerja Operasional Shift C (< 08:00 WIB Mundur H-1 & Anti Double-Shift Backdate)
+        $t0        = microtime(true);
+        $todayDate = date('Y-m-d');
+        $yestDate  = date('Y-m-d', strtotime('-1 day'));
+        $backDate  = date('Y-m-d', strtotime('-5 days'));
+        $wd1 = calculateWorkDate($todayDate . ' 02:30:00', 'C'); // Dini hari Shift C -> harus mundur ke H-1
+        $wd2 = calculateWorkDate($todayDate . ' 07:59:59', '3'); // Batas akhir serah terima Shift 3/C (< 08:00) -> harus mundur ke H-1
+        $wd3 = calculateWorkDate($todayDate . ' 08:00:00', 'C'); // Tepat jam 08:00 -> sudah hari ini
+        $wd4 = calculateWorkDate($todayDate . ' 02:30:00', 'A'); // Shift A -> tetap hari ini
+        $wd5 = calculateWorkDate($backDate  . ' 02:30:00', 'C'); // Tanggal input lampau eksplisit (< today) -> jangan dimundurkan 2x
 
         // Simulasi batas cut-off Weekly Senin 06:59 (seperti SimulateWeekly)
         $monBefore = Time::parse('2026-11-23 06:59:00');
@@ -2127,21 +2131,22 @@ class BlackboxTest extends BaseCommand
         $isPrevWeekBefore = ((int)$monBefore->format('N') === 1 && ((int)$monBefore->format('H') < 6 || ((int)$monBefore->format('H') === 6 && (int)$monBefore->format('i') <= 59)));
         $isPrevWeekAfter  = ((int)$monAfter->format('N') === 1 && ((int)$monAfter->format('H') < 6 || ((int)$monAfter->format('H') === 6 && (int)$monAfter->format('i') <= 59)));
 
-        $ok = ($wd1 === '2026-11-24'
-            && $wd2 === '2026-11-24'
-            && $wd3 === '2026-11-25'
-            && $wd4 === '2026-11-25'
+        $ok = ($wd1 === $yestDate
+            && $wd2 === $yestDate
+            && $wd3 === $todayDate
+            && $wd4 === $todayDate
+            && $wd5 === $backDate
             && $isPrevWeekBefore === true
             && $isPrevWeekAfter === false);
         $this->record(
             'TC-UTL-02',
             'Utilities & Workdate',
             'Thinker (Boundary Time)',
-            'Simulasi Batas Waktu Operasional Shift C (`00:00-06:59` Mundur H-1) & Cut-Off Senin `06:59`',
-            'Uji `calculateWorkDate()` & cut-off `Time::parse()` pada batas detik `06:59:59` vs `07:00:00`',
-            '`02:30 (C)`, `06:59:59 (3)`, `07:00:00 (C)`, Senin `06:59` vs `07:00`',
-            'Shift C `< 07:00` mundur H-1 (`2026-11-24`), `>= 07:00` tetap `2026-11-25`, Senin `06:59` masuk minggu sebelumnya',
-            "02:30C={$wd1}, 06:59C={$wd2}, 07:00C={$wd3}, Mon06:59=" . ($isPrevWeekBefore ? 'PrevWeek' : 'CurrWeek'),
+            'Simulasi Batas Waktu Operasional Shift C (`00:00-07:59` Mundur H-1, Anti Double-Shift) & Cut-Off Senin `06:59`',
+            'Uji `calculateWorkDate()` & cut-off `Time::parse()` pada batas detik `07:59:59` vs `08:00:00` + tanggal lampau',
+            '`02:30 (C)`, `07:59:59 (3)`, `08:00:00 (C)`, Backdate `-5d (C)`, Senin `06:59` vs `07:00`',
+            "Shift C `< 08:00` hari ini mundur H-1 (`{$yestDate}`), `>= 08:00` tetap `{$todayDate}`, backdate tetap `{$backDate}`, Senin `06:59` masuk minggu sebelumnya",
+            "02:30C={$wd1}, 07:59C={$wd2}, 08:00C={$wd3}, Back={$wd5}, Mon06:59=" . ($isPrevWeekBefore ? 'PrevWeek' : 'CurrWeek'),
             $ok,
             $t0
         );

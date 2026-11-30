@@ -1,5 +1,21 @@
-<div class="table-responsive" id="fldb1a">
+﻿<div class="table-responsive" id="fldb1a">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNgSelect')) {
+    function renderOkNgSelect($id, $val = '-', $class = 'form-select text-center') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === 'OK' || $val === 'GO' || $val === 'PASS' || $val === '✔' || $val === 'V' || $val === 'CHECK' || $val === '0' || $val === '0.0' || $val === '0.00') ? ' selected' : '';
+        $selNg   = ($val === 'NG' || $val === 'NOT' || $val === '✖' || $val === 'X') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select id="' . $id . '" name="' . $id . '" class="' . $class . '">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <?php 
 if (!function_exists('getValUnit')) {
     function getValUnit($alldata, $param) {
@@ -74,22 +90,14 @@ if (!function_exists('getValUnit')) {
             <td rowspan="2" colspan="2">* Collet Cleaning <br> (Bersihkan dengan Cotton Bud yang dibasahi dengan Alkohol)</td>
             <td >D/B Collet</td>
             <td >
-                <select class="form-control text-center" id="par005" name="par005" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par005'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par005'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par005', $alldata[0]['par005'] ?? '-'); ?>
             </td>
         </tr>
 
         <tr>
             <td >Middle Collet</td>
             <td >
-                <select class="form-control text-center" id="par006" name="par006" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par006'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par006'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par006', $alldata[0]['par006'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -119,23 +127,7 @@ if (!function_exists('getValUnit')) {
                     <input class="form-control" type="number" step="0.000000001" data-min="<?= $initMin ?>" data-max="<?= $initMax ?>" id="par008_val" name="par008_val" value="<?= htmlspecialchars($p008['val']) ?>" 
                            oninput="combineData('par008')" 
                            onchange="validateDynamicUnit('par008'); combineData('par008')">
-                    <select class="form-control" id="par008_unit" name="par008_unit" onchange="validateDynamicUnit('par008'); combineData('par008')" style="max-width: 80px; padding: 0.375rem;" required>
-                        <option value="N" data-min="0.60" data-max="1.00" <?= $initUnit == 'N' ? 'selected' : '' ?>>N</option>
-                        <option value="gr" data-min="60" data-max="100" <?= $initUnit == 'gr' ? 'selected' : '' ?>>gr</option>
-                    </select>
-                </div>
-            </td>
-        </tr>
-
-        <tr>
-            <td >8</td>
-            <td colspan="3">* Pengecekan posisi die bonding di monitor</td>
-            <td >
-                <select class="form-control text-center" id="par009" name="par009" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par009'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par009'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                    <?= renderOkNgSelect('par008_unit', $alldata[0]['par009'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -169,11 +161,7 @@ if (!function_exists('getValUnit')) {
         <tr>
             <td colspan="2">Nilai Air pressure, Dispenser time , vacuum pressure disesuaikan agar mendapatkan nilai <br>/hasil ag paste yg standard</td>
             <td>
-                <select class="form-control text-center" id="par024" name="par024" required>
-                    <option value="" disabled <?php echo (!isset($alldata) || empty($alldata[0]['par024'])) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && ($alldata[0]['par024'] ?? '') == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && ($alldata[0]['par024'] ?? '') == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par024', $alldata[0]['par024'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -182,22 +170,14 @@ if (!function_exists('getValUnit')) {
             <td rowspan="2" colspan="2">* Check kondisi Ag Paste di monitor</td>
             <td >Posisi</td>
             <td >
-                <select class="form-control text-center" id="par013" name="par013" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par013'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par013'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par013', $alldata[0]['par013'] ?? '-'); ?>
             </td>
         </tr>
 
         <tr>
             <td >Quantity</td>
             <td >
-                <select class="form-control text-center" id="par014" name="par014" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par014'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par014'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par014', $alldata[0]['par014'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -206,22 +186,14 @@ if (!function_exists('getValUnit')) {
             <td rowspan="2" colspan="2">* Check arah Ion Blower Fan</td>
             <td >Posisi blower</td>
             <td >
-                <select class="form-control text-center" id="par015" name="par015" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par015'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par015'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par015', $alldata[0]['par015'] ?? '-'); ?>
             </td>
         </tr>
 
         <tr>
             <td >Putaran blower</td>
             <td >
-                <select class="form-control text-center" id="par016" name="par016" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par016'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par016'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par016', $alldata[0]['par016'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -230,11 +202,7 @@ if (!function_exists('getValUnit')) {
             <td colspan="2">* Cleaning Machine</td>
             <td >Bersihkan mesin dan sekitarnya dari debu dan kotoran</td>
             <td >
-                <select class="form-control text-center" id="par017" name="par017" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par017'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par017'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par017', $alldata[0]['par017'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -243,11 +211,7 @@ if (!function_exists('getValUnit')) {
             <td colspan="2">* Pemeriksaan grounding <br> (Baut pengunci di conductive mat, banana plug, koneksi kabel grounding)</td>
             <td>Terpasang bagus/tidak longgar, lepas, putus</td>
             <td >
-                <select class="form-control text-center" id="par018" name="par018" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par018'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par018'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par018', $alldata[0]['par018'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -256,11 +220,7 @@ if (!function_exists('getValUnit')) {
             <td colspan="2">* Cek Kondisi Collet</td>
             <td >Jika terjadi kerusakan atau diluar standard, <br> lakukan pergantian dengan yang baru. <br> Jika OK lanjutkan proses </td>
             <td >
-                <select class="form-control text-center" id="par019" name="par019" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par019'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par019'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par019', $alldata[0]['par019'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -269,11 +229,7 @@ if (!function_exists('getValUnit')) {
             <td colspan="2">* Cek Kondisi Mesin terhadap Pick Up Miss Chip</td>
             <td >Berdasarkan Sensor</td>
             <td >
-                <select class="form-control text-center" id="par020" name="par020" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par020'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par020'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par020', $alldata[0]['par020'] ?? '-'); ?>
             </td>
         </tr>
 
@@ -282,22 +238,14 @@ if (!function_exists('getValUnit')) {
             <td rowspan="2" colspan="2">Collet Bonding Arm Check (gunakan jari untuk mengecek <br> pergerakan bonding collet)</td>
             <td >Arah depan-belakang (fix tidak bergerak)</td>
             <td >
-                <select class="form-control text-center" id="par021" name="par021" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par021'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par021'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par021', $alldata[0]['par021'] ?? '-'); ?>
             </td>
         </tr>
 
         <tr>
             <td >Arah atas-bawah</td>
             <td >
-                <select class="form-control text-center" id="par022" name="par022" required>
-                    <option value="" disabled <?php echo (!isset($alldata)) ? 'selected' : ''; ?>>-- Pilih --</option>
-                    <option value="OK" <?php echo (isset($alldata) && $alldata[0]['par022'] == 'OK') ? 'selected' : ''; ?>>✔ OK</option>
-                    <option value="NG" <?php echo (isset($alldata) && $alldata[0]['par022'] == 'NG') ? 'selected' : ''; ?>>✖ NG</option>
-                </select>
+                <?= renderOkNgSelect('par022', $alldata[0]['par022'] ?? '-'); ?>
             </td>
         </tr>
 

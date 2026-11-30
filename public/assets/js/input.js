@@ -16,8 +16,26 @@ $(document).ready(function()
     $('#type-process-txt').change(function(){
         document.getElementById("form-action").action="/"+document.getElementById("type-process-txt").value
     })
+    if (!$('#shift-txt').val()) {
+        $('#shift-txt').val(getAutoShift());
+    }
     empAuto('#empid-txt','#shift-txt','#group-txt','#name-txt','empid-lbl')
 });
+
+function getAutoShift() {
+    var now = new Date();
+    var h = String(now.getHours()).padStart(2, '0');
+    var m = String(now.getMinutes()).padStart(2, '0');
+    var hi = h + ':' + m;
+
+    if (hi >= '07:01' && hi <= '15:40') {
+        return 'A';
+    }
+    if (hi >= '15:41' && hi <= '23:20') {
+        return 'B';
+    }
+    return 'C';
+}
 function empAuto(empIdTag,shiftTag,groupTag,nameTag,empIdlTag)
 {
     var empid = $.trim($(empIdTag).val());

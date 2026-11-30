@@ -1,5 +1,15 @@
 <div class="table-responsive mt-3" id="sl33-p-wbc">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $val === '✔' || $valStr === '✔' || $valStr === 'V' || $valStr === 'GO' || $valStr === 'PASS' || $valStr === 'CHECK' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $val === '✖' || $valStr === '✖' || $valStr === 'X' || $valStr === 'NOT') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <input type="hidden" id="cnt-table" value="1">
 <input type="hidden" name="cnt-proses" value="1">
   <table class="table table-bordered table-hover" id="table1"
@@ -90,7 +100,7 @@
                     <td><?= $alldata[$i]['par035']; ?></td>
                     <td><?= $alldata[$i]['par036']; ?></td>
                     <td><?= $alldata[$i]['par018']; ?></td>
-                    <td><?= $alldata[$i]['par037']; ?></td>
+                    <td><?= renderOkNg($alldata[$i]['par037'] ?? '-'); ?></td>
                     <td><?= $alldata[$i]['par019']; ?></td>
                     <td><?= $alldata[$i]['par020']; ?></td>
                     <td><?= $alldata[$i]['par021']; ?></td>
@@ -99,8 +109,8 @@
                     <td><?= $alldata[$i]['par024']; ?></td>
                     <td><?= $alldata[$i]['par025']; ?></td>
                     <td><?= $alldata[$i]['par026']; ?></td>
-                    <td><?= $alldata[$i]['par038']; ?></td>
-                    <td><?= $alldata[$i]['par039']; ?></td>
+                    <td><?= renderOkNg($alldata[$i]['par038'] ?? '-'); ?></td>
+                    <td><?= renderOkNg($alldata[$i]['par039'] ?? '-'); ?></td>
                     <td><?= $alldata[$i]['par005']; ?></td>
                     <td><?= $alldata[$i]['par006']; ?></td>
                 </tr>
