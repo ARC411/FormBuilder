@@ -1,5 +1,21 @@
-<div class="table-responsive" id="sl90-p-bi">
+﻿<div class="table-responsive" id="sl90-p-bi">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNgSelect')) {
+    function renderOkNgSelect($id, $val = '-', $class = 'form-select text-center') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === 'OK' || $val === 'GO' || $val === 'PASS' || $val === '✔' || $val === 'V' || $val === 'CHECK' || $val === '0' || $val === '0.0' || $val === '0.00') ? ' selected' : '';
+        $selNg   = ($val === 'NG' || $val === 'NOT' || $val === '✖' || $val === 'X') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select id="' . $id . '" name="' . $id . '" class="' . $class . '">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <input type="hidden" name="cnt-proses" value="2">
 <input type="hidden" id="number-edit" name="number-edit" value=<?php if(isset($alldata)){echo $number;} ?>>
   <table class="table table-striped-columns" 
@@ -48,37 +64,7 @@
           <input type="text" step="1" class="form-control" id="par005" name="par005" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par005'];} ?>>
         </td>
         <td rowspan="2" >
-        <select id="par006" name="par006" class="form-select">
-            <?php if(isset($alldata)){
-                if($alldata[0]["par006"]=="-"){
-                    echo '
-                    <option value="-" selected>-</option>
-                    <option value="OK">OK</option>
-                    <option value="NG">NG</option>
-                    ';
-                }
-                else if($alldata[0]["par006"]=="OK")
-                {
-                    echo '
-                    <option value="-">-</option>
-                    <option value="OK" selected>OK</option>
-                    <option value="NG">NG</option>
-                    ';
-                }
-                else{
-                    echo '
-                    <option value="-">-</option>
-                    <option value="OK">OK</option>
-                    <option value="NG" selected>NG</option>
-                    ';
-                }
-                }
-                else{
-                echo '<option value="-">-</option>
-                <option value="OK">OK</option>
-                <option value="NG">NG</option>';
-                } ?>
-            </select>
+        <?= renderOkNgSelect('par006', $alldata[0]['par006'] ?? '-'); ?>
         </td>
         <td rowspan="2" >
           <input type="number" step="0.00000001" class="form-control" id="par013" name="par013" onkeyup=quantitySettingSLBI() onchange=quantitySettingSLBI() <?php if(isset($alldata)){echo 'value='.$alldata[0]['par013']." readonly";} ?>>

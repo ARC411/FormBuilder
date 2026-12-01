@@ -18,6 +18,7 @@ class FormRevisionModel extends Model
         'kategori_form',
         'layout_mode',
         'catatan_sop',
+        'preset_config',
         'created_at'
     ];
 }

@@ -6,9 +6,12 @@ use CodeIgniter\Model;
 
 class ProductionModel extends Model
 {
-        public function __construct()
+    public function __construct()
     {
         parent::__construct();
+        if (!function_exists('getWorkDateSql')) {
+            helper('workdate');
+        }
         $this->ensureSchema();
     }
 
@@ -19,6 +22,15 @@ class ProductionModel extends Model
             if ($db->tableExists($this->table) && !$db->fieldExists('work_date', $this->table)) {
                 $db->query("ALTER TABLE `production` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_prod_work_date` (`work_date`)");
             }
+            // Penyelarasan work_date Shift C dini hari (< 08:00 WIB) yang masih NULL atau belum mundur ke H-1
+            $db->query("UPDATE `production`
+                        SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY)
+                        WHERE (`shift` = 'C' OR `shift` = '3')
+                          AND TIME(`created_at`) < '08:00:00'
+                          AND (`work_date` IS NULL OR `work_date` = DATE(`created_at`))");
+            $db->query("UPDATE `production`
+                        SET `work_date` = DATE(`created_at`)
+                        WHERE `work_date` IS NULL");
             if ($db->tableExists($this->table) && !$db->fieldExists('weekly_id', $this->table)) {
                 $db->query("ALTER TABLE `production` ADD COLUMN `weekly_id` INT(11) UNSIGNED NULL DEFAULT NULL AFTER `revisi`, ADD INDEX `idx_prod_weekly_id` (`weekly_id`)");
             }
@@ -36,7 +48,7 @@ class ProductionModel extends Model
     protected $table = 'production';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'id', 'number', 'device', 'process', 'model', 'lotno', 'machno',
+        'id', 'number', 'device', 'process', 'model', 'preset_variant', 'lotno', 'machno',
         'empid', 'group', 'shift', 'work_date', 'name', 'empid2', 'group2', 'shift2', 'name2', 'std_die_bond',
         'par001', 'par002', 'par003', 'par004', 'par005', 'par006', 'par007',
         'par008', 'par009', 'par010', 'par011', 'par012', 'par013', 'par014',
@@ -44,7 +56,7 @@ class ProductionModel extends Model
         'par022', 'par023', 'par024', 'par025', 'par026', 'par027', 'par028',
         'par029', 'par030', 'par031', 'par032', 'par033', 'par034', 'par035',
         'par036', 'par037', 'par038', 'par039', 'par040', 'par041', 'par042',
-        'par043', 'par044', 'par045', 'foreman', 'leader', 'supervisor', 'docno', 'revisi', 'weekly_id',
+        'par043', 'par044', 'par045', 'extra_params', 'foreman', 'leader', 'supervisor', 'docno', 'revisi', 'weekly_id',
         'created_at', 'updated_at', 'deleted_at'
     ];
 
@@ -107,14 +119,16 @@ class ProductionModel extends Model
         $builder = $this->db->table('production')
             ->where('process', $process);
 
+        $workDateSql = getWorkDateSql('');
+
         // Filter tanggal berdasarkan tanggal operasional (work_date)
         if (!empty($dateStart)) {
             $startDateOnly = date('Y-m-d', strtotime($dateStart));
-            $builder->where("COALESCE(work_date, DATE(created_at)) >= '" . $startDateOnly . "'", null, false);
+            $builder->where($workDateSql . " >= '" . $startDateOnly . "'", null, false);
         }
         if (!empty($dateEnd)) {
             $endDateOnly = date('Y-m-d', strtotime($dateEnd));
-            $builder->where("COALESCE(work_date, DATE(created_at)) <= '" . $endDateOnly . "'", null, false);
+            $builder->where($workDateSql . " <= '" . $endDateOnly . "'", null, false);
         }
 
         if ($model !== '' && $model !== null) {
@@ -127,9 +141,13 @@ class ProductionModel extends Model
             $builder->where('machno', $machno);
         }
 
-        return $builder->orderBy('COALESCE(work_date, DATE(created_at)) ASC, created_at ASC', '', false)
-            ->get()
-            ->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $builder->orderBy($workDateSql . ' ASC, created_at ASC', '', false)
+                ->get()
+                ->getResultArray()
+        );
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function getLatestId()
@@ -144,14 +162,18 @@ class ProductionModel extends Model
     public function getByNumber($number)
     {
         // Perbaikan: Lakukan JOIN ke tabel proses dan device untuk mendapatkan nama spesifik
-        $query = "SELECT pr.*, p.name AS process_name, d.name AS device_name, p.docno 
+        $query = "SELECT pr.*, p.name AS process_name, d.name AS device_name, p.docno
                   FROM production AS pr
                   LEFT JOIN proses AS p ON pr.process = p.process_code
                   LEFT JOIN device AS d ON pr.device = d.code
-                  WHERE pr.`number` = ? 
+                  WHERE pr.`number` = ?
                   ORDER BY pr.`par001` ASC";
-                  
-        return $this->query($query, [$number])->getResultArray();
+
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query, [$number])->getResultArray()
+        );
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function getApprovalData($status = "PENDING")
@@ -192,20 +214,18 @@ class ProductionModel extends Model
     }
 
     public function addProses($data)
-{
-    // Snapshot revisi & berlaku dari master proses
-    $prosesMaster = $this->db->table('proses')
-        ->where('process_code', $data['process'])
-        ->get()
-        ->getRowArray();
+    {
+        // Snapshot revisi & berlaku dari master proses
+        $prosesMaster = $this->db->table('proses')
+            ->where('process_code', $data['process'])
+            ->get()
+            ->getRowArray();
 
-    if ($prosesMaster) {
-
-        // --- TAMBAHAN BARU: Stempel Otomatis ---
-        $data['docno']  = $prosesMaster['docno'];
-        $data['revisi'] = $prosesMaster['revisi'];
-        // --------------------------------------
-    }
+        if ($prosesMaster) {
+            // --- Stempel Otomatis ---
+            $data['docno']  = $prosesMaster['docno'];
+            $data['revisi'] = $prosesMaster['revisi'];
+        }
 
         $result = $this->query(
             "SELECT * FROM production WHERE `number` = ? AND `par001` = ?",
@@ -219,12 +239,16 @@ class ProductionModel extends Model
             $data['name2']   = null;
             $data['par009']  = null;
             $data['par045']  = 'Process Start';
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'production', null);
             $this->insert($data);
             return 'Add Production (Process Start)';
         }
 
         if ($result->par045 == 'Process Complete') {
-            unset($data['created_at']);
+            if (empty($data['created_at'])) {
+                unset($data['created_at']);
+            }
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'production', $result->extra_params ?? null);
             $this->update($result->id, $data);
             return 'Update Production';
         }
@@ -235,7 +259,10 @@ class ProductionModel extends Model
         $data['name']   = $result->name;
         $data['par008'] = $result->par008;
         $data['par045'] = 'Process Complete';
-        unset($data['created_at']);
+        if (empty($data['created_at'])) {
+            unset($data['created_at']);
+        }
+        $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'production', $result->extra_params ?? null);
         $this->update($result->id, $data);
         return 'Add Production (Process Complete)';
     }
@@ -255,14 +282,18 @@ class ProductionModel extends Model
         return $result->getRow()->id;
     }
 
-        public function getByWeeklyId($weeklyId)
+    public function getByWeeklyId($weeklyId)
     {
-        $query = "SELECT pr.*, p.name AS process_name, d.name AS device_name, p.docno 
+        $query = "SELECT pr.*, p.name AS process_name, d.name AS device_name, p.docno
                   FROM production AS pr
                   LEFT JOIN proses AS p ON pr.process = p.process_code
                   LEFT JOIN device AS d ON pr.device = d.code
-                  WHERE pr.`weekly_id` = ? 
+                  WHERE pr.`weekly_id` = ?
                   ORDER BY pr.`created_at` ASC, pr.`number` ASC, pr.`par001` ASC";
-        return $this->query($query, [(int)$weeklyId])->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query, [(int)$weeklyId])->getResultArray()
+        );
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 }

@@ -1,5 +1,15 @@
 <div class="table-responsive mt-3" id="sl33-f-fcs">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $val === '✔' || $valStr === '✔' || $valStr === 'V' || $valStr === 'GO' || $valStr === 'PASS' || $valStr === 'CHECK' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $val === '✖' || $valStr === '✖' || $valStr === 'X' || $valStr === 'NOT') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <?php $lenData = count($alldata) ?>
 <input type="hidden" id="cnt-table" value="5">
 <table class="table table-bordered table-hover" id="table1">
@@ -103,18 +113,18 @@
         </tr>
         <tr>
             <td >PEEL OFF</td>
-            <td><?= (string)$alldata[$i+4]['par001']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par002']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par003']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par004']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par005']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par006']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par007']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par008']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par009']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par010']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par011']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par012']; ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par001'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par002'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par003'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par004'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par005'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par006'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par007'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par008'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par009'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par010'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par011'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par012'] ?? '-'); ?></td>
         </tr>
         <tr>
             <td rowspan="5">Sample 2</td>
@@ -181,18 +191,18 @@
         </tr>
         <tr>
             <td >PEEL OFF</td>
-            <td><?= (string)$alldata[$i+4]['par013']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par014']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par015']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par016']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par017']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par018']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par019']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par020']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par021']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par022']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par023']; ?></td>
-            <td><?= (string)$alldata[$i+4]['par024']; ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par013'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par014'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par015'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par016'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par017'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par018'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par019'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par020'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par021'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par022'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par023'] ?? '-'); ?></td>
+            <td><?= renderOkNg($alldata[$i+4]['par024'] ?? '-'); ?></td>
         </tr>
         <?php } ?>
     </tbody>

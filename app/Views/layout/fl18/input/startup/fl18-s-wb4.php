@@ -1,5 +1,21 @@
-<div class="table-responsive" id="fl18-s-wb4">
+﻿<div class="table-responsive" id="fl18-s-wb4">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNgSelect')) {
+    function renderOkNgSelect($id, $val = '-', $class = 'form-select text-center') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === 'OK' || $val === 'GO' || $val === 'PASS' || $val === '✔' || $val === 'V' || $val === 'CHECK' || $val === '0' || $val === '0.0' || $val === '0.00') ? ' selected' : '';
+        $selNg   = ($val === 'NG' || $val === 'NOT' || $val === '✖' || $val === 'X') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select id="' . $id . '" name="' . $id . '" class="' . $class . '">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <input type="hidden" id="number-edit" name="number-edit" value=<?php if(isset($alldata)){echo $number;} ?>>
     <table class="table table-striped-columns" 
     >
@@ -255,38 +271,7 @@
           <td ># Pemeriksaan grounding (Baut pengunci di conductive mat, banana plug, koneksi kabel grounding)</td>
           <td colspan="3">Terpasang bagus /tidak longgar, lepas, putus.</td>
           <td colspan="3">
-            <select class="form-select" id="par018" name="par018">
-                <?php if(isset($alldata)){
-                    if($alldata[0]["par018"]=="-"){
-                        echo '
-                        <option value="-" selected>-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else if($alldata[0]["par018"]=="V"){
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V" selected>V</option>
-                        <option value="X">X</option>
-                        ';
-                    }
-                    else{
-                        echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X" selected>X</option>
-                        ';
-                    }
-                    }
-                    else{
-                    echo '
-                        <option value="-">-</option>
-                        <option value="V">V</option>
-                        <option value="X">X</option>
-                    ';
-                } ?>
-                </select>
+            <?= renderOkNgSelect('par018', $alldata[0]['par018'] ?? '-'); ?>
           </td>
         </tr>
 

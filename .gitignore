@@ -128,3 +128,6 @@ nb-configuration.xml
 
 /results/
 /phpunit*.xml
+
+# Internal Private Blueprint & Architecture Studio (Do not expose publicly)
+/_private_docs/

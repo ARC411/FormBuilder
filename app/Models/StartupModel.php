@@ -9,13 +9,13 @@ class StartupModel extends Model
     protected $table = 'startup';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'number','idcsheet','device','process','lotno','model','machno',
+        'number','idcsheet','device','process','lotno','model','preset_variant','machno',
         'empid','group','shift','work_date','par000','par001','par002','par003','par004',
         'par005','par006','par007','par008','par009','par010','par011','par012',
         'par013','par014','par015','par016','par017','par018','par019','par020',
         'par021','par022','par023','par024','par025','par026','par027','par028',
         'par029','par030','par031','par032','par033','par034','par035','par036',
-        'par037','par038','par039','par040','par041','par042','par043','par044','par045','par046',
+        'par037','par038','par039','par040','par041','par042','par043','par044','par045','par046','extra_params',
         'status','role','foreman','leader','supervisor','name', 'docno', 'revisi',
         'par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 
         'par021_unit', 'weekly_id', 'edit_status', 'unlocked_by', 'reject_reason', 'reject_by', 'reject_date',
@@ -25,6 +25,9 @@ class StartupModel extends Model
     public function __construct()
     {
         parent::__construct();
+        if (!function_exists('getWorkDateSql')) {
+            helper('workdate');
+        }
         $this->ensureSchema();
     }
 
@@ -41,6 +44,15 @@ class StartupModel extends Model
             if (!$db->fieldExists('work_date', 'startup')) {
                 $db->query("ALTER TABLE `startup` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_startup_work_date` (`work_date`)");
             }
+            // Penyelarasan work_date Shift C dini hari (< 08:00 WIB) yang masih NULL atau belum mundur ke H-1
+            $db->query("UPDATE `startup` 
+                        SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY) 
+                        WHERE (`shift` = 'C' OR `shift` = '3') 
+                          AND TIME(`created_at`) < '08:00:00' 
+                          AND (`work_date` IS NULL OR `work_date` = DATE(`created_at`))");
+            $db->query("UPDATE `startup` 
+                        SET `work_date` = DATE(`created_at`) 
+                        WHERE `work_date` IS NULL");
             if (!$db->fieldExists('reject_reason', 'startup')) {
                 $db->query("ALTER TABLE `startup` 
                     ADD COLUMN `reject_reason` TEXT NULL AFTER `status`,
@@ -124,16 +136,17 @@ class StartupModel extends Model
             $whereEmp = " AND (" . implode(" OR ", $conds) . ")";
         }
 
+        $workDateSql = getWorkDateSql('s');
         $whereDate = "";
         if (!empty($dateStart)) {
             $tsS = strtotime($dateStart);
             $startStr = ($tsS ? date('Y-m-d', $tsS) : $dateStart);
-            $whereDate .= " AND COALESCE(s.work_date, DATE(s.created_at)) >= " . $this->db->escape($startStr);
+            $whereDate .= " AND " . $workDateSql . " >= " . $this->db->escape($startStr);
         }
         if (!empty($dateEnd)) {
             $tsE = strtotime($dateEnd);
             $endStr = ($tsE ? date('Y-m-d', $tsE) : $dateEnd);
-            $whereDate .= " AND COALESCE(s.work_date, DATE(s.created_at)) <= " . $this->db->escape($endStr);
+            $whereDate .= " AND " . $workDateSql . " <= " . $this->db->escape($endStr);
         }
 
         $query = "SELECT DISTINCT s.id, s.`number`, s.created_at, s.work_date, s.`process`, 
@@ -152,9 +165,11 @@ class StartupModel extends Model
                   . $whereDate
                   . " ORDER BY CASE WHEN s.status = 'Reject' THEN 0 ELSE 1 END, s.created_at DESC";
 
-        return $this->query(
+        $rows = $this->query(
             $query
         )->getResultArray();
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     // Fungsi Baru: Mengambil daftar checksheet yang berstatus "Request Reject"
@@ -313,13 +328,16 @@ class StartupModel extends Model
 
         if ($result == null) {
             $data['edit_status'] = 0;
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'startup', null);
             $this->insert($data);
             return "Add Startup";
         } else {
-            // Pertahankan revisi asli saat dokumen lama diedit
+            // Pertahankan revisi asli saat dokumen lama diedit (jangan timpa par041 bila dipakai sebagai input parameter!)
             if (!empty($result->revisi) && $result->revisi !== '-') {
                 $data['revisi'] = $result->revisi;
-                $data['par041'] = $result->revisi;
+                if (!isset($data['par041']) || $data['par041'] === null || $data['par041'] === '') {
+                    $data['par041'] = $result->revisi;
+                }
             }
             if (($result->status ?? '') === 'Reject') {
                 $data['status']        = 'Pending';
@@ -329,7 +347,10 @@ class StartupModel extends Model
             }
             $data['edit_status'] = 0;
             $rowId = $result->id;
-            unset($data['created_at']);
+            if (empty($data['created_at'])) {
+                unset($data['created_at']);
+            }
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'startup', $result->extra_params ?? null);
             $this->update(
                 $rowId,
                 $data
@@ -348,6 +369,7 @@ class StartupModel extends Model
         );
         $whereWeekly = "s.weekly_id = " . $escWeekly;
 
+        $workDateSql = getWorkDateSql('s');
         if (!empty($periodStart)) {
             if (!empty($periodEnd)) {
                 $tsStart = strtotime($periodStart);
@@ -356,9 +378,9 @@ class StartupModel extends Model
                 $endStr = date('Y-m-d', $tsEnd);
                 $whereWeekly = "(s.weekly_id = "
                     . $escWeekly
-                    . " OR (COALESCE(s.work_date, DATE(s.created_at)) >= '"
+                    . " OR (" . $workDateSql . " >= '"
                     . $startStr
-                    . "' AND COALESCE(s.work_date, DATE(s.created_at)) <= '"
+                    . "' AND " . $workDateSql . " <= '"
                     . $endStr
                     . "'))";
             }
@@ -371,11 +393,13 @@ class StartupModel extends Model
         WHERE "
         . $whereWeekly
         . " AND s.par000 = '1'
-        ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC, s.id ASC";
+        ORDER BY " . $workDateSql . " ASC, s.created_at ASC, s.id ASC";
 
-        return $this->query(
+        $rows = $this->query(
             $sql
         )->getResultArray();
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function getWeeklyChecksheetData(
@@ -414,6 +438,7 @@ class StartupModel extends Model
         $hasStart = !empty($periodStart);
         $hasEnd = !empty($periodEnd);
 
+        $workDateSql = getWorkDateSql('s');
         if ($hasWeekly && $hasStart && $hasEnd) {
             $escW = $this->db->escape(
                 $weeklyId
@@ -424,9 +449,9 @@ class StartupModel extends Model
             $endStr = date('Y-m-d', $tsE);
             $sql .= " AND (s.weekly_id = "
                 . $escW
-                . " OR (COALESCE(s.work_date, DATE(s.created_at)) >= '"
+                . " OR (" . $workDateSql . " >= '"
                 . $startStr
-                . "' AND COALESCE(s.work_date, DATE(s.created_at)) <= '"
+                . "' AND " . $workDateSql . " <= '"
                 . $endStr
                 . "'))";
         } elseif ($hasWeekly) {
@@ -439,9 +464,9 @@ class StartupModel extends Model
             $tsE = strtotime($periodEnd);
             $startStr = date('Y-m-d', $tsS);
             $endStr = date('Y-m-d', $tsE);
-            $sql .= " AND COALESCE(s.work_date, DATE(s.created_at)) >= '"
+            $sql .= " AND " . $workDateSql . " >= '"
                 . $startStr
-                . "' AND COALESCE(s.work_date, DATE(s.created_at)) <= '"
+                . "' AND " . $workDateSql . " <= '"
                 . $endStr
                 . "'";
         }
@@ -456,11 +481,13 @@ class StartupModel extends Model
             $sql .= " AND (s.machno = '' OR s.machno IS NULL OR s.machno = '-')";
         }
 
-        $sql .= " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC, s.id ASC";
+        $sql .= " ORDER BY " . $workDateSql . " ASC, s.created_at ASC, s.id ASC";
 
-        return $this->query(
-            $sql
-        )->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($sql)->getResultArray()
+        );
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function getLatestId()
@@ -488,14 +515,15 @@ class StartupModel extends Model
     ) {
         $startDateOnly = empty($dateStart) ? '1970-01-01' : date('Y-m-d', strtotime($dateStart));
         $endDateOnly   = empty($dateEnd)   ? '2070-01-01' : date('Y-m-d', strtotime($dateEnd));
+        $workDateSql   = getWorkDateSql('s');
 
         $sql = "SELECT DISTINCT s.*, p.device as p_device, p.type, p.process_code, p.name as process_name, p.docno, d.name as device_name
                 FROM `startup` as s
                 INNER JOIN `proses` as p ON s.process = p.process_code 
                 INNER JOIN `device` as d ON p.device = d.code
-                WHERE COALESCE(s.work_date, DATE(s.created_at)) >= '"
+                WHERE " . $workDateSql . " >= '"
                 . $startDateOnly
-                . "' AND COALESCE(s.work_date, DATE(s.created_at)) <= '"
+                . "' AND " . $workDateSql . " <= '"
                 . $endDateOnly
                 . "' AND (s.device LIKE '%"
                 . $device
@@ -517,9 +545,51 @@ class StartupModel extends Model
             $sql .= " AND s.machno = '" . $machno . "'";
         }
 
-        $sql .= " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC";
+        $sql .= " ORDER BY " . $workDateSql . " ASC, s.`number` ASC, CAST(s.`par000` AS UNSIGNED) ASC, s.created_at ASC";
 
-        return $this->query($sql)->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($sql)->getResultArray()
+        );
+        normalizeChecksheetData($rows);
+        return $rows;
+    }
+
+    /**
+     * Ambil seluruh baris slot (par000 = 1, 2, 3) milik lembar Estafet Harian aktif
+     * pada kombinasi (process, machno, work_date) tertentu.
+     */
+    public function getEstafetSheetRows(string $process, string $machno, string $workDate): array
+    {
+        $process  = trim($process);
+        $machno   = trim($machno);
+        $workDate = trim($workDate);
+        if ($process === '' || $machno === '' || $workDate === '') {
+            return [];
+        }
+
+        $latestHead = $this->db->table('startup')
+            ->select('number')
+            ->where('process', $process)
+            ->where('machno', $machno)
+            ->where('COALESCE(work_date, DATE(created_at)) =', $workDate)
+            ->orderBy('number', 'DESC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        if (empty($latestHead['number'])) {
+            return [];
+        }
+
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->db->table('startup')
+                ->where('number', (int)$latestHead['number'])
+                ->orderBy('CAST(par000 AS UNSIGNED)', 'ASC')
+                ->get()
+                ->getResultArray()
+        );
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function deleteByNumber($number)
@@ -540,14 +610,15 @@ class StartupModel extends Model
     ) {
         $startDateOnly = empty($dateStart) ? '1970-01-01' : date('Y-m-d', strtotime($dateStart));
         $endDateOnly   = empty($dateEnd)   ? date('Y-m-d') : date('Y-m-d', strtotime($dateEnd));
+        $workDateSql   = getWorkDateSql('s');
 
         $query = "SELECT DISTINCT s.*, p.device as proc_device, p.type, p.process_code, p.name as process_name, p.docno, d.name as device_name
         FROM `startup` as s
         INNER JOIN `proses` as p ON s.process = p.process_code 
         INNER JOIN `device` as d ON p.device = d.code
-        WHERE COALESCE(s.work_date, DATE(s.created_at)) >= '"
+        WHERE " . $workDateSql . " >= '"
         . $startDateOnly
-        . "' AND COALESCE(s.work_date, DATE(s.created_at)) <= '"
+        . "' AND " . $workDateSql . " <= '"
         . $endDateOnly
         . "' AND (s.device LIKE '%"
         . $device
@@ -563,9 +634,11 @@ class StartupModel extends Model
             ELSE 3 
         END, s.created_at DESC";
 
-        return $this->query(
+        $rows = $this->query(
             $query
         )->getResultArray();
+        normalizeChecksheetData($rows);
+        return $rows;
     }
 
     public function getByNumber($number)
@@ -614,6 +687,8 @@ class StartupModel extends Model
             unset($r);
         }
 
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows($rows);
+        normalizeChecksheetData($rows);
         return $rows;
     }
 }

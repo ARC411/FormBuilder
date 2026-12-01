@@ -42,12 +42,18 @@ class Machine extends BaseController
         }
 
         $db = \Config\Database::connect();
-        $machineModel = new MachineModel();
-        
+        $rows = $db->table('machine_list as m')
+            ->select('m.id, m.process_code, m.machine_name, p.device as device_code, p.name as process_name, p.docno, p.type, d.name as device_name')
+            ->join('proses as p', 'p.process_code = m.process_code', 'left')
+            ->join('device as d', 'd.code = p.device', 'left')
+            ->orderBy('m.id', 'DESC')
+            ->get()
+            ->getResultArray();
+
         $data = [
             'title'   => 'Machine Data',
-            'devices' => $db->table('device')->get()->getResultArray(),
-            'alldata' => $machineModel->findAll()
+            'devices' => $db->table('device')->orderBy('name', 'ASC')->get()->getResultArray(),
+            'alldata' => $rows,
         ];
         
         return view('machine', $data); 

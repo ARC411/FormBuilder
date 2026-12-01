@@ -9,12 +9,12 @@ class ForegoingModel extends Model
     protected $table = 'foregoing';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'number', 'idcsheet', 'device', 'process', 'lotno', 'model', 'machno', 'empid', 'group', 'shift', 'work_date', 'name',
+        'number', 'idcsheet', 'device', 'process', 'lotno', 'model', 'preset_variant', 'machno', 'empid', 'group', 'shift', 'work_date', 'name',
         'par000', 'par001', 'par002', 'par003', 'par004', 'par005', 'par006', 'par007', 'par008',
         'par009', 'par010', 'par011', 'par012', 'par013', 'par014', 'par015', 'par016', 'par017', 'par018',
         'par019', 'par020', 'par021', 'par022', 'par023', 'par024', 'par025', 'par026', 'par027', 'par028',
         'par029', 'par030', 'par031', 'par032', 'par033', 'par034', 'par035', 'par036', 'par037', 'par038',
-        'par039', 'par040', 'par041', 'par042', 'docno', 'revisi',
+        'par039', 'par040', 'par041', 'par042', 'extra_params', 'docno', 'revisi',
         'status', 'role', 'foreman', 'leader', 'supervisor', 'edit_status', 'unlocked_by',
         'reject_reason', 'reject_by', 'reject_date',
         'created_at', 'updated_at', 'deleted_at'
@@ -23,6 +23,9 @@ class ForegoingModel extends Model
     public function __construct()
     {
         parent::__construct();
+        if (!function_exists('getWorkDateSql')) {
+            helper('workdate');
+        }
         $this->ensureSchema();
     }
 
@@ -55,6 +58,15 @@ class ForegoingModel extends Model
                     $db->query($sql);
                 }
             }
+            // Penyelarasan work_date Shift C dini hari (< 08:00 WIB) yang masih NULL atau belum mundur ke H-1
+            $db->query("UPDATE `foregoing` 
+                        SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY) 
+                        WHERE (`shift` = 'C' OR `shift` = '3') 
+                          AND TIME(`created_at`) < '08:00:00' 
+                          AND (`work_date` IS NULL OR `work_date` = DATE(`created_at`))");
+            $db->query("UPDATE `foregoing` 
+                        SET `work_date` = DATE(`created_at`) 
+                        WHERE `work_date` IS NULL");
         } catch (\Throwable $e) {
             // Abaikan jika kolom sudah ada
         }
@@ -94,6 +106,7 @@ class ForegoingModel extends Model
         }
         unset($r);
 
+        normalizeChecksheetData($rows);
         return $rows;
     }
 
@@ -176,7 +189,9 @@ class ForegoingModel extends Model
                   . $whereEmp
                   . " ORDER BY CASE WHEN s.status = 'Reject' THEN 0 ELSE 1 END, s.created_at DESC";
 
-        $rows = $this->query($query)->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query)->getResultArray()
+        );
         return $this->attachOperatorNames($rows);
     }
 
@@ -220,13 +235,16 @@ class ForegoingModel extends Model
                 $data['status'] = 'Pending';
             }
             $data['edit_status'] = 0;
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'foregoing', null);
             $this->insert($data);
             return "Add foregoing";
         } else {
-            // Pertahankan revisi asli saat dokumen lama diedit
+            // Pertahankan revisi asli saat dokumen lama diedit (jangan timpa par041 bila dipakai sebagai input parameter!)
             if (!empty($result->revisi) && $result->revisi !== '-') {
                 $data['revisi'] = $result->revisi;
-                $data['par041'] = $result->revisi;
+                if (!isset($data['par041']) || $data['par041'] === null || $data['par041'] === '') {
+                    $data['par041'] = $result->revisi;
+                }
             }
             if (($result->status ?? '') === 'Reject') {
                 $data['status']        = 'Pending';
@@ -235,7 +253,10 @@ class ForegoingModel extends Model
                 $data['reject_date']   = null;
             }
             $data['edit_status'] = 0;
-            unset($data['created_at']);
+            if (empty($data['created_at'])) {
+                unset($data['created_at']);
+            }
+            $data = \App\Libraries\ExtraParamsHelper::packForSave($data, 'foregoing', $result->extra_params ?? null);
             $this->update($result->id, $data);
             return "Update foregoing";
         }
@@ -263,6 +284,7 @@ class ForegoingModel extends Model
     ) {
         $startDateOnly = empty($dateStart) ? '1970-01-01' : date('Y-m-d', strtotime($dateStart));
         $endDateOnly   = empty($dateEnd)   ? '2070-01-01' : date('Y-m-d', strtotime($dateEnd));
+        $workDateSql   = getWorkDateSql('s');
 
         $machnoCondition = "";
         if ($machno !== "" && $machno !== "ALL" && $machno !== "null" && $machno !== "-" && $machno !== "undefined") {
@@ -300,16 +322,18 @@ class ForegoingModel extends Model
                   FROM `foregoing` as s 
                   INNER JOIN `proses` as p ON s.process = p.process_code 
                   INNER JOIN `device` as d ON p.device = d.code 
-                  WHERE COALESCE(s.work_date, DATE(s.created_at)) >= '" . $startDateOnly . "' 
-                  AND COALESCE(s.work_date, DATE(s.created_at)) <= '" . $endDateOnly . "' 
+                  WHERE " . $workDateSql . " >= '" . $startDateOnly . "' 
+                  AND " . $workDateSql . " <= '" . $endDateOnly . "' 
                   AND s.device LIKE '%" . $device . "%' 
                   AND s.process LIKE '%" . $process . "%'"
                   . $modelCondition
                   . $lotnoCondition
                   . $machnoCondition
-                  . " ORDER BY COALESCE(s.work_date, DATE(s.created_at)) ASC, s.created_at ASC, s.number ASC, s.par000 ASC";
+                  . " ORDER BY " . $workDateSql . " ASC, s.created_at ASC, s.number ASC, s.par000 ASC";
 
-        $rows = $this->query($query)->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query)->getResultArray()
+        );
         return $this->attachOperatorNames($rows);
     }
 
@@ -322,7 +346,9 @@ class ForegoingModel extends Model
                   WHERE s.`number` = ? 
                   ORDER BY s.`par000` ASC";
         
-        $rows = $this->query($query, [(int) $number])->getResultArray();
+        $rows = \App\Libraries\ExtraParamsHelper::hydrateRows(
+            $this->query($query, [(int) $number])->getResultArray()
+        );
         return $this->attachOperatorNames($rows);
     }
 

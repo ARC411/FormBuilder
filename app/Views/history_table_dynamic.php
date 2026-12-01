@@ -142,6 +142,9 @@ if (!function_exists('histPrepareTree')) {
 
 if (!function_exists('histCountLeaves')) {
     function histCountLeaves($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return \App\Libraries\SubMatrixHelper::countStartupVisualRows($node);
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $count = 0;
@@ -154,6 +157,9 @@ if (!function_exists('histCountLeaves')) {
 
 if (!function_exists('histGetSubtreeDepth')) {
     function histGetSubtreeDepth($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return 2;
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $max = 0;
@@ -166,7 +172,7 @@ if (!function_exists('histGetSubtreeDepth')) {
 }
 
 if (!function_exists('histFormatCellValue')) {
-    function histFormatCellValue($row, $leaf, $isExport = false, $peerLeavesMap = []) {
+    function histFormatCellValue($row, $leaf, $isExport = false, $peerLeavesMap = [], $presetRulesByName = []) {
         // Jika kolom teks statis (header_only seperti pada Burn In)
         if (($leaf['tipe_input'] ?? '') === 'header_only') {
             return !empty($leaf['standar_nilai']) ? nl2br(esc($leaf['standar_nilai'])) : '-';
@@ -189,8 +195,23 @@ if (!function_exists('histFormatCellValue')) {
 
         $rawVal = isset($row[$colDb]) ? trim((string)$row[$colDb]) : '';
 
+        // Cek apakah baris ini memiliki preset_variant yang menimpa batas Min/Max parameter ini
+        $effLeaf = $leaf;
+        $rowVariant = strtolower(trim((string)($row['preset_variant'] ?? '')));
+        if ($rowVariant !== '' && isset($presetRulesByName[$rowVariant][strtolower($colDb)])) {
+            $pRule = $presetRulesByName[$rowVariant][strtolower($colDb)];
+            if (isset($pRule['min']) && $pRule['min'] !== '' && $pRule['min'] !== null) {
+                $effLeaf['batas_min'] = (float)$pRule['min'];
+            }
+            if (isset($pRule['max']) && $pRule['max'] !== '' && $pRule['max'] !== null) {
+                $effLeaf['batas_max'] = (float)$pRule['max'];
+            }
+        }
+
         // Format Tampilan Auto Judgment di History (juga verifikasi jika ada kolom target di baris yang merah/NG)
         if (($leaf['tipe_input'] ?? '') === 'auto_judgment') {
+            $hasNg = false;
+            $hasActualValue = false;
             if (!empty($peerLeavesMap) && function_exists('histIsLeafValueNg')) {
                 $tEval = trim((string)($leaf['target_evaluasi'] ?? '*')) ?: '*';
                 $checkKeys = ($tEval === '*')
@@ -198,16 +219,36 @@ if (!function_exists('histFormatCellValue')) {
                     : array_values(array_intersect(array_keys($peerLeavesMap), array_filter(array_map(fn($s) => strtolower(trim($s)), explode(',', $tEval)))));
                 foreach ($checkKeys as $ck) {
                     $peerVal = trim((string)($row[$ck] ?? ''));
-                    if ($peerVal !== '' && $peerVal !== '-' && histIsLeafValueNg($peerVal, $peerLeavesMap[$ck])) {
-                        $rawVal = '✖';
+                    if ($peerVal === '' || $peerVal === '-') continue;
+                    $hasActualValue = true;
+                    $peerLeafEff = $peerLeavesMap[$ck];
+                    if ($rowVariant !== '' && isset($presetRulesByName[$rowVariant][$ck])) {
+                        $pr = $presetRulesByName[$rowVariant][$ck];
+                        if (isset($pr['min']) && $pr['min'] !== '' && $pr['min'] !== null) $peerLeafEff['batas_min'] = (float)$pr['min'];
+                        if (isset($pr['max']) && $pr['max'] !== '' && $pr['max'] !== null) $peerLeafEff['batas_max'] = (float)$pr['max'];
+                    }
+                    if (histIsLeafValueNg($peerVal, $peerLeafEff)) {
+                        $hasNg = true;
                         break;
                     }
                 }
             }
-            if ($rawVal === '') return '-';
-            if ($rawVal === '✔' || $rawVal === 'OK') {
+            if ($hasNg) {
+                $rawVal = '✖';
+            } elseif ($rawVal === '') {
+                if (!empty($peerLeavesMap)) {
+                    $rawVal = $hasActualValue ? '✔' : '-';
+                } else {
+                    return '-';
+                }
+            } elseif (!empty($peerLeavesMap) && !$hasActualValue && $rawVal !== '✖' && !in_array(strtoupper($rawVal), ['NG', 'X'], true)) {
+                $rawVal = '-';
+            }
+
+            if ($rawVal === '' || $rawVal === '-') return '-';
+            if ($rawVal === '✔' || in_array(strtoupper($rawVal), ['OK', 'V'], true)) {
                 return $isExport ? 'OK (✔)' : '<span class="badge bg-success text-white" style="font-size: 0.95rem;">✔</span>';
-            } elseif ($rawVal === '✖' || $rawVal === 'NG' || $rawVal === 'X') {
+            } elseif ($rawVal === '✖' || in_array(strtoupper($rawVal), ['NG', 'X'], true)) {
                 return $isExport ? 'NG (✖)' : '<span class="badge bg-danger text-white" style="font-size: 0.95rem;">✖</span>';
             }
             return esc($rawVal);
@@ -215,9 +256,9 @@ if (!function_exists('histFormatCellValue')) {
 
         if ($rawVal === '') return '-';
 
-        if (!$isExport && ($leaf['tipe_input'] ?? '') === 'number' && $rawVal !== '-') {
-            $min = ($leaf['batas_min'] !== null && $leaf['batas_min'] !== '') ? (float)$leaf['batas_min'] : null;
-            $max = ($leaf['batas_max'] !== null && $leaf['batas_max'] !== '') ? (float)$leaf['batas_max'] : null;
+        if (!$isExport && ($effLeaf['tipe_input'] ?? '') === 'number' && $rawVal !== '-') {
+            $min = ($effLeaf['batas_min'] !== null && $effLeaf['batas_min'] !== '') ? (float)$effLeaf['batas_min'] : null;
+            $max = ($effLeaf['batas_max'] !== null && $effLeaf['batas_max'] !== '') ? (float)$effLeaf['batas_max'] : null;
 
             $parts = explode(' ', $rawVal, 2);
             $numPart = $parts[0] ?? '';
@@ -393,7 +434,7 @@ if (!function_exists('histPruneStartupFooterNodes')) {
     function histPruneStartupFooterNodes($nodes) {
         $cleaned = [];
         foreach ($nodes as $n) {
-            if (histIsStartupNoteNode($n) || histIsStartupJudgmentNode($n)) {
+            if (histIsStartupNoteNode($n)) {
                 continue;
             }
             if (!empty($n['children'])) {
@@ -412,7 +453,7 @@ if (!function_exists('histBuildStartupRows')) {
     function histBuildStartupRows($nodes, $currentCol, $maxDepth, &$verticalRows, &$rowIndex, $isRootLevel = false) {
         $no = 1;
         foreach ($nodes as $node) {
-            if (histIsStartupNoteNode($node) || histIsStartupJudgmentNode($node)) {
+            if (histIsStartupNoteNode($node)) {
                 continue;
             }
             if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
@@ -427,6 +468,61 @@ if (!function_exists('histBuildStartupRows')) {
                     'no'      => $no++,
                     'rowspan' => $rowspan
                 ];
+            }
+
+            $smCfg = \App\Libraries\SubMatrixHelper::parseConfig($node);
+            if ($smCfg !== null) {
+                $parentColspan = max(1, $maxDepth - $currentCol - 1);
+                $stdColspan    = max(1, $maxDepth - $currentCol - $parentColspan);
+                $verticalRows[$rowIndex][] = [
+                    'type'      => 'param',
+                    'name'      => $node['nama_parameter'],
+                    'rowspan'   => $rowspan,
+                    'colspan'   => $parentColspan,
+                    'node_data' => $node
+                ];
+                $verticalRows[$rowIndex][] = [
+                    'type'        => 'submatrix_hdr1',
+                    'cfg'         => $smCfg,
+                    'std_colspan' => $stdColspan,
+                    'std_rowspan' => $smCfg['header_rows'],
+                    'node_data'   => $node
+                ];
+                $rowIndex++;
+
+                if ($smCfg['has_groups']) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'      => 'submatrix_hdr2',
+                        'cfg'       => $smCfg,
+                        'node_data' => $node
+                    ];
+                    $rowIndex++;
+                }
+
+                $matrixRows = !empty($node['children']) ? array_values($node['children']) : [];
+                if (empty($matrixRows)) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'        => 'submatrix_row',
+                        'cfg'         => $smCfg,
+                        'std_colspan' => $stdColspan,
+                        'row_node'    => ['nama_parameter' => '-', 'standar_nilai' => '', 'children' => []]
+                    ];
+                    $rowIndex++;
+                } else {
+                    foreach ($matrixRows as $mRow) {
+                        if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                        $verticalRows[$rowIndex][] = [
+                            'type'        => 'submatrix_row',
+                            'cfg'         => $smCfg,
+                            'std_colspan' => $stdColspan,
+                            'row_node'    => $mRow
+                        ];
+                        $rowIndex++;
+                    }
+                }
+                continue;
             }
 
             $verticalRows[$rowIndex][] = [
@@ -548,8 +644,84 @@ $lenData      = count($alldata ?? []);
                 }
             }
         }
+
+        // Deteksi apakah form Startup ini menggunakan Mode 3 Kolom Shift (A | B | C) dan/atau Blok Sub-Matriks Menyamping
+        $histHasSplitAbc = false;
+        foreach ($verticalRows as $vrAbc) {
+            foreach ($vrAbc as $vcAbc) {
+                if ($vcAbc['type'] === 'input' && strtolower(trim((string)($vcAbc['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                    $histHasSplitAbc = true;
+                    break 2;
+                }
+            }
+        }
+        $histLayoutInfo = \App\Libraries\SubMatrixHelper::analyzeStartupLayout($startupBodyTree, $histHasSplitAbc);
+        $histHasSubMat  = $histLayoutInfo['has_sub_matrix'];
+        $histColsPerDay = $histHasSplitAbc ? 3 : $histLayoutInfo['data_span'];
+
+        $dailySheets = [];
+        $sheetCount  = 0;
+        if ($histHasSplitAbc) {
+            $sheetPosByNum = [];
+            foreach (($alldata ?? []) as $sRow) {
+                if (!is_array($sRow)) continue;
+                $numKey = (string)($sRow['number'] ?? uniqid('sh_', true));
+                $bNo    = (int)($sRow['par000'] ?? 1);
+                if (!isset($sheetPosByNum[$numKey])) {
+                    $sheetPosByNum[$numKey] = count($dailySheets);
+                    $dailySheets[] = ['head' => $sRow, 1 => null, 2 => null, 3 => null];
+                }
+                $sPos = $sheetPosByNum[$numKey];
+                if ($bNo === 1) {
+                    $dailySheets[$sPos]['head'] = $sRow;
+                }
+                if ($bNo >= 1 && $bNo <= 3) {
+                    $dailySheets[$sPos][$bNo] = $sRow;
+                }
+            }
+            $sheetCount   = count($dailySheets);
+            $dataColsSpan = max(3, $sheetCount * 3);
+        } else {
+            $dataColsSpan = max($histColsPerDay, max(1, $lenData) * $histColsPerDay);
+        }
+        // Konfigurasi Preset Varian (Model / Tipe Chip) untuk baris informasi khusus & evaluasi Min/Max per shift
+        $histPresetCfg = !empty($revision['preset_config'])
+            ? (is_string($revision['preset_config']) ? json_decode($revision['preset_config'], true) : $revision['preset_config'])
+            : null;
+        $presetRulesByName = [];
+        if (is_array($histPresetCfg) && !empty($histPresetCfg['options'])) {
+            foreach ($histPresetCfg['options'] as $pOpt) {
+                $pNm = strtolower(trim((string)($pOpt['name'] ?? '')));
+                if ($pNm !== '' && !empty($pOpt['rules']) && is_array($pOpt['rules'])) {
+                    $normRules = [];
+                    foreach ($pOpt['rules'] as $rk => $rv) {
+                        $normRules[strtolower(trim((string)$rk))] = $rv;
+                    }
+                    $presetRulesByName[$pNm] = $normRules;
+                }
+            }
+        }
+        $rawPresetLbl   = trim((string)($histPresetCfg['label_dropdown'] ?? ''));
+        $presetRowLabel = trim((string)preg_replace('/^pilih\s+/i', '', $rawPresetLbl));
+        if ($presetRowLabel === '') {
+            $presetRowLabel = 'Varian Standar';
+        }
+        $hasAnyPresetVal = !empty($histPresetCfg['enabled']);
+        if (!$hasAnyPresetVal && !empty($alldata)) {
+            foreach ($alldata as $chkRow) {
+                $pvChk = trim((string)($chkRow['preset_variant'] ?? ''));
+                if ($pvChk !== '' && $pvChk !== '-') {
+                    $hasAnyPresetVal = true;
+                    break;
+                }
+            }
+        }
+        $presetAbcRowRendered = false;
+
+        $hariIdMap = [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
+        $histPrevRowSplit = false;
         ?>
-        <table class="table table-bordered table-hover" id="table1">
+        <table class="table table-bordered table-hover" id="table1" data-cols-per-day="<?= $histColsPerDay ?>"<?= $histHasSubMat ? ' data-has-submatrix="1"' : '' ?>>
             <thead align="center">
                 <tr>
                     <th colspan="<?= $identityCols + $dataColsSpan ?>" scope="col">
@@ -563,17 +735,83 @@ $lenData      = count($alldata ?? []);
                     <th scope="col" colspan="<?= $dataColsSpan ?>">Hasil Start Up Check</th>
                 </tr>
                 <tr>
-                    <?php if ($lenData > 0): ?>
+                    <?php if ($histHasSplitAbc): ?>
+                        <?php if ($sheetCount > 0): ?>
+                            <?php foreach ($dailySheets as $sh): ?>
+                                <?php
+                                $rawDt = !empty($sh['head']['work_date']) ? (string)$sh['head']['work_date'] : (string)($sh['head']['created_at'] ?? '');
+                                $tsDt  = ($rawDt !== '' && $rawDt !== '-') ? strtotime($rawDt) : false;
+                                $dtLbl = $tsDt ? (($hariIdMap[(int)date('N', $tsDt)] ?? '') . ', ' . date('d/m/Y', $tsDt)) : '-';
+                                ?>
+                                <td colspan="3" class="fw-semibold"><?= esc($dtLbl) ?></td>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <td colspan="3">-</td>
+                        <?php endif; ?>
+                    <?php elseif ($lenData > 0): ?>
                         <?php for ($i = 0; $i < $lenData; $i++): ?>
-                            <td><?= !empty($alldata[$i]['created_at']) && $alldata[$i]['created_at'] !== '-' ? date('d/m/Y', strtotime((string)$alldata[$i]['created_at'])) : '-' ?></td>
+                            <?php
+                            $rawDtI = !empty($alldata[$i]['work_date']) ? (string)$alldata[$i]['work_date'] : (string)($alldata[$i]['created_at'] ?? '');
+                            $tsDtI  = ($rawDtI !== '' && $rawDtI !== '-') ? strtotime($rawDtI) : false;
+                            $dtLblI = $tsDtI ? (($histHasSubMat ? (($hariIdMap[(int)date('N', $tsDtI)] ?? '') . ', ') : '') . date('d/m/Y', $tsDtI)) : '-';
+                            ?>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '" class="fw-semibold"' : '' ?>>
+                                <?= esc($dtLblI) ?>
+                                <?php if (!$isExportMode && !empty($alldata[$i]['shift']) && $alldata[$i]['shift'] !== '-'): ?>
+                                    <div class="small fw-bold text-primary">Shift <?= esc($alldata[$i]['shift']) ?></div>
+                                <?php endif; ?>
+                            </td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td>-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?>>-</td>
                     <?php endif; ?>
                 </tr>
             </thead>
             <tbody>
                 <?php foreach ($verticalRows as $r): ?>
+                    <?php
+                    $histCurRowSplit = false;
+                    foreach ($r as $cTest) {
+                        if ($cTest['type'] === 'input' && strtolower(trim((string)($cTest['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                            $histCurRowSplit = true;
+                            break;
+                        }
+                    }
+                    ?>
+                    <?php if ($histHasSplitAbc && $histCurRowSplit && !$histPrevRowSplit): ?>
+                        <tr>
+                            <td colspan="<?= $identityCols ?>" class="bg-light"></td>
+                            <?php if ($sheetCount > 0): ?>
+                                <?php for ($si = 0; $si < $sheetCount; $si++): ?>
+                                    <td align="center" class="bg-light fw-bold">A</td>
+                                    <td align="center" class="bg-light fw-bold">B</td>
+                                    <td align="center" class="bg-light fw-bold">C</td>
+                                <?php endfor; ?>
+                            <?php else: ?>
+                                <td align="center" class="bg-light fw-bold">A</td>
+                                <td align="center" class="bg-light fw-bold">B</td>
+                                <td align="center" class="bg-light fw-bold">C</td>
+                            <?php endif; ?>
+                        </tr>
+                        <?php if ($hasAnyPresetVal && !$presetAbcRowRendered): $presetAbcRowRendered = true; ?>
+                            <tr class="table-info">
+                                <td colspan="<?= $identityCols ?>" class="fw-bold text-primary"><?= esc($presetRowLabel) ?></td>
+                                <?php if ($sheetCount > 0): ?>
+                                    <?php foreach ($dailySheets as $sh): ?>
+                                        <?php foreach ([1, 2, 3] as $bSlot): ?>
+                                            <?php
+                                            $pvSlot = !empty($sh[$bSlot]['preset_variant']) ? trim((string)$sh[$bSlot]['preset_variant']) : '-';
+                                            ?>
+                                            <td align="center" class="fw-semibold text-primary"><?= esc($pvSlot !== '' ? $pvSlot : '-') ?></td>
+                                        <?php endforeach; ?>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <td align="center">-</td><td align="center">-</td><td align="center">-</td>
+                                <?php endif; ?>
+                            </tr>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                    <?php $histPrevRowSplit = $histCurRowSplit; ?>
                     <tr>
                         <?php foreach ($r as $cell): ?>
                             <?php if ($cell['type'] === 'no'): ?>
@@ -584,135 +822,215 @@ $lenData      = count($alldata ?? []);
                                 <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>">
                                     <?= esc($cell['name']) ?>
                                 </td>
-                            <?php elseif ($cell['type'] === 'input'): ?>
-                                <?php if ($lenData > 0): ?>
+                            <?php elseif ($cell['type'] === 'submatrix_hdr1'): ?>
+                                <?php
+                                $hSmTiers  = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $histColsPerDay);
+                                $hStdHdr   = $cell['cfg']['std_header'] !== '' ? $cell['cfg']['std_header'] : '';
+                                $hDayLoops = $histHasSplitAbc ? max(1, $sheetCount) : max(1, $lenData);
+                                ?>
+                                <td rowspan="<?= $cell['std_rowspan'] ?>" colspan="<?= $cell['std_colspan'] ?>" align="center" class="bg-light fw-bold">
+                                    <?= esc($hStdHdr) ?>
+                                </td>
+                                <?php for ($di = 0; $di < $hDayLoops; $di++): ?>
+                                    <?php foreach ($hSmTiers['tier1'] as $th1): ?>
+                                        <td colspan="<?= $th1['colspan'] ?>" rowspan="<?= $th1['rowspan'] ?>" align="center" class="bg-light fw-bold">
+                                            <?= esc($th1['label']) ?>
+                                        </td>
+                                    <?php endforeach; ?>
+                                <?php endfor; ?>
+                            <?php elseif ($cell['type'] === 'submatrix_hdr2'): ?>
+                                <?php
+                                $hSmTiers2 = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $histColsPerDay);
+                                $hDayLoops2 = $histHasSplitAbc ? max(1, $sheetCount) : max(1, $lenData);
+                                ?>
+                                <?php for ($di = 0; $di < $hDayLoops2; $di++): ?>
+                                    <?php foreach ($hSmTiers2['tier2'] as $th2): ?>
+                                        <td colspan="<?= $th2['colspan'] ?>" align="center" class="bg-light fw-semibold">
+                                            <?= esc($th2['label']) ?>
+                                        </td>
+                                    <?php endforeach; ?>
+                                <?php endfor; ?>
+                            <?php elseif ($cell['type'] === 'submatrix_row'): ?>
+                                <?php
+                                $hSmRowNode = $cell['row_node'];
+                                $hSmCols    = $cell['cfg']['columns'];
+                                $hSmSpans   = \App\Libraries\SubMatrixHelper::calcCellSpans(count($hSmCols), $histColsPerDay);
+                                $hSmCells   = \App\Libraries\SubMatrixHelper::mapRowCells($hSmRowNode, $hSmCols);
+                                $hRowLabel  = (string)($hSmRowNode['nama_parameter'] ?? '-');
+                                if (!empty($hSmRowNode['standar_nilai'])) {
+                                    $hRowLabel .= ' (' . $hSmRowNode['standar_nilai'] . ')';
+                                }
+                                ?>
+                                <td colspan="<?= $cell['std_colspan'] ?>" align="center"><?= esc($hRowLabel) ?></td>
+                                <?php if ($histHasSplitAbc): ?>
+                                    <?php if ($sheetCount > 0): ?>
+                                        <?php foreach ($dailySheets as $sh): ?>
+                                            <?php $smRowSrc = $sh[1] ?? $sh['head']; ?>
+                                            <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                                <?php $cNode = $hSmCells[$cIdx] ?? null; ?>
+                                                <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center"><?= $cNode ? histFormatCellValue($smRowSrc, $cNode, $isExportMode, $regularLeafMap, $presetRulesByName) : '-' ?></td>
+                                            <?php endforeach; ?>
+                                        <?php endforeach; ?>
+                                    <?php else: ?>
+                                        <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                            <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center">-</td>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                <?php elseif ($lenData > 0): ?>
                                     <?php for ($i = 0; $i < $lenData; $i++): ?>
-                                        <td align="center"><?= histFormatCellValue($alldata[$i], $cell['node_data'], $isExportMode) ?></td>
+                                        <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                            <?php $cNode = $hSmCells[$cIdx] ?? null; ?>
+                                            <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center"><?= $cNode ? histFormatCellValue($alldata[$i], $cNode, $isExportMode, $regularLeafMap, $presetRulesByName) : '-' ?></td>
+                                        <?php endforeach; ?>
                                     <?php endfor; ?>
                                 <?php else: ?>
-                                    <td align="center">-</td>
+                                    <?php foreach ($hSmCols as $cIdx => $colDef): ?>
+                                        <td colspan="<?= $hSmSpans[$cIdx] ?>" align="center">-</td>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            <?php elseif ($cell['type'] === 'input'): ?>
+                                <?php if ($histHasSplitAbc): ?>
+                                    <?php if ($sheetCount > 0): ?>
+                                        <?php foreach ($dailySheets as $sh): ?>
+                                            <?php if ($histCurRowSplit): ?>
+                                                <?php foreach ([1, 2, 3] as $bSlot): ?>
+                                                    <td align="center"><?= !empty($sh[$bSlot]) ? histFormatCellValue($sh[$bSlot], $cell['node_data'], $isExportMode, $regularLeafMap, $presetRulesByName) : '-' ?></td>
+                                                <?php endforeach; ?>
+                                            <?php else: ?>
+                                                <?php
+                                                // Jika baris 1 kolom ini adalah Auto-Judgment, periksa juga apakah ada nilai merah/NG di slot B atau C sesuai preset chip masing-masing!
+                                                $mergedEvalRow = $sh[1] ?? $sh['head'];
+                                                if (histIsStartupJudgmentNode($cell['node_data']) && !empty($regularLeafMap)) {
+                                                    foreach ([2, 3] as $chkSlot) {
+                                                        if (empty($sh[$chkSlot])) continue;
+                                                        $slotVar = strtolower(trim((string)($sh[$chkSlot]['preset_variant'] ?? '')));
+                                                        foreach ($regularLeafMap as $rcCol => $rcLeaf) {
+                                                            $rcLeafEff = $rcLeaf;
+                                                            if ($slotVar !== '' && isset($presetRulesByName[$slotVar][$rcCol])) {
+                                                                $pr = $presetRulesByName[$slotVar][$rcCol];
+                                                                if (isset($pr['min']) && $pr['min'] !== '' && $pr['min'] !== null) $rcLeafEff['batas_min'] = (float)$pr['min'];
+                                                                if (isset($pr['max']) && $pr['max'] !== '' && $pr['max'] !== null) $rcLeafEff['batas_max'] = (float)$pr['max'];
+                                                            }
+                                                            if (isset($sh[$chkSlot][$rcCol]) && histIsLeafValueNg($sh[$chkSlot][$rcCol], $rcLeafEff)) {
+                                                                $jKey = strtolower(trim((string)($cell['node_data']['kolom_db'] ?? '')));
+                                                                if ($jKey !== '') $mergedEvalRow[$jKey] = '✖';
+                                                                break 2;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                ?>
+                                                <td colspan="3" align="center"><?= histFormatCellValue($mergedEvalRow, $cell['node_data'], $isExportMode, $regularLeafMap, $presetRulesByName) ?></td>
+                                            <?php endif; ?>
+                                        <?php endforeach; ?>
+                                    <?php else: ?>
+                                        <?php if ($histCurRowSplit): ?>
+                                            <td align="center">-</td><td align="center">-</td><td align="center">-</td>
+                                        <?php else: ?>
+                                            <td colspan="3" align="center">-</td>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                <?php elseif ($lenData > 0): ?>
+                                    <?php for ($i = 0; $i < $lenData; $i++): ?>
+                                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= histFormatCellValue($alldata[$i], $cell['node_data'], $isExportMode, $regularLeafMap, $presetRulesByName) ?></td>
+                                    <?php endfor; ?>
+                                <?php else: ?>
+                                    <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                                 <?php endif; ?>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </tr>
                 <?php endforeach; ?>
 
-                <!-- 1. Judgment Start Up * -->
-                <tr>
-                    <td colspan="<?= $identityCols ?>"><strong>Judgment Start Up *</strong></td>
-                    <?php if ($lenData > 0): ?>
-                        <?php
-                        $targetEvalFilter = null;
-                        if (!empty($judgTargetEval) && $judgTargetEval !== '*') {
-                            $targetEvalFilter = array_values(array_filter(array_map(fn($s) => strtolower(trim($s)), explode(',', (string)$judgTargetEval))));
-                        }
-                        ?>
-                        <?php for ($i = 0; $i < $lenData; $i++):
-                            $judg = '';
-                            if (!empty($judgDbCol) && isset($alldata[$i][$judgDbCol])) {
-                                $judg = trim((string)$alldata[$i][$judgDbCol]);
-                            }
-                            if ($judg === '' && isset($alldata[$i]['judgment'])) {
-                                $judg = trim((string)$alldata[$i]['judgment']);
-                            }
-                            // Fallback legacy par025 HANYA jika par025 bukan milik parameter pengukuran reguler
-                            if ($judg === '' && empty($judgDbCol) && !isset($regularLeafMap['par025']) && isset($alldata[$i]['par025'])) {
-                                $cand25 = trim((string)$alldata[$i]['par025']);
-                                if (in_array(strtoupper($cand25), ['OK', 'NG', '✔', '✖', 'V', 'X', '-'], true)) {
-                                    $judg = $cand25;
-                                }
-                            }
+                <?php if (!$histHasSplitAbc && $hasAnyPresetVal): ?>
+                    <tr class="table-info">
+                        <td colspan="<?= $identityCols ?>"><strong><?= esc($presetRowLabel) ?></strong></td>
+                        <?php if ($lenData > 0): ?>
+                            <?php for ($i = 0; $i < $lenData; $i++): ?>
+                                <?php $pvRow = !empty($alldata[$i]['preset_variant']) ? trim((string)$alldata[$i]['preset_variant']) : '-'; ?>
+                                <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center" class="fw-semibold text-primary"><?= esc($pvRow !== '' ? $pvRow : '-') ?></td>
+                            <?php endfor; ?>
+                        <?php else: ?>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
+                        <?php endif; ?>
+                    </tr>
+                <?php endif; ?>
 
-                            // Evaluasi selalu sel aktual (termasuk batas_min/max, satuan_opsi, rentang_ganda):
-                            // Jika ada minimal 1 parameter target yang merah/NG, Judgment WAJIB ✖ (NG), tidak boleh tetap ✔!
-                            $hasNg = false;
-                            $hasActualValue = false;
-                            $checkCols = !empty($regularLeafMap) ? array_keys($regularLeafMap) : [];
-                            if (!empty($targetEvalFilter)) {
-                                $checkCols = array_values(array_intersect($checkCols, $targetEvalFilter));
-                            }
-
-                            if (!empty($checkCols)) {
-                                foreach ($checkCols as $cKey) {
-                                    $rawCell = trim((string)($alldata[$i][$cKey] ?? ''));
-                                    if ($rawCell === '' || $rawCell === '-') continue;
-                                    $hasActualValue = true;
-                                    if (histIsLeafValueNg($rawCell, $regularLeafMap[$cKey])) {
-                                        $hasNg = true;
-                                        break;
-                                    }
-                                }
-                            } else {
-                                foreach ($alldata[$i] as $k => $v) {
-                                    if (str_starts_with((string)$k, 'par') && $k !== 'par000') {
-                                        $rawCell = trim((string)$v);
-                                        if ($rawCell === '' || $rawCell === '-') continue;
-                                        $hasActualValue = true;
-                                        $vUpper = strtoupper($rawCell);
-                                        if ($vUpper === 'NG' || $rawCell === '✖' || $vUpper === 'X') {
-                                            $hasNg = true;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-
-                            if ($hasNg) {
-                                $judg = '✖';
-                            } elseif ($judg === '') {
-                                $judg = !$hasActualValue ? '-' : '✔';
-                            } elseif (!$hasActualValue && $judg !== '✖' && strtoupper($judg) !== 'NG') {
-                                // Seluruh sel berisi "-" (Mesin Stand By) -> tampilkan "-"
-                                if (!empty($regularLeafMap)) {
-                                    $judg = '-';
-                                }
-                            }
-
-                            if ($judg === '-') {
-                                $judgDisplay = '-';
-                            } elseif ($judg === '✔' || in_array(strtoupper($judg), ['OK', 'V'], true)) {
-                                $judgDisplay = $isExportMode ? 'OK (✔)' : '<strong style="color: #198754; font-size: 1.1rem;">&#10004;</strong>';
-                            } else {
-                                $judgDisplay = $isExportMode ? 'NG (✖)' : '<strong style="color: #dc3545; font-size: 1.1rem;">&#10008;</strong>';
-                            }
-                        ?>
-                            <td align="center"><?= $judgDisplay ?></td>
-                        <?php endfor; ?>
-                    <?php else: ?>
-                        <td align="center">-</td>
-                    <?php endif; ?>
-                </tr>
-
-                <!-- 2. Operator (by EmpID dari Secondary Database .130) -->
+                <!-- 1. Operator (by EmpID dari Secondary Database .130) -->
                 <tr>
                     <td colspan="<?= $identityCols ?>"><strong>Operator</strong></td>
-                    <?php if ($lenData > 0): ?>
+                    <?php if ($histHasSplitAbc): ?>
+                        <?php if ($sheetCount > 0): ?>
+                            <?php foreach ($dailySheets as $sh): ?>
+                                <?php foreach ([1, 2, 3] as $bSlot): ?>
+                                    <?php
+                                    $slRow = $sh[$bSlot] ?? null;
+                                    $rawOp = is_array($slRow) ? (!empty($slRow['empid']) ? $slRow['empid'] : ($slRow['name'] ?? $slRow['operator'] ?? '-')) : '-';
+                                    ?>
+                                    <td align="center"><?= esc($slRow ? histResolveEmpId($rawOp) : '-') ?></td>
+                                <?php endforeach; ?>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <td align="center">-</td><td align="center">-</td><td align="center">-</td>
+                        <?php endif; ?>
+                    <?php elseif ($lenData > 0): ?>
                         <?php for ($i = 0; $i < $lenData; $i++): 
                             $rawOp = !empty($alldata[$i]['empid']) ? $alldata[$i]['empid'] : ($alldata[$i]['name'] ?? $alldata[$i]['operator'] ?? $alldata[$i]['nama'] ?? '-');
                         ?>
-                            <td align="center"><?= esc(histResolveEmpId($rawOp)) ?></td>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc(histResolveEmpId($rawOp)) ?></td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td align="center">-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
 
                 <!-- 3. Checked (by EmpID + Role) -->
                 <tr>
                     <td colspan="<?= $identityCols ?>"><strong>Checked</strong></td>
-                    <?php if ($lenData > 0): ?>
+                    <?php if ($histHasSplitAbc): ?>
+                        <?php if ($sheetCount > 0): ?>
+                            <?php foreach ($dailySheets as $sh): ?>
+                                <td colspan="3" align="center"><?= esc(histFormatCheckedEmpId($sh['head'] ?? null)) ?></td>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <td colspan="3" align="center">-</td>
+                        <?php endif; ?>
+                    <?php elseif ($lenData > 0): ?>
                         <?php for ($i = 0; $i < $lenData; $i++): ?>
-                            <td align="center"><?= esc(histFormatCheckedEmpId($alldata[$i] ?? null)) ?></td>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc(histFormatCheckedEmpId($alldata[$i] ?? null)) ?></td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td align="center">-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
 
                 <!-- 4. Note # (selalu berada di baris paling bawah) -->
                 <tr>
                     <td colspan="<?= $identityCols ?>">Note #</td>
-                    <?php if ($lenData > 0): ?>
+                    <?php if ($histHasSplitAbc): ?>
+                        <?php if ($sheetCount > 0): ?>
+                            <?php foreach ($dailySheets as $sh): ?>
+                                <?php
+                                $notesCombined = [];
+                                foreach ([1 => 'A', 2 => 'B', 3 => 'C'] as $bSlot => $sName) {
+                                    if (empty($sh[$bSlot])) continue;
+                                    $rSlot = $sh[$bSlot];
+                                    $nv = trim((string)($rSlot['note'] ?? $rSlot['catatan'] ?? ''));
+                                    if (($nv === '' || $nv === '-') && !empty($noteDbCol) && isset($rSlot[$noteDbCol])) {
+                                        $nv = trim((string)$rSlot[$noteDbCol]);
+                                    }
+                                    if ($nv !== '' && $nv !== '-' && !in_array($nv, $notesCombined, true)) {
+                                        $notesCombined[] = $nv;
+                                    }
+                                }
+                                $finalNote = !empty($notesCombined) ? implode(' | ', $notesCombined) : '-';
+                                ?>
+                                <td colspan="3" align="center"><?= esc($finalNote) ?></td>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <td colspan="3" align="center">-</td>
+                        <?php endif; ?>
+                    <?php elseif ($lenData > 0): ?>
                         <?php for ($i = 0; $i < $lenData; $i++):
                             $noteVal = trim((string)($alldata[$i]['note'] ?? $alldata[$i]['catatan'] ?? ''));
                             if (($noteVal === '' || $noteVal === '-') && !empty($noteDbCol) && isset($alldata[$i][$noteDbCol])) {
@@ -726,10 +1044,10 @@ $lenData      = count($alldata ?? []);
                                 }
                             }
                         ?>
-                            <td align="center"><?= esc($noteVal !== '' ? $noteVal : '-') ?></td>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc($noteVal !== '' ? $noteVal : '-') ?></td>
                         <?php endfor; ?>
                     <?php else: ?>
-                        <td align="center">-</td>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
             </tbody>

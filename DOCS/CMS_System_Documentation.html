@@ -1,0 +1,2681 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dokumentasi Resmi Sistem — Checksheet Management System (CMS) | PT. Foxconn Technologies Indonesia</title>
+  <style>
+    :root, html[data-theme="light"] {
+      --bg: #f3f6fa;
+      --bg-dots: rgba(100, 116, 139, 0.16);
+      --card: #ffffff;
+      --card-elev: #f8fafc;
+      --border: #d8e1ec;
+      --border-strong: #b9c7d8;
+      --fg: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --primary: #0369a1;
+      --primary-soft: rgba(3, 105, 161, 0.09);
+      --primary-fg: #ffffff;
+      --accent: #4f46e5;
+      --accent-soft: rgba(79, 70, 229, 0.10);
+      --secondary: #eef2f7;
+      --secondary-fg: #1e293b;
+      --success: #15803d;
+      --success-soft: rgba(21, 128, 61, 0.10);
+      --warning: #b45309;
+      --warning-soft: rgba(180, 83, 9, 0.10);
+      --error: #b91c1c;
+      --error-soft: rgba(185, 28, 28, 0.09);
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+      --canvas-bg: radial-gradient(circle at 50% 50%, rgba(3, 105, 161, 0.06) 0%, rgba(248, 250, 252, 0.98) 72%);
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0b1120;
+      --bg-dots: rgba(148, 163, 184, 0.14);
+      --card: #111827;
+      --card-elev: #1e293b;
+      --border: #283548;
+      --border-strong: #3b4d66;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --subtle: #94a3b8;
+      --primary: #38bdf8;
+      --primary-soft: rgba(56, 189, 248, 0.14);
+      --primary-fg: #082f49;
+      --accent: #a78bfa;
+      --accent-soft: rgba(167, 139, 250, 0.15);
+      --secondary: #1e293b;
+      --secondary-fg: #e2e8f0;
+      --success: #22c55e;
+      --success-soft: rgba(34, 197, 94, 0.13);
+      --warning: #f59e0b;
+      --warning-soft: rgba(245, 158, 11, 0.14);
+      --error: #f87171;
+      --error-soft: rgba(248, 113, 113, 0.14);
+      --shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+      --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+      --canvas-bg: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.07) 0%, rgba(11, 17, 32, 0.97) 68%);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 22px 44px;
+      font-family: Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      font-size: 13.5px;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.58;
+    }
+
+    .container { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    /* Official Corporate Header */
+    .header-bar {
+      padding: 18px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      border-top: 4px solid var(--primary);
+    }
+    .eyebrow {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--primary);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .doc-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: var(--success-soft);
+      border: 1px solid var(--success);
+      color: var(--success);
+      letter-spacing: 0.04em;
+    }
+    h1 { margin: 5px 0 4px; font-size: 20px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.25; }
+    h2 { margin: 0 0 6px; font-size: 16.5px; font-weight: 800; letter-spacing: -0.01em; }
+    h3 { margin: 0 0 6px; font-size: 14.5px; font-weight: 700; }
+    .sub { margin: 0; color: var(--muted); font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    .badge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .chip {
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--secondary);
+      color: var(--secondary-fg);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .chip-ok { border-color: var(--success); color: var(--success); background: var(--success-soft); }
+    .chip-primary { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+    .chip-accent { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+    .chip-warn { border-color: var(--warning); color: var(--warning); background: var(--warning-soft); }
+    .chip-err { border-color: var(--error); color: var(--error); background: var(--error-soft); }
+
+    .btn {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card-elev);
+      color: var(--fg);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .btn:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-fg);
+      border-color: var(--primary);
+      font-weight: 700;
+    }
+    .btn-primary:hover { background: var(--primary); opacity: 0.92; }
+    .btn-active-toggle {
+      border-color: var(--success);
+      color: var(--success);
+      background: var(--success-soft);
+    }
+
+    /* Main Tabs */
+    .nav-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .nav-pill {
+      cursor: pointer;
+      padding: 10px 16px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 700;
+      transition: all 0.15s ease;
+      box-shadow: var(--shadow-sm);
+    }
+    .nav-pill:hover { border-color: var(--primary); color: var(--fg); }
+    .nav-pill.active {
+      background: var(--primary);
+      color: var(--primary-fg);
+      border-color: var(--primary);
+      box-shadow: 0 4px 12px rgba(3, 105, 161, 0.22);
+    }
+    .hidden { display: none !important; }
+
+    /* Shared Layout Helpers */
+    .toolbar {
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .inp {
+      background: var(--bg);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .inp:focus { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 1120px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 960px) { .two-col, .grid-3 { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) { .grid-4 { grid-template-columns: 1fr; } }
+
+    /* Tab 1: Overview & Role Guide */
+    .hero-card {
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .pillar-card {
+      padding: 14px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card-elev);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .pillar-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 800;
+      font-size: 12px;
+    }
+
+    .role-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 900px) { .role-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .role-tab-btn {
+      cursor: pointer;
+      text-align: left;
+      padding: 13px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--card-elev);
+      color: var(--fg);
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .role-tab-btn:hover { border-color: var(--primary); }
+    .role-tab-btn.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      box-shadow: inset 3px 0 0 var(--primary);
+    }
+    .role-content-box {
+      padding: 18px 20px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .step-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    @media (max-width: 860px) { .step-list { grid-template-columns: 1fr; } }
+    .step-item {
+      padding: 12px 14px;
+      border-radius: 9px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      display: flex;
+      gap: 11px;
+      align-items: flex-start;
+    }
+    .step-badge {
+      flex-shrink: 0;
+      width: 25px;
+      height: 25px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: var(--primary-fg);
+      font-weight: 800;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+
+    .glossary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 10px;
+    }
+    .glossary-card {
+      padding: 12px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card-elev);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    /* Tab 2: Architecture Mindmap */
+    .mm-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 1080px) { .mm-grid { grid-template-columns: 1fr; } }
+    .mm-stage-wrap {
+      position: relative;
+      height: 620px;
+      overflow: hidden;
+      border-radius: 12px;
+      background-image:
+        radial-gradient(var(--bg-dots) 1px, transparent 1px),
+        var(--canvas-bg);
+      background-size: 22px 22px, 100% 100%;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    .mm-stage-wrap:active { cursor: grabbing; }
+    .mm-floating-hint {
+      position: absolute;
+      left: 14px;
+      bottom: 12px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+      pointer-events: none;
+      box-shadow: var(--shadow-sm);
+    }
+    .mm-node-group { cursor: grab; }
+    .mm-node-group:active { cursor: grabbing; }
+    .mm-node-rect { transition: filter 0.15s ease, stroke-width 0.15s ease; }
+    .mm-node-group:hover .mm-node-rect { filter: brightness(1.06); }
+
+    @keyframes dashFlow { to { stroke-dashoffset: -28; } }
+    .cable-animated {
+      stroke-dasharray: 8 6;
+      animation: dashFlow 0.9s linear infinite;
+    }
+    @keyframes hubPulse {
+      0%, 100% { r: 44px; opacity: 0.20; }
+      50% { r: 58px; opacity: 0.06; }
+    }
+    .hub-ring { animation: hubPulse 3.4s ease-in-out infinite; }
+    .inspector-box { padding: 16px; display: flex; flex-direction: column; gap: 11px; }
+
+    /* Tab 3: Process Flowcharts */
+    .fc-layout {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 1024px) { .fc-layout { grid-template-columns: 1fr; } }
+    .fc-sidebar {
+      padding: 12px;
+      max-height: 700px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .fc-nav-btn {
+      cursor: pointer;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card-elev);
+      color: var(--fg);
+      transition: all 0.15s ease;
+    }
+    .fc-nav-btn:hover { border-color: var(--primary); }
+    .fc-nav-btn.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      box-shadow: inset 3px 0 0 var(--primary);
+    }
+    .fc-board-panel { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .fc-progress-track {
+      width: 100%;
+      height: 7px;
+      background: var(--secondary);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .fc-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), var(--success));
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+    .snake-stage {
+      padding: 18px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background-image:
+        radial-gradient(var(--bg-dots) 1px, transparent 1px),
+        var(--canvas-bg);
+      background-size: 20px 20px, 100% 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .snake-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+      position: relative;
+    }
+    @media (max-width: 820px) {
+      .snake-row { grid-template-columns: 1fr; gap: 12px; }
+      .snake-connector-h, .snake-uturn { display: none !important; }
+    }
+    .fc-card {
+      position: relative;
+      padding: 13px 14px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 9px;
+      min-height: 126px;
+    }
+    .fc-card:hover { border-color: var(--primary); transform: translateY(-2px); }
+    .fc-card.is-done {
+      border-color: var(--success);
+      background: linear-gradient(180deg, var(--success-soft), var(--card));
+    }
+    .fc-card.is-active {
+      border-color: var(--primary);
+      border-width: 2px;
+      box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
+    }
+    .fc-step-num {
+      width: 25px;
+      height: 25px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--secondary);
+      flex-shrink: 0;
+    }
+    .fc-card.is-done .fc-step-num { background: var(--success); border-color: var(--success); color: #ffffff; }
+    .fc-card.is-active .fc-step-num { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+    .actor-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--secondary);
+      color: var(--muted);
+    }
+    .snake-connector-h {
+      position: absolute;
+      top: 50%;
+      width: 22px;
+      height: 20px;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 14px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .snake-connector-h.lit { color: var(--primary); }
+    .snake-uturn {
+      display: flex;
+      align-items: center;
+      padding: 0 32px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .snake-uturn.right { justify-content: flex-end; }
+    .snake-uturn.left { justify-content: flex-start; }
+    .snake-uturn.lit { color: var(--primary); }
+
+    .detail-box {
+      padding: 15px 17px;
+      border-radius: 10px;
+      background: var(--card-elev);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tech-strip {
+      padding: 8px 12px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px dashed var(--border-strong);
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    /* Tab 4: Form Builder Guide & Simulation */
+    .slot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+      gap: 6px;
+    }
+    .slot-btn {
+      cursor: pointer;
+      padding: 6px 4px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      transition: all 0.12s ease;
+    }
+    .slot-btn:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .slot-btn.locked {
+      border-color: var(--error);
+      color: var(--error);
+      background: var(--error-soft);
+    }
+    .slot-btn.overflow {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-style: dashed;
+    }
+    .types-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 10px;
+    }
+
+    /* Tables */
+    table.doc-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    table.doc-table th, table.doc-table td {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    table.doc-table thead th {
+      background: var(--card-elev);
+      font-weight: 700;
+      color: var(--fg);
+      border-bottom: 2px solid var(--border);
+    }
+    table.doc-table tbody tr:hover td { background: var(--primary-soft); }
+    .verb-pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+
+    .doc-footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      margin-top: 6px;
+    }
+
+    @media print {
+      body { background: #ffffff; color: #000000; padding: 0; font-size: 11.5px; }
+      .nav-tabs, .toolbar, #btnThemeToggle, #btnPrintDoc, .mm-floating-hint { display: none !important; }
+      .panel { box-shadow: none; border: 1px solid #cbd5e1; break-inside: avoid; }
+      .studio-view.hidden { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- ===================================================================== -->
+    <!-- OFFICIAL DOCUMENT HEADER                                              -->
+    <!-- ===================================================================== -->
+    <header class="panel header-bar">
+      <div style="max-width: 860px;">
+        <div class="eyebrow">
+          <span>PT. Foxconn Technologies Indonesia &bull; Dokumentasi Resmi Sistem</span>
+          <span class="doc-pill">VERSI 2.0 &bull; QA TERVERIFIKASI 47/47 (100%)</span>
+        </div>
+        <h1>Checksheet Management System (CMS) &mdash; Arsitektur &amp; Panduan Operasional</h1>
+        <p class="sub">
+          Dokumentasi resmi lintas divisi yang menjelaskan tujuan sistem, panduan penggunaan per peran (Operator, Leader/Foreman, Admin/QC, dan Tim IT), peta arsitektur 360&deg;, alur proses bisnis, mekanisme Form Builder Unlimited, serta referensi teknis aplikasi.
+        </p>
+      </div>
+      <div class="badge-row">
+        <span class="chip">Diperbarui: 30 Nov 2026</span>
+        <span class="chip chip-primary">11 Modul</span>
+        <span class="chip">13 Alur Bisnis</span>
+        <span class="chip chip-ok">47/47 QA Pass</span>
+        <button type="button" id="btnPrintDoc" class="btn" title="Cetak atau simpan halaman aktif sebagai PDF">Cetak / PDF</button>
+        <button type="button" id="btnThemeToggle" class="btn" title="Ganti tampilan antara mode terang dan gelap">Mode Gelap</button>
+      </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN NAVIGATION (PROGRESSIVE: GENERAL -> ARCHITECTURE -> TECHNICAL)   -->
+    <!-- ===================================================================== -->
+    <nav class="nav-tabs" id="mainNav" aria-label="Navigasi Dokumentasi">
+      <button type="button" data-view="overview" class="nav-pill active">1. Ringkasan &amp; Panduan Peran</button>
+      <button type="button" data-view="mindmap" class="nav-pill">2. Peta Arsitektur Sistem (360&deg;)</button>
+      <button type="button" data-view="flowcharts" class="nav-pill">3. Alur Proses Bisnis (13 Flowchart)</button>
+      <button type="button" data-view="fbdeep" class="nav-pill">4. Panduan &amp; Simulasi Form Builder</button>
+      <button type="button" data-view="directory" class="nav-pill">5. Referensi Teknis (Rute, Migrasi &amp; CLI)</button>
+    </nav>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: EXECUTIVE OVERVIEW, ROLE GUIDE & GLOSSARY                      -->
+    <!-- ===================================================================== -->
+    <section id="view-overview" class="studio-view" style="display:flex;flex-direction:column;gap:14px;">
+      <!-- Executive Summary -->
+      <div class="panel hero-card">
+        <div>
+          <div class="eyebrow">Pengenalan Sistem &bull; Untuk Seluruh Divisi</div>
+          <h2>Apa Itu Checksheet Management System (CMS)?</h2>
+          <p class="sub" style="font-size:13.5px;color:var(--fg);margin-top:4px;max-width:1080px;">
+            <strong>Checksheet Management System (CMS)</strong> adalah aplikasi web terpusat untuk menggantikan lembar pemeriksaan (<em>checksheet</em>) kertas di lantai produksi menjadi pencatatan digital yang terstandarisasi, tervalidasi secara otomatis, dan siap diaudit. Sistem ini mencakup pencatatan <strong>Production</strong>, <strong>Startup</strong>, dan <strong>Foregoing</strong>, pengesahan berjenjang (<strong>Approval Harian &amp; Mingguan</strong>), pencatatan <strong>Form Sosialisasi Dokumen (EC-EG-001)</strong>, pelacakan riwayat <strong>Lot</strong>, ekspor laporan <strong>Excel &amp; PDF</strong> yang presisi sesuai format manual, serta <strong>Dynamic Form Builder</strong> untuk merancang dan merevisi form baru tanpa perlu penulisan ulang kode program.
+          </p>
+        </div>
+
+        <div class="grid-4">
+          <div class="pillar-card">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="pillar-num">1</span>
+              <strong style="font-size:13px;">Form Tanpa Koding &amp; Unlimited</strong>
+            </div>
+            <p class="sub">Admin/QC dapat membuat atau mengimpor form dari file Excel/PDF pabrik secara langsung, mendukung kapasitas parameter tak terbatas (<code>par001..&infin;</code>) serta Blok Sub-Matriks multi-kolom.</p>
+          </div>
+          <div class="pillar-card">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="pillar-num">2</span>
+              <strong style="font-size:13px;">Validasi Real-Time &amp; Anti-Salah Isi</strong>
+            </div>
+            <p class="sub">Auto-Shift otomatis sesuai jam pabrik, batas Min/Max, Preset Varian Chip terpisah dari Model Name, Estafet Shift A&ndash;B&ndash;C anti-tumpang-tindih, Auto-Judgment (&#10004;/&#10006;), dan Mesin Stand By.</p>
+          </div>
+          <div class="pillar-card">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="pillar-num">3</span>
+              <strong style="font-size:13px;">Kendali Revisi, Edit &amp; Sosialisasi</strong>
+            </div>
+            <p class="sub">Isolasi revisi ISO, proteksi edit header berbasis peran (Operator hanya mengoreksi nilai setelah Reject), distribusi <strong>Form Sosialisasi Dokumen (EC-EG-001)</strong>, serta rekam jejak Log Activity.</p>
+          </div>
+          <div class="pillar-card">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="pillar-num">4</span>
+              <strong style="font-size:13px;">Laporan 1:1 Siap Audit</strong>
+            </div>
+            <p class="sub">Tampilan History web, Excel (<code>.xlsx</code>), dan PDF Landscape diselaraskan presisi dengan standar pabrik termasuk <strong>Work Date Shift C (&lt; 08:00 WIB)</strong> &amp; paginasi otomatis tabel lebar.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Role-Based User Guide -->
+      <div class="panel hero-card">
+        <div>
+          <div class="eyebrow">Panduan Praktis Berdasarkan Jabatan</div>
+          <h2>Langkah Kerja Sesuai Peran Anda</h2>
+          <p class="sub">Pilih peran Anda di bawah ini untuk melihat alur tugas sehari-hari yang relevan dengan tanggung jawab Anda di dalam sistem.</p>
+        </div>
+
+        <div class="role-tabs" id="roleTabsContainer"></div>
+        <div class="role-content-box" id="roleContentBox"></div>
+      </div>
+
+      <!-- Comparison of the 3 Checksheet Categories -->
+      <div class="panel hero-card">
+        <div>
+          <div class="eyebrow">Struktur Dokumen Produksi</div>
+          <h2>Perbandingan 3 Kategori Checksheet Utama</h2>
+          <p class="sub">Setiap proses di lantai produksi termasuk ke dalam salah satu dari tiga kategori dokumen berikut:</p>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="doc-table">
+            <thead>
+              <tr>
+                <th style="width:18%;">Kategori</th>
+                <th style="width:26%;">Tujuan Operasional</th>
+                <th style="width:28%;">Pola Pengisian &amp; Tabel</th>
+                <th style="width:28%;">Fitur Khusus &amp; Laporan</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Production</strong><br /><span class="chip chip-primary" style="display:inline-block;margin-top:4px;">Per Lot Produksi</span></td>
+                <td>Mencatat proses pengerjaan setiap Lot dari awal hingga selesai (Qty In/Out, NG, Yield, kondisi mesin).</td>
+                <td>2 tahap: <strong>Process Start</strong> (Shift awal) dan <strong>Process Complete</strong> (bisa lintas shift/operator). Mendukung multi-tabel &amp; matriks sampel (mis. Front/Back).</td>
+                <td>DataTables server-side; Modal detail menampilkan 4 kolom (Operator Start &amp; Finish), sedangkan History &amp; Excel publik menampilkan format ringkas 2 kolom. Kapasitas <strong>Unlimited</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>Startup</strong><br /><span class="chip chip-ok" style="display:inline-block;margin-top:4px;">Kesiapan Mesin Harian</span></td>
+                <td>Memverifikasi kesiapan dan parameter awal mesin sebelum produksi berjalan (Harian atau Per Shift).</td>
+                <td>Tersedia layout <strong>Menurun</strong> (1 hari per kolom) dan <strong>Mendatar</strong>. Mendukung <strong>Estafet Shift A|B|C</strong> (<code>split_abc</code>) serta <strong>Blok Sub-Matriks Multi-Kolom</strong> (mis. 8 kolom &times; 5 baris).</td>
+                <td>Saklar <strong>Mesin Stand By</strong>, aturan <strong>Work Date Shift C</strong> (00:00&ndash;07:59 masuk H-1 + anti double-shift), <strong>Preset Varian Standar</strong>, paginasi Excel otomatis (7 hari / 4 hari per halaman), &amp; kapasitas <strong>Unlimited</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>Foregoing</strong><br /><span class="chip chip-accent" style="display:inline-block;margin-top:4px;">Inspeksi Sampel Awal</span></td>
+                <td>Pemeriksaan presisi sampel awal (seperti posisi X, Y, Z, &theta;, ukuran fisik) sebelum produksi massal dilanjutkan.</td>
+                <td>Tabel <strong>Matriks Grid 2D</strong> multi-baris sampel (<code>par000 = 1..N</code>) dalam satu nomor dokumen.</td>
+                <td>Validasi batas toleransi per sel, kunci edit otomatis, pengajuan Reject dengan alasan wajib, Approval Harian/Mingguan, &amp; kapasitas <strong>Unlimited</strong>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Plain-Language Glossary -->
+      <div class="panel hero-card">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div class="eyebrow">Kamus Istilah Sistem</div>
+            <h2>Glosarium Istilah Pabrik &amp; Aplikasi</h2>
+            <p class="sub">Penjelasan singkat istilah yang sering muncul di layar aplikasi agar mudah dipahami oleh pengguna baru maupun auditor.</p>
+          </div>
+          <input id="glossarySearch" type="text" placeholder="Cari istilah (mis. Estafet, Shift C, Sub-Matriks)..." class="inp" style="min-width:270px;" />
+        </div>
+        <div id="glossaryGrid" class="glossary-grid"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: INTERACTIVE 360° ARCHITECTURE MINDMAP                          -->
+    <!-- ===================================================================== -->
+    <section id="view-mindmap" class="studio-view hidden" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="panel toolbar">
+        <div class="toolbar-group">
+          <input id="mmSearch" type="text" placeholder="Cari modul, fitur, atau komponen..." class="inp" style="min-width:250px;" />
+          <button type="button" id="btnLayoutHalo" class="btn btn-primary">Orbit Seimbang</button>
+          <button type="button" id="btnLayoutStar" class="btn">Radial 360&deg;</button>
+          <button type="button" id="btnPhysicsToggle" class="btn btn-active-toggle" title="Aktifkan atau matikan penyusunan posisi dinamis anti-tumpang-tindih">Tata Letak Dinamis: Aktif</button>
+          <button type="button" id="btnMmExpandAll" class="btn">Buka Semua Cabang</button>
+          <button type="button" id="btnMmCollapseAll" class="btn">Ringkas Cabang</button>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" id="btnZoomOut" class="btn" title="Perkecil Tampilan">&minus;</button>
+          <span id="lblZoom" class="mono" style="min-width:48px;text-align:center;font-weight:700;">84%</span>
+          <button type="button" id="btnZoomIn" class="btn" title="Perbesar Tampilan">+</button>
+          <button type="button" id="btnZoomReset" class="btn">Pusatkan Tampilan</button>
+        </div>
+      </div>
+
+      <div class="mm-grid">
+        <div class="panel mm-stage-wrap" id="mmStageWrap">
+          <svg id="mindmapSvg" width="100%" height="100%" aria-label="Peta Arsitektur Sistem CMS 360 Derajat">
+            <defs>
+              <filter id="nodeGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.16" />
+              </filter>
+            </defs>
+            <g id="mmViewport">
+              <g id="mmCablesLayer"></g>
+              <g id="mmNodesLayer"></g>
+            </g>
+          </svg>
+          <div class="mm-floating-hint">
+            <strong>Panduan Navigasi:</strong> Klik simpul untuk melihat penjelasan di kanan &bull; Geser kanvas atau simpul untuk mengatur posisi &bull; Gulir tetikus untuk Zoom &bull; Klik 2x cabang untuk Buka/Tutup
+          </div>
+        </div>
+
+        <aside class="panel inspector-box" id="mmInspector"></aside>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: BUSINESS PROCESS FLOWCHARTS (12 WORKFLOWS)                     -->
+    <!-- ===================================================================== -->
+    <section id="view-flowcharts" class="studio-view hidden">
+      <div class="fc-layout">
+        <aside class="panel fc-sidebar" id="flowListNav"></aside>
+
+        <div class="panel fc-board-panel">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div id="fcCategoryBadge" class="eyebrow"></div>
+              <h2 id="fcTitle" style="margin:3px 0 0;font-size:16px;font-weight:800;"></h2>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" id="btnFcPrev" class="btn">&larr; Tahap Sebelumnya</button>
+              <button type="button" id="btnFcPlay" class="btn btn-primary">&#9654; Jalankan Presentasi</button>
+              <button type="button" id="btnFcSpeed" class="btn mono">Kecepatan 1x</button>
+              <button type="button" id="btnFcNext" class="btn">Tahap Berikutnya &rarr;</button>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="fc-progress-track">
+              <div id="fcProgressBar" class="fc-progress-fill" style="width:20%;"></div>
+            </div>
+            <span id="fcProgressText" class="mono" style="font-size:12px;font-weight:700;white-space:nowrap;">Tahap 1 / 5</span>
+          </div>
+
+          <!-- Visual Process Diagram -->
+          <div id="fcSnakeBoard" class="snake-stage"></div>
+
+          <!-- Stage Explanation Panel -->
+          <div id="fcStepDetail" class="detail-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 4: FORM BUILDER GUIDE & INTERACTIVE VALIDATION SIMULATION         -->
+    <!-- ===================================================================== -->
+    <section id="view-fbdeep" class="studio-view hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="two-col">
+        <!-- Unlimited Hybrid Parameter Storage Explorer -->
+        <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <div class="eyebrow">Arsitektur Penyimpanan Parameter</div>
+              <h3>Kapasitas Parameter Unlimited (Native + JSON <code>extra_params</code>)</h3>
+              <p class="sub">Klik salah satu kotak slot di bawah untuk memahami bagaimana sistem memetakan parameter ke kolom database secara otomatis.</p>
+            </div>
+            <select id="fbSlotCat" class="inp" style="font-weight:700;">
+              <option value="startup">Startup (par001&ndash;par046 Native + par047..&infin; JSON)</option>
+              <option value="production">Production (par002&ndash;par043 Native + par046..&infin; JSON)</option>
+              <option value="foregoing">Foregoing (par001&ndash;par042 Native + par043..&infin; JSON)</option>
+            </select>
+          </div>
+          <div id="fbSlotStats" class="badge-row"></div>
+          <div id="fbSlotCells" class="slot-grid"></div>
+          <div id="fbSlotReadout" class="detail-box" style="font-size:12.5px;">
+            Klik salah satu kotak <code>parXXX</code> di atas untuk melihat status, proteksi, dan mekanisme penyimpanannya.
+          </div>
+        </div>
+
+        <!-- Interactive Form Validation & Rules Simulation -->
+        <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <div class="eyebrow">Demonstrasi Aturan Validasi</div>
+            <h3>Simulasi Validasi: Preset Varian, Stand By, &amp; Auto-Judgment</h3>
+            <p class="sub">Ubah pilihan atau angka di bawah untuk melihat bagaimana form operator dan tabel History mengevaluasi standar secara konsisten.</p>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:9px;background:var(--bg);border:1px solid var(--border);">
+            <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;">
+              <input type="checkbox" id="fbSimStandby" style="width:16px;height:16px;" />
+              <span>Aktifkan Mode Mesin Stand By (Khusus Startup)</span>
+            </label>
+            <select id="fbSimTargetMode" class="inp">
+              <option value="all">Target Judgment: Semua Parameter (*)</option>
+              <option value="vac">Target Judgment: Hanya Vacuum (par005)</option>
+            </select>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:9px;background:var(--primary-soft);border:1px solid var(--primary);">
+            <div style="font-size:12px;">
+              <strong>Preset Varian Standar</strong>
+              <span class="sub" style="display:block;">Tersimpan di <code>preset_variant</code> (terpisah dari <code>Model Name</code>)</span>
+            </div>
+            <select id="fbSimPreset" class="inp" style="font-weight:700;min-width:210px;">
+              <option value="normal">Normal Chip (Bonding Power: 40 ~ 60)</option>
+              <option value="shrink">Shrink Chip (Bonding Power: 25 ~ 45)</option>
+            </select>
+          </div>
+
+          <div class="two-col" style="gap:10px;">
+            <div>
+              <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">1. Vacuum Pressure (Std: &le; -80 kPa) [par005] *</label>
+              <input id="fbSimVac" type="text" value="-85" class="inp mono" style="width:100%;" />
+            </div>
+            <div>
+              <label id="fbSimPowerLbl" style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">2. Bonding Power (Std: 40 ~ 60) [par009] *</label>
+              <input id="fbSimPower" type="text" value="48" class="inp mono" style="width:100%;" />
+            </div>
+          </div>
+
+          <div>
+            <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Note # [data-is-note="1"] (Opsional &mdash; tidak menghalangi status &#10004; OK)</label>
+            <input id="fbSimNote" type="text" placeholder="Kosongkan atau masukkan catatan..." class="inp" style="width:100%;" />
+          </div>
+
+          <div class="detail-box">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <span style="font-weight:700;">Hasil Auto-Judgment Start Up * (Identik di Input &amp; History):</span>
+              <span id="fbSimOutBadge" class="chip chip-ok">&#10004; (OK)</span>
+            </div>
+            <div id="fbSimOutDesc" class="sub" style="color:var(--fg);"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Supported Factory Form Layout Patterns -->
+      <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <div class="eyebrow">Cakupan Format Dokumen Pabrik</div>
+          <h3>4 Pola Struktur Tabel yang Didukung Penuh Form Builder</h3>
+          <p class="sub">Seluruh variasi format checksheet kertas pabrik telah terakomodasi dari sisi perancangan, pengisian operator, History, hingga cetak Excel/PDF.</p>
+        </div>
+        <div class="grid-4">
+          <div class="pillar-card">
+            <span class="chip chip-primary" style="align-self:flex-start;">Startup Menurun Standar</span>
+            <strong style="font-size:13px;">Hierarki Bertingkat (1&ndash;4 Tingkat)</strong>
+            <p class="sub">Contoh: <code>SL-FT-010</code> (Standard Sample Measurement dengan Holder <code>1..8</code>). Mendukung baris catatan SOP dan pengurutan panah &uarr;/&darr;.</p>
+          </div>
+          <div class="pillar-card">
+            <span class="chip chip-accent" style="align-self:flex-start;">Startup Sub-Matriks Multi-Kolom</span>
+            <strong style="font-size:13px;">Grid Menyamping 1 &amp; 2 Tingkat</strong>
+            <p class="sub">Contoh: <code>SL-WB-002</code> (<code>LD / MS 1 / MS 2 / PD</code> &times; <code>Head A | Head B</code> &times; 5 baris = 40 sel). Tersedia 6 template cepat 1-klik &amp; paginasi Excel otomatis (4 hari/halaman = 32 kolom).</p>
+          </div>
+          <div class="pillar-card">
+            <span class="chip chip-ok" style="align-self:flex-start;">Startup Estafet Shift A|B|C</span>
+            <strong style="font-size:13px;">Kolaborasi 3 Shift 1 Lembar Harian</strong>
+            <p class="sub">Contoh: <code>FF-WB-009</code>. Parameter harian diisi sekali, parameter per-shift dibagi kolom <code>A | B | C</code> berurutan anti-tumpang-tindih. Excel otomatis 21 kolom (7 hari &times; 3 shift).</p>
+          </div>
+          <div class="pillar-card">
+            <span class="chip chip-warn" style="align-self:flex-start;">Mendatar &amp; Matriks Grid 2D</span>
+            <strong style="font-size:13px;">Production Multi-Tabel &amp; Foregoing</strong>
+            <p class="sub">Contoh: <code>SL56-P-LDSM</code> (Front 1..Back 2) &amp; Die Bond Pos X, Y, Z, &theta;. Mendukung penggeseran kolom &larr;/&rarr;, baris sampel dinamis, &amp; kapasitas <code>extra_params</code> tak terbatas.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Complete Catalog of Input Types & Smart Rules -->
+      <div class="panel" style="padding:18px;">
+        <div class="eyebrow">Spesifikasi Elemen Form</div>
+        <h3 style="margin-bottom:12px;">Katalog Tipe Input &amp; Aturan Cerdas Form Builder</h3>
+        <div id="fbTypesGrid" class="types-grid"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 5: TECHNICAL REFERENCE (ROUTES, MIGRATIONS & CLI)                 -->
+    <!-- ===================================================================== -->
+    <section id="view-directory" class="studio-view hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <!-- Full Route Directory -->
+      <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div class="eyebrow">Referensi Endpoint Aplikasi &bull; CodeIgniter 4.5</div>
+            <h3 style="margin:2px 0 0;">Direktori Lengkap Rute, Controller &amp; Perintah CLI</h3>
+          </div>
+          <div class="toolbar-group">
+            <select id="dirModuleFilter" class="inp" style="font-weight:700;">
+              <option value="ALL">Semua Modul</option>
+            </select>
+            <input id="dirSearch" type="text" placeholder="Filter rute, method, atau deskripsi..." class="inp" style="min-width:250px;" />
+            <span id="dirCountBadge" class="chip mono">0 rute</span>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="doc-table">
+            <thead>
+              <tr>
+                <th>Modul</th>
+                <th>Metode</th>
+                <th>URI / Perintah</th>
+                <th>Controller::Method</th>
+                <th>Fungsi &amp; Peran</th>
+              </tr>
+            </thead>
+            <tbody id="dirTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Database Migrations & QA Standards -->
+      <div class="two-col">
+        <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <div class="eyebrow">Standar Perubahan Skema Database</div>
+            <h3>Migrasi Database Utama (<code>app/Database/Migrations/</code>)</h3>
+            <p class="sub">Setiap penambahan tabel atau kolom wajib dibuatkan file migrasi CI4 sebelum dijalankan ke server agar sinkron antar lingkungan (pengembangan &amp; produksi).</p>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th>File Migrasi Terbaru</th>
+                  <th>Ringkasan Perubahan Skema</th>
+                </tr>
+              </thead>
+              <tbody id="migrationTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <div class="eyebrow">Operasional Server &amp; Jaminan Mutu (QA)</div>
+            <h3>Perintah CLI Resmi &amp; Cakupan Pengujian Otomatis</h3>
+            <p class="sub">Sistem dilengkapi perintah CLI standar untuk migrasi, penutupan batch mingguan otomatis, serta 47 skenario uji Blackbox menyeluruh.</p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:9px;" id="cliGuideList"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="doc-footer">
+      <strong>PT. Foxconn Technologies Indonesia</strong> &mdash; Checksheet Management System (CMS) Official System Documentation &bull; Versi 2.0 (30 November 2026) &bull; Dapat diakses Admin melalui menu <code>Dokumentasi</code> di samping <code>Form Builder</code> maupun shortcut di dalam <code>Form Builder</code>, serta dapat dibuka/dibagikan ke seluruh divisi via URL <code>/documentation</code> atau dibuka langsung secara offline.
+    </footer>
+  </div>
+  <script>
+    // =========================================================================
+    // 1. TAB 1 DATA: ROLE-BASED OPERATIONAL GUIDE & GLOSSARY
+    // =========================================================================
+    const ROLE_GUIDES = [
+      {
+        id: "operator",
+        title: "Operator Produksi",
+        subtitle: "Pengisian harian checksheet & tanda tangan Form Sosialisasi",
+        summary: "Operator menggunakan menu Input untuk mengisi checksheet mesin dan lot produksi secara digital, memantau perbaikan data di Operations, serta menandatangani daftar hadir Form Sosialisasi Dokumen (EC-EG-001).",
+        menus: ["Input", "Operations (Production / Startup / Foregoing)", "Form Sosialisasi (EC-EG-001)", "History"],
+        steps: [
+          { title: "Masuk & Auto-Shift Otomatis", desc: "Login dengan akun/ID karyawan. Di menu Input, sistem otomatis mengisi Shift aktif berdasarkan jam pabrik (07:01–15:40 A, 15:41–23:20 B, 23:21–07:00 C), sementara Emp. ID otomatis menarik Nama, Position, dan Group." },
+          { title: "Pilih Dokumen & Mesin", desc: "Pilih berurutan 1. Device → 2. Process → 3. Machine No (dan Model Name/Lot No bila diperlukan). Jika form memiliki Preset Varian (mis. tipe chip), pilih varian di dropdown atas tabel; batas Min/Max langsung menyesuaikan tanpa mengubah Model Name." },
+          { title: "Isi Parameter & Perhatikan Warna", desc: "Ketik nilai hasil ukur. Jika warna kotak berubah merah, artinya angka berada di luar standar toleransi dan Judgment otomatis menjadi ✖ (NG). Untuk Startup saat mesin tidak beroperasi, cukup aktifkan saklar 'Mesin Stand By'." },
+          { title: "Aturan Khusus Startup Estafet (A | B | C)", desc: "Pada form per-shift (Estafet A-B-C), parameter harian cukup diisi sekali oleh shift pertama. Shift berikutnya cukup mengisi kolom gilirannya; sistem otomatis mengunci kolom shift yang sudah terisi agar tidak saling menimpa." },
+          { title: "Koreksi Data Reject & Kunci Header", desc: "Data Startup/Foregoing yang sudah tersimpan dikunci dari edit langsung. Klik 'Ajukan Reject' beserta alasan wajib; setelah disetujui Reject, form Edit terbuka dengan header transaksi tetap terkunci aman oleh sistem (operator hanya mengoreksi nilai parameter)." },
+          { title: "Tanda Tangan Form Sosialisasi (EC-EG-001)", desc: "Buka menu Form Sosialisasi saat ada sosialisasi Work Instruction/OPL/QC Plan baru, lalu klik tombol tanda tangan peserta pada dokumen terkait agar kehadiran tercatat digital dengan cap waktu." }
+        ]
+      },
+      {
+        id: "approver",
+        title: "Leader / Foreman / Supervisor",
+        subtitle: "Verifikasi checksheet, koreksi header, & konfirmasi Form Sosialisasi",
+        summary: "Pimpinan lini memeriksa hasil pemeriksaan operator, menyetujui Reject dan dapat mengoreksi header transaksi bila diperlukan, melakukan pengesahan mingguan, serta mengonfirmasi Form Sosialisasi (Section Head).",
+        menus: ["Approval → Daily / Startup", "Approval → Pusat Approval Checksheet", "Form Sosialisasi (EC-EG-001)", "Operations & History"],
+        steps: [
+          { title: "Verifikasi Harian & Kelola Reject", desc: "Buka menu Approval → Daily / Startup untuk memeriksa checksheet harian. Pilih 'Approve' jika sah, 'Reject' bila operator perlu memperbaiki nilai parameter, atau 'Bypass' sesuai ketentuan resmi." },
+          { title: "Hak Koreksi Penuh Header Saat Edit", desc: "Berbeda dengan operator reguler, Leader/Foreman/Supervisor dan Admin memiliki akses untuk mengoreksi Date, Shift (A/B/C), Model, Lot, Machine, dan identitas Operator pada form Edit checksheet bila ditemukan salah input header." },
+          { title: "Pantau Batch Mingguan (Cut-Off Senin 06:59)", desc: "Setiap Senin pukul 06:59 WIB sistem menutup periode minggu berjalan dan merangkumnya ke menu Approval → Pusat Approval Checksheet." },
+          { title: "Cek Daftar Mesin & Pengesahan Serentak", desc: "Periksa daftar mesin aktif per proses dan gunakan 'Sync Production' bila perlu, lalu lakukan pengesahan mingguan sehingga Emp. ID pemeriksa dan jabatan tampil pada baris 'Checked' di History & Excel." },
+          { title: "Kelola & Konfirmasi Form Sosialisasi (EC-EG-001)", desc: "Di menu Form Sosialisasi, buat pengumuman sosialisasi dokumen, tambahkan/stempel peserta Sequence Training, lakukan konfirmasi Section Head, dan tandai pengembalian ke Doc Control." },
+          { title: "Cetak Laporan Audit Excel & PDF", desc: "Unduh laporan checksheet (.xlsx / PDF Landscape) dari menu History maupun formulir EC-EG-001 (.pdf via Dompdf / Print View) yang siap diaudit." }
+        ]
+      },
+      {
+        id: "admin",
+        title: "Admin / QC / Process Engineer",
+        subtitle: "Master Data, Form Builder, Sosialisasi, & Dokumentasi Sistem",
+        summary: "Admin dan tim QC mengelola master referensi, merancang/mengimpor format checksheet secara visual melalui Form Builder tanpa perubahan kode, mengelola revisi ISO, serta mengakses Dokumentasi Sistem dari navbar Admin.",
+        menus: ["Form Builder", "Dokumentasi (Navbar Admin)", "Form Sosialisasi (EC-EG-001)", "Master Data & Cleansing"],
+        steps: [
+          { title: "Akses Dokumentasi & 4 Pilar Master Data", desc: "Akses dokumentasi resmi langsung melalui menu 'Dokumentasi' di sebelah Form Builder (khusus Admin) atau tombol shortcut di dalam Form Builder. Pastikan Device, Process, Machine (filter cascading), & Model terdaftar rapi." },
+          { title: "Impor Otomatis dengan Smart Import", desc: "Di Form Builder, klik 'Smart Import' dan unggah file checksheet asli pabrik (.xls, .xlsx, .csv, atau .pdf). Sistem mendeteksi hierarki hingga 4 tingkat (mis. SL-FT-010) maupun Blok Sub-Matriks 2-tingkat (mis. SL-WB-002) lengkap dengan Preview." },
+          { title: "Rancang Manual, Sub-Matriks & Unlimited Slot", desc: "Tambah/edit parameter berjenjang, aktifkan 'Blok Sub-Matriks Menyamping' (6 template cepat 1-klik), atur Estafet A|B|C atau Preset Varian Standar. Kapasitas parameter tidak terbatas (par001..∞)." },
+          { title: "Uji di Live Preview & Naikkan Revisi ISO", desc: "Simulasikan input & tabel History di 'Live Preview 2 Tab' tanpa menyentuh transaksi asli, lalu gunakan 'Naikkan Revisi' saat ada pembaruan standar agar transaksi lama tetap terisolasi aman." },
+          { title: "Terbitkan Form Sosialisasi Dokumen (EC-EG-001)", desc: "Setelah menerbitkan revisi dokumen baru, buat Form Sosialisasi pada menu Form Sosialisasi untuk melacak tanda tangan peserta, konfirmasi Section Head, hingga Return Doc Control." },
+          { title: "Audit Log & Cleansing Shift C", desc: "Pantau seluruh riwayat aksi melalui Log Activity, dan gunakan menu Cleansing (dengan pratinjau aman) untuk normalisasi penulisan mesin serta penyelarasan work_date Shift C (< 08:00 WIB)." }
+        ]
+      },
+      {
+        id: "it",
+        title: "Tim IT / Developer",
+        subtitle: "Arsitektur CI4, Multi-DB, Migrasi, Workdate, & Automated QA",
+        summary: "Tim IT menjaga stabilitas server CodeIgniter 4.5, sinkronisasi migrasi skema database, penjadwalan cronjob mingguan, konsistensi helper workdate/extra_params, dan verifikasi regresi via suite Blackbox Testing.",
+        menus: ["app/Database/Migrations/", "app/Libraries/", "php spark migrate", "php spark test:blackbox"],
+        steps: [
+          { title: "Arsitektur Multi-DB & Modul Sosialisasi", desc: "Aplikasi berjalan pada CodeIgniter 4.5 (MySQL utama + SQL Server .130 tbempinfa ber-fallback aman) serta dilengkapi modul Form Sosialisasi (Socialization.php, 2 tabel relasional, & ekspor PDF via Dompdf)." },
+          { title: "Hybrid Unlimited & Workdate Helper Terpusat", desc: "ExtraParamsHelper memetakan kolom fisik + JSON extra_params tanpa batas; workdate_helper.php menyatukan getAutoShift(), calculateWorkDate() (< 08:00 Shift C + anti double-shift), getWorkDateSql(), dan normalizeChecksheetData()." },
+          { title: "Kebijakan Wajib Migrasi Database", desc: "Setiap perubahan skema database wajib dibuatkan file migrasi di app/Database/Migrations/ (termasuk Socialization, Preset Variant, & ExtraParams) dan dijalankan via 'php spark migrate'." },
+          { title: "Engine Layout & Export Presisi", desc: "SubMatrixHelper, ExcelGenerator, PdfGenerator, SmartFormImporter, dan HardcodeGenerator berbagi definisi struktur tree yang sama agar tampilan Visual Builder, Input, History, Excel (.xlsx), dan PDF konsisten 1:1." },
+          { title: "Cronjob Cut-Off Mingguan", desc: "Jadwalkan CLI 'php index.php cronjob closeweeklydata' setiap Senin pukul 06:59 WIB untuk menutup dan membentuk batch approval mingguan secara otomatis." },
+          { title: "Regresi Otomatis 47/47 Blackbox Test", desc: "Jalankan 'php spark test:blackbox' setelah setiap pembaruan kode. Runner menguji 47 skenario (Smoke Test & Thinker) termasuk Unlimited par050, Sub-Matriks 8×5, Estafet A-B-C, Work Date Shift C, dan dokumentasi publik." }
+        ]
+      }
+    ];
+
+    const GLOSSARY_ITEMS = [
+      { term: "Work Date Shift C (H-1 < 08:00 WIB)", tag: "Aturan Waktu Pabrik", desc: "Transaksi Shift C yang diinput antara pukul 00:00 hingga 07:59 WIB (sampai serah terima shift) otomatis dicatat ke tanggal operasional hari sebelumnya (H-1), dengan proteksi anti double-shift jika tanggal input dipilih mundur secara eksplisit." },
+      { term: "Auto-Shift Otomatis (getAutoShift)", tag: "Portal Input", desc: "Penentuan shift kerja awal otomatis dari jam komputer: Shift A (07:01–15:40), Shift B (15:41–23:20), dan Shift C (23:21–07:00) yang langsung menyinkronkan form Estafet saat halaman dimuat." },
+      { term: "Form Sosialisasi Dokumen (EC-EG-001)", tag: "Dokumentasi & Training", desc: "Modul pencatatan sosialisasi perubahan dokumen (QC Plan, Work Instruction, OPL, Record/Form/LPCS) lengkap dengan tanda tangan peserta/stempel trainer, konfirmasi Section Head, Return Doc Control, & cetak PDF." },
+      { term: "Kontrol Edit Header Berbasis Peran", tag: "Keamanan & Audit", desc: "Saat memperbaiki checksheet Reject, Operator reguler hanya dapat mengoreksi parameter ukur (header Date/Shift/Model/Lot/Mesin terkunci), sedangkan Leader/Foreman/SPV dan Admin dapat mengoreksi header transaksi." },
+      { term: "Estafet Shift A | B | C (split_abc)", tag: "Startup Per-Shift", desc: "Mekanisme kolaborasi 3 shift dalam 1 lembar harian. Parameter harian diisi sekali, sedangkan parameter per-shift dibagi menjadi 3 kolom giliran (A → B → C) dengan kuncian otomatis agar input antar shift tidak tumpang tindih." },
+      { term: "Preset Varian Standar", tag: "Standar Dinamis", desc: "Pilihan varian (mis. tipe chip) di atas tabel form yang secara otomatis mengganti batas Min/Max parameter terkait. Tersimpan pada kolom tersendiri (preset_variant) sehingga tidak menimpa kolom Model Name." },
+      { term: "Blok Sub-Matriks Menyamping", tag: "Form Builder", desc: "Sub-tabel multi-kolom (1 atau 2 tingkat header, mis. LD/MS1/MS2/PD dengan Head A|B) di dalam form Startup Menurun. Saat diekspor ke Excel, sistem otomatis membagi halaman (mis. 4 hari × 8 kolom = 32 kolom data/halaman)." },
+      { term: "Kapasitas Parameter Unlimited (extra_params)", tag: "Arsitektur Data", desc: "Skema penyimpanan hybrid: parameter awal tetap disimpan di kolom native parXXX untuk kompatibilitas penuh dengan data lama, sementara parameter di atas batas fisik otomatis disimpan dalam JSON extra_params tanpa batas jumlah." },
+      { term: "Auto-Judgment (✔ / ✖)", tag: "Validasi Otomatis", desc: "Kolom kesimpulan otomatis yang menilai seluruh parameter (atau parameter terpilih via Checklist Target Evaluasi). Jika terdapat minimal satu nilai di luar batas (merah), hasil Judgment di Input maupun History otomatis menjadi ✖ (NG)." },
+      { term: "Mode Mesin Stand By", tag: "Khusus Startup", desc: "Saklar khusus saat mesin tidak beroperasi/idle. Mengisi seluruh parameter secara otomatis menjadi '-', melepas kewajiban input angka, mengatur Note # menjadi 'Mesin Stand By', dan mengosongkan Judgment menjadi '-'." },
+      { term: "Isolasi Revisi ISO & Mode Arsip", tag: "Audit Compliance", desc: "Setiap transaksi membawa nomor revisi dokumen saat dibuat. Ketika Admin menaikkan revisi, transaksi lama tetap tampil pada format revisi lama tanpa tercampur, dan struktur revisi lama dapat dilihat atau dipulihkan kapan saja." },
+      { term: "Smart Form Importer", tag: "Otomasi Builder", desc: "Mesin pembaca otomatis file checksheet pabrik (.xls, .xlsx, .csv, .pdf) di Form Builder untuk membentuk struktur hierarki hingga 4 tingkat maupun Blok Sub-Matriks secara instan disertai pratinjau sebelum simpan." }
+    ];
+
+    // =========================================================================
+    // 2. TAB 2 DATA: 11 RADIAL ARCHITECTURE MODULES (UPDATED TO V2.0)
+    // =========================================================================
+    const BRANCH_COLORS = [
+      "#0284c7", // Dynamic Form Builder
+      "#0d9488", // Portal Input Checksheet
+      "#2563eb", // Operasional Production
+      "#059669", // Operasional Startup
+      "#4f46e5", // Operasional Foregoing
+      "#0891b2", // Form Sosialisasi (EC-EG-001)
+      "#7c3aed", // Authentication & Hak Akses
+      "#d97706", // Master Data (4 Pilar)
+      "#e11d48", // Approval Harian & Mingguan
+      "#ea580c", // History, Excel & PDF
+      "#65a30d"  // Lot History, Cleansing & QA
+    ];
+
+    const MINDMAP_TREE = {
+      id: "root",
+      label: "Checksheet Management System",
+      role: "Core Platform (CodeIgniter 4.5)",
+      audience: "Seluruh Divisi (Produksi, QC, Engineering, IT)",
+      color: "#0284c7",
+      desc: "Sistem terintegrasi digitalisasi checksheet Production, Startup, dan Foregoing dengan Dynamic Form Builder Unlimited, Smart Importer, Approval berjenjang, serta pelaporan Excel & PDF 1:1.",
+      expanded: true,
+      children: [
+        {
+          id: "m_fb", label: "Dynamic Form Builder", role: "FormBuilder + SubMatrixHelper + SmartFormImporter",
+          audience: "Admin / QC / Process Engineer",
+          desc: "Pusat perancangan dan pengelolaan revisi form tanpa penulisan kode: mendukung kapasitas parameter Unlimited, Smart Import Excel/PDF, Blok Sub-Matriks Multi-Kolom, Preset Varian, Estafet A-B-C, Live Preview, dan Hardcode Compiler.",
+          expanded: true,
+          children: [
+            { id: "fb_smart", label: "Smart Import Excel/CSV/PDF", role: "SmartFormImporter::parseFile()", audience: "Admin / QC", desc: "Mengekstrak langsung file checksheet pabrik (.xls, .xlsx, .csv, .pdf) termasuk hierarki 4 tingkat (SL-FT-010, FF-WB-009) & Blok Sub-Matriks 2-tingkat (SL-WB-002 8×5 = 40 sel) dengan pratinjau sebelum disimpan." },
+            { id: "fb_engines", label: "4 Engine & Sub-Matriks", role: "form_builder_visual.php + SubMatrixHelper", audience: "Admin / QC", desc: "Mendukung Startup Menurun (termasuk Blok Sub-Matriks menyamping 1–2 tingkat & 6 template cepat), Startup Mendatar, Production Multi-Tabel, dan Foregoing Matriks Grid 2D." },
+            { id: "fb_slots", label: "Slot Unlimited (extra_params)", role: "ExtraParamsHelper + saveTreeParameter()", audience: "Admin / IT", desc: "Kapasitas parameter tidak terbatas (par001..∞) melalui skema Hybrid Native + JSON extra_params, tetap memproteksi kolom sistem Production (par001, 008, 009, 044, 045) & anti-duplikasi." },
+            { id: "fb_rules", label: "Preset Varian & Shift Rules", role: "savePresetConfig() + shift_rule", audience: "Admin / QC", desc: "Konfigurasi dropdown Preset Varian non-destruktif (tersimpan terpisah di preset_variant), aturan shift (all, shift_a/b/c, Estafet split_abc), Wajib (*), dan Checklist Target Evaluasi Auto-Judgment." },
+            { id: "fb_rev", label: "Revisi ISO, Preview & Hardcode", role: "upRevisi() + previewForm() + HardcodeGenerator", audience: "Admin / QC / IT", desc: "Live Preview 2 Tab (Input & History), Clone 3 tingkat, Export/Import CSV, kunci transaksi lama saat Naik Revisi, pemulihan arsip, serta kompilasi kode PHP statis yang lulus php -l." }
+          ]
+        },
+        {
+          id: "m_input", label: "Portal Input Checksheet", role: "Input.php + form_input_dynamic.php",
+          audience: "Operator Produksi",
+          desc: "Halaman kerja utama operator di lantai produksi untuk pengisian checksheet tervalidasi secara real-time.",
+          expanded: true,
+          children: [
+            { id: "in_auto", label: "Autofill & Auto-Shift Jam", role: "GET /home/ajaxAutofill + getAutoShift()", audience: "Operator", desc: "Menarik Nama, Position, & Group otomatis via Emp. ID sekaligus mengisi Shift otomatis sesuai jam pabrik (07:01–15:40 A, 15:41–23:20 B, 23:21–07:00 C)." },
+            { id: "in_var", label: "Standar Model & Preset Varian", role: "GET /form-builder/render-input", audience: "Operator", desc: "Menyesuaikan batas Min/Max secara otomatis berdasarkan Model Name maupun dropdown Preset Varian tanpa mencemari nilai Model Name." },
+            { id: "in_val", label: "Validasi Real-Time & Stand By", role: "Client Validator + applyStandbyMode()", audience: "Operator", desc: "Indikator merah Min/Max & Dual Range, rumus NG/Yield, kuncian Isi Salah Satu, Auto-Judgment ✔/✖, live update Estafet saat ganti Shift, & saklar Mesin Stand By." }
+          ]
+        },
+        {
+          id: "m_prod", label: "Operasional Production", role: "Production.php + ProductionModel",
+          audience: "Operator / Leader / QC",
+          desc: "Pencatatan proses produksi 2 tahap (Start dan Finish lintas shift) dengan performa DataTables server-side dan dukungan parameter Unlimited.",
+          expanded: false,
+          children: [
+            { id: "pr_start", label: "Tahap 1: Process Start", role: "POST /production", audience: "Operator Shift Awal", desc: "Mencatat Operator Start (empid, shift, group), Time IN (par008), parameter awal (termasuk extra_params), dan status 'Process Start'." },
+            { id: "pr_fin", label: "Tahap 2: Finish Lintas Shift", role: "POST /production/update", audience: "Operator Shift Akhir", desc: "Mencatat Operator Finish (empid2, shift2, group2), Time OUT (par009), Qty Output/NG/Yield, dan mengubah status ke 'Process Complete'." },
+            { id: "pr_det", label: "Modal 4 Kolom & DataTables", role: "GET /productions/history/{n}", audience: "Semua Pengguna", desc: "DataTables server-side ribuan baris; modal detail menampilkan lengkap 4 kolom (Start & Finish), sedangkan History publik tampil ringkas 2 kolom." }
+          ]
+        },
+        {
+          id: "m_start", label: "Operasional Startup", role: "Startup.php + StartupModel",
+          audience: "Operator / Foreman / QC",
+          desc: "Pemeriksaan kesiapan awal mesin per hari atau per shift, mencakup Estafet A-B-C, Blok Sub-Matriks 8×5, Work Date Shift C, dan penguncian koreksi.",
+          expanded: false,
+          children: [
+            { id: "st_estafet", label: "Estafet A-B-C & Anti-Tabrakan", role: "GET /startup/estafet-state", audience: "Operator 3 Shift", desc: "Kolaborasi 3 shift dalam 1 lembar harian: kolom shift terisi terkunci otomatis, shift berikutnya langsung terbuka meski operator lupa mengganti dropdown Shift." },
+            { id: "st_save", label: "Simpan Unlimited & Shift C", role: "POST /startup", audience: "Operator", desc: "Menyimpan par001..par046 native + par047..∞ via extra_params JSON, serta aturan Work Date Shift C (00:00–07:59 masuk ke H-1 & anti double-shift)." },
+            { id: "st_lock", label: "Kunci Edit & Ajukan Reject", role: "POST /startup/request-reject/{n}", audience: "Operator / Foreman", desc: "Dokumen tersimpan dikunci dari edit sepihak; operator ajukan Reject ber-alasan wajib & saat Edit header terkunci bagi Operator (Non-Operator bisa koreksi header)." }
+          ]
+        },
+        {
+          id: "m_fore", label: "Operasional Foregoing", role: "Foregoing.php + ForegoingModel",
+          audience: "Operator / QC",
+          desc: "Pemeriksaan sampel presisi awal (seperti Die Bond Pos X, Y, Z, θ) berbasis matriks multi-baris dengan kapasitas parameter Unlimited.",
+          expanded: false,
+          children: [
+            { id: "fg_save", label: "Matriks Multi-Baris Unlimited", role: "POST /foregoing", audience: "Operator", desc: "Menyimpan N baris sampel sekaligus (par000 = 1..N, par001..par042 native + par043..∞ extra_params) dalam satu nomor dokumen." },
+            { id: "fg_edit", label: "Detail, Reject & Perbaikan", role: "GET /foregoing/history/{n}", audience: "Operator / Foreman", desc: "Menampilkan tabel matriks 2D utuh, mekanisme pengajuan Reject beralasan wajib, serta kontrol edit header sesuai peran." }
+          ]
+        },
+        {
+          id: "m_sos", label: "Form Sosialisasi (EC-EG-001)", role: "Socialization.php + Dompdf",
+          audience: "Seluruh Pengguna / Sec. Head / Doc Control",
+          desc: "Pencatatan digital sosialisasi dokumen perubahan standar (QC Plan, Work Instruction, OPL, LPCS) lengkap dengan daftar hadir, tanda tangan digital, konfirmasi Section Head, Return Doc Control, & cetak PDF.",
+          expanded: false,
+          children: [
+            { id: "sos_crud", label: "Buat & Kelola Sosialisasi", role: "GET/POST /sosialisasi/*", audience: "Leader / Foreman / Admin", desc: "Pembuatan formulir EC-EG-001 (Doc. No, Subject, Originator, Effective/DRF Date, Metode Direct/Sequence Training, Model, & Lot) serta penambahan daftar peserta via lookup Emp. ID." },
+            { id: "sos_sign", label: "Tanda Tangan & Stempel Peserta", role: "signSelf() & stampRecipient()", audience: "Operator / Trainer", desc: "Peserta menandatangani langsung (tanda tangan mandiri) atau distempel oleh trainer/admin dengan pencatatan waktu & Emp. ID penandatangan." },
+            { id: "sos_pdf", label: "Konfirmasi Sec. Head, Doc Control & PDF", role: "confirmSectionHead(), returnDocControl(), exportPdf()", audience: "Sec. Head / Doc Control", desc: "Konfirmasi resmi Section Head (Non-Operator/Admin), pencatatan pengembalian ke Doc Control, serta tampilan cetak & unduh PDF via Dompdf." }
+          ]
+        },
+        {
+          id: "m_auth", label: "Autentikasi & Akses", role: "Auth.php + Routes.php",
+          audience: "Seluruh Pengguna",
+          desc: "Manajemen akses multi-database (MySQL lokal + SQL Server karyawan .130), pembagian peran, proteksi sesi AJAX, serta Dokumentasi Sistem.",
+          expanded: false,
+          children: [
+            { id: "au_login", label: "Login Multi-DB & Peran", role: "POST /login (Auth::login)", audience: "Semua Pengguna", desc: "Validasi akun ke MySQL users dan SQL Server .130 tbempinfa dengan pesan kegagalan aman serta penetapan peran Operator/Approver/Admin." },
+            { id: "au_guard", label: "Guard Sesi AJAX & Role", role: "FormBuilder::__construct() + HTTP 401", audience: "Admin / IT", desc: "Fallback aman saat koneksi .130 tidak aktif serta respon JSON HTTP 401 rapi apabila sesi Admin habis saat menggunakan Form Builder." },
+            { id: "au_docs", label: "Portal Dokumentasi Sistem", role: "Menu Admin + GET /documentation", audience: "Seluruh Divisi", desc: "Menu navigasi Dokumentasi tampil khusus Admin di sebelah Form Builder beserta tombol di dalam Form Builder; URL /documentation tetap terbuka untuk dibagikan ke seluruh divisi." }
+          ]
+        },
+        {
+          id: "m_master", label: "Master Data (4 Pilar)", role: "Device, Process, Machine, ModelData",
+          audience: "Admin / QC / Engineer",
+          desc: "Fondasi data referensi hierarkis yang mengendalikan filter berjenjang 3 tingkat dan standar toleransi di seluruh modul aplikasi.",
+          expanded: true,
+          children: [
+            { id: "ms_dev", label: "Master Device", role: "Device.php (/device/*)", audience: "Admin", desc: "Pengelolaan kode & nama Device beserta penyiapan direktori layout secara otomatis." },
+            { id: "ms_prc", label: "Master Process", role: "Process.php (/process/*)", audience: "Admin / QC", desc: "Pengelolaan kode proses, nomor dokumen (Doc. No), nomor revisi aktif, tanggal berlaku, dan filter berjenjang." },
+            { id: "ms_mch", label: "Master Machine (Cascading)", role: "Machine.php (/machine/*)", audience: "Admin / Engineer", desc: "Pengelolaan nomor mesin dengan filter seragam (Device → Process → Kode Proses), auto-uppercase, dan pencegahan duplikasi." },
+            { id: "ms_mdl", label: "Master Model & Standar JSON", role: "ModelData.php (/model/*)", audience: "Admin / QC", desc: "Penyimpanan standards_json (batas Min/Max & status Aktif/OFF per titik ukur) termasuk auto-register model." }
+          ]
+        },
+        {
+          id: "m_app", label: "Approval Harian & Mingguan", role: "Approval.php + Cronjob.php",
+          audience: "Leader / Foreman / Supervisor",
+          desc: "Sistem pengesahan dokumen berjenjang harian dan kompilasi batch mingguan mengikuti jam operasional pabrik.",
+          expanded: false,
+          children: [
+            { id: "ap_day", label: "Approval Harian & Reject", role: "GET/POST /approve", audience: "Leader / Foreman / SPV", desc: "Pemeriksaan harian Startup & Foregoing dengan aksi Approve, Reject (membuka form Edit operator), atau Bypass resmi." },
+            { id: "ap_wk", label: "Pusat Approval Mingguan", role: "GET /approval/weekly", audience: "Foreman / Supervisor", desc: "Rekap batch per proses per minggu, pengecekan daftar mesin aktif (getWeeklyMachines), tombol Sync Production, dan pengesahan serentak." },
+            { id: "ap_cron", label: "Cut-Off Senin 06:59 WIB", role: "Cronjob::closeWeeklyData", audience: "Server / IT", desc: "Penutupan otomatis periode mingguan setiap hari Senin pukul 06:59 WIB sesuai jadwal kerja pabrik." }
+          ]
+        },
+        {
+          id: "m_hist", label: "History, Excel & PDF", role: "History.php + ExcelGenerator + PdfGenerator",
+          audience: "Semua Pengguna & Auditor",
+          desc: "Pusat pelaporan audit dengan isolasi revisi ketat dan keselarasan tampilan 1:1 antara layar web, Excel, dan PDF.",
+          expanded: true,
+          children: [
+            { id: "hi_rev", label: "Isolasi Revisi & Baris Varian", role: "History::filterDataByRevisi()", audience: "QC / Auditor", desc: "Mengunci transaksi agar tampil sesuai revisi dokumennya dan menampilkan baris khusus Preset Varian Chip (terpisah dari Model Name)." },
+            { id: "hi_red", label: "Evaluasi Merah → Judgment ✖", role: "history_table_dynamic.php", audience: "QC / Auditor", desc: "Memvalidasi ulang Min/Max, satuan_opsi, Preset Varian, & Dual Range (termasuk extra_params); satu sel merah otomatis mengubah Judgment menjadi ✖." },
+            { id: "hi_exp", label: "Excel Auto-Pagination & PDF", role: "ExcelGenerator + PdfGenerator", audience: "Manajemen / Auditor", desc: "Ekspor 1:1 ke .xlsx (otomatis 21 kolom untuk Estafet A-B-C, atau 4 hari × 8 kolom = 32 kolom data/halaman untuk Sub-Matriks) serta PDF Landscape." }
+          ]
+        },
+        {
+          id: "m_util", label: "Lot History, Cleansing & QA", role: "LotHistory, Cleansing, BlackboxTest",
+          audience: "Manajemen / QC / IT",
+          desc: "Pelacakan jejak Lot lintas proses, jejak audit aktivitas, pemeliharaan kebersihan data, dan pengujian kualitas otomatis.",
+          expanded: false,
+          children: [
+            { id: "ut_lot", label: "Dashboard Lot & Log Activity", role: "GET /home & /log-activity", audience: "Semua Pengguna / Admin", desc: "Pemantauan perjalanan nomor Lot lintas proses di /home serta pencatatan lengkap seluruh aktivitas di /log-activity." },
+            { id: "ut_cln", label: "Cleansing Mesin & Shift C", role: "Cleansing.php (/cleansing/*)", audience: "Admin / IT", desc: "Mode pratinjau aman sebelum eksekusi normalisasi penulisan nomor mesin dan penyelarasan tanggal kerja Shift C." },
+            { id: "ut_qa", label: "Automated QA (47/47 PASS)", role: "php spark test:blackbox", audience: "Tim IT / QA", desc: "Pengujian otomatis 47 skenario (Smoke Test & Thinker) mencakup seluruh modul, Unlimited par050, Sub-Matriks 8×5, Estafet, dan Smart Import." }
+          ]
+        }
+      ]
+    };
+
+    MINDMAP_TREE.children.forEach((mod, idx) => {
+      const col = BRANCH_COLORS[idx % BRANCH_COLORS.length];
+      mod.color = col;
+      (mod.children || []).forEach(ch => { ch.color = col; ch.parentModId = mod.id; });
+    });
+
+    // =========================================================================
+    // 3. TAB 3 DATA: 13 BUSINESS PROCESS FLOWCHARTS (BUSINESS + TECHNICAL VIEW)
+    // =========================================================================
+    const SYSTEM_FLOWS = [
+      {
+        id: "f1", cat: "FORM BUILDER • ALUR 1",
+        name: "1. Pemuatan Dokumen, Auto-Parser, & 4 Engine Visual Builder",
+        steps: [
+          { actor: "Admin / QC", title: "Pilih Filter 3 Tingkat", badge: "UI form_builder.php", biz: "Admin memilih Device, nama Process, dan tipe dokumen (Production / Startup / Foregoing), lalu menekan tombol Load Form.", db: "device, proses" },
+          { actor: "Keamanan Sesi", title: "Validasi Hak Akses Admin", badge: "POST /form-builder/load", biz: "Sistem memastikan pengguna berhak mengedit struktur form. Jika sesi telah berakhir saat bekerja, layar memberi pemberitahuan login yang rapi.", db: "Session + ensureSchemaColumns()" },
+          { actor: "Manajer Revisi", title: "Muat Daftar Revisi Aktif & Arsip", badge: "FormBuilder::loadForm()", biz: "Sistem menampilkan revisi dokumen yang sedang berlaku sekaligus daftar revisi lama (arsip) jika ingin dilihat kembali.", db: "form_revisions" },
+          { actor: "Auto-Parser", title: "Ekstrak Struktur Awal (Jika Kosong)", badge: "parseSingleProcess()", biz: "Untuk dokumen lama yang belum pernah masuk Form Builder, sistem secara otomatis membaca layout HTML sebelumnya termasuk Catatan SOP.", db: "app/Views/layout/... (Read-Only)" },
+          { actor: "Engine Pohon & Slot", title: "Susun Pohon & Mode Unlimited", badge: "buildTree() + computeSlotStats()", biz: "Sistem menyusun seluruh hierarki parameter dan menampilkan jumlah kolom yang terpakai dalam mode kapasitas Unlimited.", db: "form_parameters" },
+          { actor: "Visual Builder", title: "Tampilkan Kanvas Visual Interaktif", badge: "form_builder_visual.php", biz: "Layar merender tabel visual sesuai jenis dokumen: Startup Menurun (+ Sub-Matriks), Startup Mendatar, Production Multi-Tabel, atau Foregoing Matriks 2D.", db: "DOM #visualBuilderContainer" }
+        ]
+      },
+      {
+        id: "f2", cat: "FORM BUILDER • ALUR 2",
+        name: "2. Smart Import Dokumen Pabrik (Excel/CSV/PDF) & Blok Sub-Matriks",
+        steps: [
+          { actor: "Admin / QC", title: "Unggah File Asli Pabrik", badge: "POST /form-builder/parse-upload", biz: "Admin cukup mengunggah file lembar checksheet resmi dari kantor (.xls, .xlsx, .csv, atau .pdf) langsung di modal Smart Import.", db: "SmartFormImporter::parseFile()" },
+          { actor: "Deteksi Cerdas", title: "Identifikasi Hierarki & Sub-Matriks", badge: "detectSubMatrix() + parseTree()", biz: "Sistem membaca gabungan sel (merge) untuk mengenali struktur bertingkat hingga 4 level (mis. SL-FT-010 Holder 1–8) maupun Sub-Matriks 2-tingkat (mis. SL-WB-002 8×5 = 40 sel).", db: "PhpSpreadsheet / Smalot PDFParser" },
+          { actor: "Pratinjau Interaktif", title: "Review & Koreksi Sebelum Simpan", badge: "Modal Smart Preview", biz: "Hasil pembacaan ditampilkan lengkap (nama item, standar, tipe input, sub-matriks, dan catatan SOP) agar Admin dapat meninjau atau menyempurnakan sebelum disimpan.", db: "Client-Side Preview State" },
+          { actor: "Konfigurasi Sub-Matriks", title: "Atur Template Cepat / Min-Max Sel", badge: "matrix_config (1–2 Tingkat)", biz: "Jika ingin merancang manual, Admin cukup mengaktifkan toggle Blok Sub-Matriks, memilih dari 6 template cepat 1-klik, dan menyamakan batas Min/Max antar sel.", db: "form_parameters.matrix_config" },
+          { actor: "Simpan Struktur", title: "Terapkan ke Revisi Aktif", badge: "POST /form-builder/apply-upload", biz: "Struktur disimpan dalam satu transaksi ke revisi aktif dengan alokasi otomatis slot parXXX tanpa batas jumlah parameter.", db: "form_parameters + form_revisions" }
+        ]
+      },
+      {
+        id: "f3", cat: "FORM BUILDER • ALUR 3",
+        name: "3. Pengelolaan Parameter Berjenjang & Penyimpanan Hybrid Unlimited",
+        steps: [
+          { actor: "Admin / QC", title: "Tambah, Ubah, atau Geser Urutan", badge: "save-tree / param-move", biz: "Admin dapat menggeser urutan item 1 klik menggunakan tombol panah (↑/↓ atau ←/→) atau membuka modal pohon untuk menyusun induk, sub-item, hingga anak.", db: "UI Modal #modalForm" },
+          { actor: "Aturan Validasi", title: "Tetapkan Tipe, Min/Max & Judgment", badge: "12 Tipe & Smart Rules", biz: "Atur tipe input, batas Min/Max, Rentang Ganda, Multi-Satuan, Wajib Diisi (*), jadwal Shift (all/A/B/C/Estafet), serta Checklist Target Evaluasi Auto-Judgment.", db: "serializeNodeCard() JSON" },
+          { actor: "Proteksi Slot", title: "Cegah Duplikasi & Lindungi Kolom Sistem", badge: "validateTreeKolomDb()", biz: "Sistem mencegah dua parameter memakai kode kolom kembar dan melindungi 5 kolom sistem Production (par001, par008 Time IN, par009 Time OUT, par044, par045).", db: "Slot Validation Guard" },
+          { actor: "Alokasi Unlimited", title: "Pemetaan Native + JSON extra_params", badge: "ExtraParamsHelper::packForSave()", biz: "Parameter hingga batas fisik tersimpan di kolom native parXXX; parameter tambahan (mis. par047..par050+) otomatis tersimpan dan terbaca kembali melalui JSON extra_params.", db: "form_parameters + extra_params" },
+          { actor: "Sinkronisasi & Audit", title: "Sinkron Matriks 2D & Catat Log", badge: "syncForegoingColumnCells()", biz: "Pada tabel matriks Foregoing, perubahan batas di kolom header otomatis diterapkan ke semua baris sampel, dan seluruh perubahan dicatat ke Log Activity.", db: "form_parameters + log_activity" }
+        ]
+      },
+      {
+        id: "f4", cat: "FORM BUILDER • ALUR 4",
+        name: "4. Live Preview 2 Tab, Clone 3 Tingkat, CSV, & Hardcode Compiler",
+        steps: [
+          { actor: "Uji Input", title: "Tab 1: Simulasi Layar Operator", badge: "GET /form-builder/preview", biz: "Admin dapat mencoba mengetik nilai valid/merah, menguji Preset Varian, Sub-Matriks, maupun saklar Mesin Stand By secara aman tanpa menyimpan ke data produksi.", db: "Read-Only Simulation" },
+          { actor: "Uji Laporan", title: "Tab 2: Simulasi Tabel History", badge: "buildSampleHistoryRows()", biz: "Sistem membangkitkan data contoh realistis sesuai spesifikasi (termasuk batas negatif, satuan opsi, dan Sub-Matriks) untuk melihat hasil akhir laporan History.", db: "Read-Only Simulation" },
+          { actor: "Duplikasi Cepat", title: "Clone Struktur dari Proses Lain", badge: "POST /form-builder/clone-from", biz: "Mempercepat pembuatan form mesin serupa: pilih sumber lewat filter 3 tingkat, seluruh pohon parameter & SOP disalin dengan penyesuaian kode slot otomatis.", db: "form_revisions + form_parameters" },
+          { actor: "Impor / Ekspor CSV", title: "Kelola Massal via File CSV", badge: "exportCsv() & importCsv()", biz: "Unduh struktur parameter lengkap (termasuk kolom matrix_config & karakter ✔/✖/θ/μm) atau unggah CSV untuk memperbarui massal.", db: "form_parameters" },
+          { actor: "Kompilator PHP", title: "Ekspor Kode Hardcode Siap Pakai", badge: "HardcodeGenerator::generateAll()", biz: "Jika tim IT memerlukan file view statis mandiri, sistem menghasilkan kode PHP Input & History yang terverifikasi bebas error sintaks (php -l).", db: "Pure PHP Output / Download" }
+        ]
+      },
+      {
+        id: "f5", cat: "FORM BUILDER • ALUR 5",
+        name: "5. Siklus Hidup Revisi Dokumen ISO & Pemulihan Arsip",
+        steps: [
+          { actor: "Admin / QC", title: "Inisiasi Kenaikan Revisi Dokumen", badge: "POST /form-builder/up-revisi", biz: "Ketika standar kualitas atau nomor revisi dokumen berubah, Admin menekan 'Naikkan Revisi' agar format baru tidak mengganggu catatan historis sebelumnya.", db: "Trigger upRevisi()" },
+          { actor: "Penguncian Riwayat", title: "Kunci Transaksi ke Revisi Lama", badge: "Freeze Historical Revisions", biz: "Seluruh data transaksi sebelumnya pada proses tersebut dipastikan memiliki stempel revisi lama sehingga arsip audit tidak pernah bergeser.", db: "startup, production, foregoing" },
+          { actor: "Pembentukan Revisi Baru", title: "Gandakan Pohon, SOP, Varian & Layout", badge: "Clone Revision Metadata", biz: "Nomor revisi di Master Process naik, revisi baru dibuat, dan seluruh parameter, Preset Varian, Sub-Matriks, serta Catatan SOP disalin sebagai titik awal.", db: "proses, form_revisions, form_parameters" },
+          { actor: "Inspeksi Arsip", title: "Lihat Struktur Revisi Terdahulu", badge: "#fbRevisionSelect", biz: "Kapan saja dibutuhkan untuk audit, Admin dapat memilih revisi terdahulu di dropdown untuk meninjau persis bagaimana format form pada masa lalu.", db: "POST /form-builder/load" },
+          { actor: "Pemulihan Struktur", title: "Salin Arsip ke Revisi Aktif", badge: "POST /form-builder/restore-revisi", biz: "Jika diperlukan, struktur dari revisi arsip tertentu dapat dipulihkan ke revisi aktif dengan satu klik tanpa menghapus catatan arsip lama.", db: "form_revisions, form_parameters" }
+        ]
+      },
+      {
+        id: "f6", cat: "KEAMANAN & AKSES • ALUR 6",
+        name: "6. Login Multi-Database (.130 + MySQL), Peran Pengguna, & Autofill",
+        steps: [
+          { actor: "Pengguna", title: "Masuk Melalui Halaman Login", badge: "GET /login (Auth::index)", biz: "Karyawan membuka aplikasi dan memasukkan ID/username serta kata sandi. Pengguna yang sudah login langsung diarahkan ke Dashboard.", db: "CI4 Session" },
+          { actor: "Verifikasi Ganda", title: "Autentikasi MySQL & Server Karyawan", badge: "POST /login (Auth::login)", biz: "Sistem memverifikasi akun ke tabel users lokal maupun database karyawan SQL Server (.130) dengan pesan penolakan seragam yang aman.", db: "MySQL users + SQLSrv tbempinfa" },
+          { actor: "Penetapan Peran", title: "Atur Menu Sesuai Jabatan", badge: "Session Role Binding", biz: "Menu otomatis menyesuaikan jabatan: Operator melihat Input & Operations; Leader/Foreman/SPV melihat Approval; Admin melihat Master Data & Form Builder; semua melihat Dokumentasi.", db: "Session (empid, positionid, isadmin)" },
+          { actor: "Autofill Cepat", title: "Isi Otomatis Identitas di Form Input", badge: "GET /home/ajaxAutofill", biz: "Saat mengetik atau memindai Emp. ID di form checksheet, Nama, Jabatan, Shift, dan Group terisi otomatis; tetap berfungsi aman walau server .130 sedang offline.", db: "EmpModel + Safe Fallback" }
+        ]
+      },
+      {
+        id: "f7", cat: "PORTAL INPUT • ALUR 7",
+        name: "7. Pengisian Checksheet, Auto-Shift, Preset Varian & Stand By",
+        steps: [
+          { actor: "Operator", title: "Pilih Dokumen, Mesin & Auto-Shift", badge: "GET /input + getAutoShift()", biz: "Operator memilih Device, Process, dan Machine No. Sistem otomatis mengisi Shift aktif dari jam saat ini (A/B/C), menampilkan panduan SOP, & menyesuaikan kolom Model/Lot.", db: "device, proses, machine_list" },
+          { actor: "Standar Dinamis", title: "Terapkan Standar Model / Preset Varian", badge: "preset_variant vs model", biz: "Saat Preset Varian (mis. tipe chip) dipilih, batas Min/Max parameter terkait langsung berubah. Nilai varian disimpan di kolom terpisah sehingga tidak menimpa Model Name.", db: "form_revisions.preset_config + model_list" },
+          { actor: "Validasi Real-Time", title: "Deteksi Nilai NG & Auto-Judgment", badge: "Client-Side Validator", biz: "Setiap angka yang diketik langsung dibandingkan dengan Min/Max, Dual Range, atau satuan opsi. Nilai melampaui batas ditandai merah dan mengubah Judgment menjadi ✖.", db: "DOM Validation Engine" },
+          { actor: "Kondisi Khusus", title: "Saklar Mesin Stand By (Startup)", badge: "applyStandbyMode()", biz: "Apabila mesin sedang idle/tidak beroperasi, mengaktifkan saklar Stand By otomatis mengisi semua parameter '-', mengisi Note 'Mesin Stand By', dan mengosongkan Judgment.", db: "Standby Form State" },
+          { actor: "Penyimpanan", title: "Simpan Transaksi & Hitung Work Date", badge: "POST /production | /startup | /foregoing", biz: "Data parameter (native maupun extra_params Unlimited), preset_variant, dan tanggal kerja operasional disimpan rapi ke database.", db: "production / startup / foregoing" }
+        ]
+      },
+      {
+        id: "f8", cat: "OPERASIONAL STARTUP • ALUR 8",
+        name: "8. Pengisian Estafet Per-Shift (A → B → C) & Live Update Shift",
+        steps: [
+          { actor: "Sinkronisasi Status", title: "Cek Status Lembar Harian Mesin", badge: "GET /startup/estafet-state", biz: "Saat operator memilih mesin dan tanggal pada form Estafet, sistem langsung memeriksa shift mana (A, B, atau C) yang sudah terisi pada hari kerja tersebut.", db: "startup (group by number / work_date)" },
+          { actor: "Giliran Shift A", title: "Shift Pertama Isi Harian + Kolom A", badge: "POST /startup (estafet_slot=A)", biz: "Operator pertama mengisi parameter harian (diisi sekali) serta kolom Shift A (beserta Preset Varian chip-nya), lalu langsung klik Submit tanpa menunggu Shift B dan C.", db: "startup (row slot A)" },
+          { actor: "Live Switch Shift", title: "Perubahan Shift Otomatis Perbarui Form", badge: "onShiftChange() Live Sync", biz: "Jika form sudah terbuka lalu operator mengganti dropdown Shift di bagian atas, tampilan kolom aktif & penguncian parameter per-shift langsung menyesuaikan seketika.", db: "DOM Estafet Controller" },
+          { actor: "Proteksi Anti-Tabrakan", title: "Shift B & C Lanjut Tanpa Menimpa", badge: "estafet_slot=B / C", biz: "Saat operator berikutnya membuka form, nilai Shift A langsung terlihat (terkunci aman). Bahkan jika operator lupa mengganti dropdown Shift, sistem tetap mengarahkan ke giliran berikutnya.", db: "startup (row slot B & C)" },
+          { actor: "Laporan 21 Kolom", title: "Tampil Utuh A|B|C di History & Excel", badge: "History + ExcelGenerator", biz: "Di layar History dan file Excel, satu hari tampil utuh 3 kolom (A, B, C) lengkap dengan baris Varian Chip & Operator per shift (7 hari = 21 kolom presisi tanpa offside).", db: "history_table_dynamic + .xlsx" }
+        ]
+      },
+      {
+        id: "f9", cat: "OPERASIONAL PRODUCTION • ALUR 9",
+        name: "9. Siklus Production 2 Tahap (Process Start → Finish Lintas Shift)",
+        steps: [
+          { actor: "Operator Shift Awal", title: "Tahap 1: Input Process Start", badge: "POST /production", biz: "Saat lot mulai diproses, operator mencatat data awal, Time IN (par008), dan identitas Operator Start; dokumen berstatus 'Process Start'.", db: "production (par001=1..N, extra_params)" },
+          { actor: "Monitoring Lini", title: "Pantau di Production Control", badge: "GET /production/datatable", biz: "Seluruh lot yang berjalan maupun selesai ditampilkan cepat melalui DataTables server-side; modal detail menampilkan lengkap 4 kolom (Start & Finish).", db: "show_finish_cols = true" },
+          { actor: "Operator Shift Akhir", title: "Tahap 2: Finish Lintas Shift", badge: "POST /production/update", biz: "Saat lot selesai (bisa oleh shift/operator berbeda), operator mengisi Qty Output (menghitung NG & Yield otomatis), Time OUT (par009), dan identitas Operator Finish.", db: "production (empid2, shift2, group2)" },
+          { actor: "Pelaporan Publik", title: "Tampilan Ringkas di History & Export", badge: "GET /history/data", biz: "Untuk menjaga kerapian standar audit, tabel History publik, Excel, dan PDF merangkum tampilan menjadi 2 kolom Operator dengan Time OUT tetap akurat dari par009.", db: "show_finish_cols = false" }
+        ]
+      },
+      {
+        id: "f10", cat: "KONTROL KUALITAS • ALUR 10",
+        name: "10. Work Date Shift C, Penguncian Edit, Permintaan Reject & Koreksi Peran",
+        steps: [
+          { actor: "Aturan Shift C", title: "Penentuan Tanggal Kerja (< 08:00 WIB)", badge: "calculateWorkDate()", biz: "Jika pengisian dilakukan oleh Shift C pada pukul 00:00 hingga 07:59 WIB, tanggal kerja (work_date) otomatis dicatat mundur 1 hari (H-1) dengan proteksi anti double-shift untuk tanggal input lampau.", db: "startup / foregoing.work_date" },
+          { actor: "Kunci Audit", title: "Proteksi Edit Sepihak Operator", badge: "Ownership & Lock Guard", biz: "Demi mencegah manipulasi pasca-pengisian, operator reguler tidak dapat langsung mengubah checksheet yang sudah tersimpan sebelum mendapat status Reject.", db: "Startup::edit() / Foregoing::edit()" },
+          { actor: "Permintaan Koreksi", title: "Operator Ajukan Reject + Alasan Wajib", badge: "POST /*/request-reject/{n}", biz: "Jika terjadi kesalahan ketik, operator menekan tombol 'Ajukan Reject' dan wajib menuliskan alasannya. Permintaan langsung muncul di antrean Approval Foreman.", db: "markRejectRequested()" },
+          { actor: "Perbaikan Terkendali", title: "Koreksi Parameter & Kunci Header Peran", badge: "isRegularOperator() + $canEditHeader", biz: "Setelah Reject, Operator dapat memperbaiki nilai parameter sementara header (Date/Shift/Model/Lot/Mesin) terkunci aman; Non-Operator (Leader/Foreman/Admin) dapat ikut mengoreksi header bila perlu.", db: "buildOperatorFormPayload() + edit*.php" }
+        ]
+      },
+      {
+        id: "f11", cat: "PENGESAHAN • ALUR 11",
+        name: "11. Approval Harian Berjenjang & Penutupan Batch Mingguan",
+        steps: [
+          { actor: "Leader / Foreman / SPV", title: "Verifikasi Checksheet Harian", badge: "GET /approve → POST /approve", biz: "Pimpinan lini meninjau data pemeriksaan harian Startup & Foregoing lalu memberikan keputusan Approve, Reject, atau Bypass resmi.", db: "startup, foregoing, production" },
+          { actor: "Penjadwalan Senin", title: "Penutupan Otomatis Senin 06:59 WIB", badge: "CLI cronjob/closeweeklydata", biz: "Setiap hari Senin pukul 06:59 WIB, tugas terjadwal menutup rekap minggu berjalan dan menyusunnya ke tabel batch approval mingguan.", db: "weekly_approvals" },
+          { actor: "Verifikasi Batch", title: "Periksa Daftar Mesin & Sync Production", badge: "GET /approval/weekly", biz: "Approver memeriksa ringkasan per proses, mengecek daftar mesin aktif pada minggu tersebut, dan menekan 'Sync Production' bila ada lot tambahan.", db: "getWeeklyMachines() + syncProduction()" },
+          { actor: "Pengesahan Resmi", title: "Tanda Tangan Digital Batch Mingguan", badge: "POST /approval/processWeekly", biz: "Pengesahan satu klik menandai seluruh dokumen minggu tersebut telah diperiksa, dan menampilkan ID pemeriksa serta jabatan pada baris Checked di laporan.", db: "histFormatCheckedEmpId()" }
+        ]
+      },
+      {
+        id: "f12", cat: "AUDIT & PELAPORAN • ALUR 12",
+        name: "12. History Anti-Bocor Revisi, Export Excel/PDF, Cleansing, & QA",
+        steps: [
+          { actor: "Pengguna / Auditor", title: "Filter Riwayat & Pilih Revisi", badge: "GET /history & /history/revisions", biz: "Pengguna menyaring laporan berdasarkan rentang tanggal, Device, Process, Mesin, Model, Lot, serta nomor Revisi dokumen.", db: "History::getRevisions()" },
+          { actor: "Evaluasi Ulang", title: "Isolasi Revisi & Koreksi Merah → ✖", badge: "filterDataByRevisi() + histIsLeafValueNg()", biz: "Sistem memisahkan data antar revisi secara ketat dan mengevaluasi ulang seluruh nilai (native & extra_params): satu sel merah otomatis menandai Judgment menjadi ✖.", db: "history_table_dynamic.php" },
+          { actor: "Ekspor Dokumen", title: "Cetak Excel (.xlsx) & PDF Landscape", badge: "exportExcel & exportPDF", biz: "Mengonversi tabel dinamis (termasuk Sub-Matriks 32-kolom/halaman, Estafet 21-kolom, baris Varian, dan warna merah NG) ke file Excel & PDF siap audit.", db: "ExcelGenerator + PdfGenerator" },
+          { actor: "Cleansing & QA", title: "Pemeliharaan Data & 47 Uji Otomatis", badge: "/cleansing/* & spark test:blackbox", biz: "Tersedia pratinjau pembersihan data mesin/Shift C serta 47 skenario pengujian Blackbox otomatis (47/47 PASS) untuk menjamin keandalan aplikasi.", db: "Cleansing.php + BlackboxTest.php" }
+        ]
+      },
+      {
+        id: "f13", cat: "DOKUMENTASI & TRAINING • ALUR 13",
+        name: "13. Siklus Form Sosialisasi Dokumen (EC-EG-001), Tanda Tangan & PDF",
+        steps: [
+          { actor: "Originator / Leader / Admin", title: "Buat Form Sosialisasi Baru", badge: "GET /sosialisasi/create → POST /store", biz: "Membuat formulir EC-EG-001 dengan jenis dokumen (QC Plan, Work Instruction, OPL, LPCS), No. Dokumen, Subject, tanggal efektif/DRF, metode training, Model, & Lot.", db: "socialization_forms (status=OPEN)" },
+          { actor: "Trainer / Admin", title: "Tambah Daftar Peserta Sosialisasi", badge: "POST /sosialisasi/recipient/add/{id}", biz: "Memasukkan daftar karyawan peserta beserta working group (WG) secara cepat dengan autofill nama melalui endpoint lookup Emp. ID.", db: "socialization_recipients + lookup-emp" },
+          { actor: "Peserta / Trainer", title: "Tanda Tangan Mandiri & Stempel Hadir", badge: "POST /sosialisasi/sign/{id} & stamp", biz: "Karyawan menandatangani sosialisasi langsung dari akun masing-masing, atau Trainer/Admin melakukan stempel hadir beserta timestamp resmi.", db: "socialization_recipients (is_signed=1)" },
+          { actor: "Section Head (Non-Operator)", title: "Konfirmasi Section Head", badge: "POST /sosialisasi/confirm/{id}", biz: "Pimpinan seksi / Non-Operator / Admin memverifikasi keterlaksanaan sosialisasi dan memberikan konfirmasi resmi Section Head.", db: "confirmed_by_empid, confirmed_at" },
+          { actor: "Doc Control & Audit", title: "Return Doc Control & Cetak PDF", badge: "POST /return-doc/{id} & GET /pdf/{id}", biz: "Mencatat pengembalian arsip ke Document Control dan menghasilkan cetakan formulir EC-EG-001 versi Print Browser maupun unduhan PDF (Dompdf).", db: "return_doc_control_at + Dompdf" }
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 4. TAB 4 DATA: FORM BUILDER CATALOG & UNLIMITED SLOT CONFIG
+    // =========================================================================
+    const FB_INPUT_TYPES = [
+      { code: "number", title: "1. Angka (Number)", desc: "Validasi batas_min/max (termasuk nilai negatif seperti -80 kPa), desimal, Rentang Ganda (Dual Range), Multi-Satuan (satuan_opsi), serta rumus otomatis NG & Yield." },
+      { code: "dropdown_ok_ng", title: "2. Dropdown OK / NG", desc: "Menyesuaikan simbol otomatis per kategori: ✔ / ✖ (Startup Menurun), V / X (Startup Mendatar), dan OK / NG (Production & Foregoing)." },
+      { code: "dropdown_custom", title: "3. Dropdown Custom", desc: "Pilihan bebas dipisahkan koma (mis. V = GOOD, A = Adjust, CP = Change Part, WP = Waiting Part)." },
+      { code: "auto_judgment", title: "4. Judgment Otomatis (✔ / ✖)", desc: "Kolom kesimpulan otomatis yang memantau seluruh parameter (*) atau parameter tertentu via Checklist Target Evaluasi. Otomatis ✖ jika ada nilai merah." },
+      { code: "sub_matrix", title: "5. Blok Sub-Matriks Menyamping", desc: "Grid multi-kolom 1 atau 2 tingkat (Group → Sub-Kolom, mis. SL-WB-002 8 kolom × 5 baris = 40 sel) di dalam Startup Menurun, dilengkapi 6 template cepat & auto-pagination Excel." },
+      { code: "time & date", title: "6 & 7. Time & Date Picker", desc: "Input jam:menit (HH:MM) dan tanggal (YYYY-MM-DD) yang otomatis menyesuaikan menjadi '-' saat mode Mesin Stand By diaktifkan." },
+      { code: "text & textarea", title: "8 & 9. Teks & Catatan Panjang", desc: "Input 1 baris atau multi-baris; kolom bernama Note/Catatan otomatis mendapat atribut data-is-note='1' untuk pengisian otomatis keterangan Stand By." },
+      { code: "header_only", title: "10. Teks Statis / Spesifikasi", desc: "Menampilkan teks keterangan standar di dalam sel tabel tanpa kotak input (mis. kriteria tetap pada tabel Burn-In)." },
+      { code: "shift_rule / split_abc", title: "Aturan: Jadwal Shift & Estafet A|B|C", desc: "Mengatur apakah parameter diisi semua shift (all), shift tertentu (shift_a/b/c), atau dibagi 3 kolom kolaboratif Estafet A → B → C (split_abc) anti-tumpang-tindih." },
+      { code: "preset_config", title: "Aturan: Preset Varian Standar", desc: "Dropdown pilihan varian (mis. tipe chip) dengan label kustom di atas tabel. Non-destruktif saat dimatikan, tersimpan terpisah di preset_variant, dan tampil di History/Excel." },
+      { code: "is_required", title: "Aturan: Wajib Diisi (*)", desc: "Menampilkan tanda bintang merah & validasi HTML5 required di form operator, serta otomatis dinonaktifkan ketika Mesin Stand By menyala." },
+      { code: "is_exclusive & standar_dinamis", title: "Aturan: Isi Salah Satu & Standar Dinamis", desc: "'Isi Salah Satu' mengunci kolom pasangan saat satu sisi diisi; 'Standar Dinamis' mengubah batas Min tabel berdasarkan pilihan spesifikasi di atas." }
+    ];
+
+    const FB_SLOTS = {
+      startup: {
+        start: 0, nativeMax: 46, overflowSample: [47, 48, 49, 50],
+        res: { 0: "Nomor Urut Blok Dokumen (par000 — dikelola sistem)" },
+        note: "par001–par046 tersimpan langsung di kolom fisik tabel startup; par047 ke atas (∞) otomatis disimpan dalam kolom JSON extra_params dan di-hydrate kembali saat dibaca."
+      },
+      production: {
+        start: 1, nativeMax: 45, overflowSample: [46, 47, 48, 49],
+        res: {
+          1: "Nomor Blok Sampel (par001 = 1..N)",
+          8: "Waktu Mulai Proses / Time IN (par008)",
+          9: "Waktu Selesai Proses / Time OUT (par009)",
+          44: "Status Approval Dokumen (par044)",
+          45: "Status Process Start / Complete (par045)"
+        },
+        note: "5 slot sistem dikunci keras; par002–par043 (bebas 40 kolom) tersimpan di kolom fisik tabel production; par046 ke atas (∞) otomatis masuk JSON extra_params."
+      },
+      foregoing: {
+        start: 0, nativeMax: 42, overflowSample: [43, 44, 45, 46],
+        res: { 0: "Nomor Baris Sampel Matriks (par000 = 1..N)" },
+        note: "par001–par042 tersimpan langsung di kolom fisik tabel foregoing; par043 ke atas (∞) otomatis disimpan dalam kolom JSON extra_params tanpa batas."
+      }
+    };
+
+    // =========================================================================
+    // 5. TAB 5 DATA: COMPLETE ROUTES, MIGRATIONS & CLI REFERENCE
+    // =========================================================================
+    const FULL_DIRECTORY = [
+      ["Dokumentasi", "GET", "/documentation & /docs", "FormBuilder::blueprintStudio", "Portal Dokumentasi Resmi Sistem (menu Admin di sebelah Form Builder + shortcut Form Builder; URL dapat dibagikan ke seluruh divisi)"],
+      ["Dokumentasi", "GET", "/form-builder/blueprint-studio", "FormBuilder::blueprintStudio", "Alias kompatibilitas menuju Dokumentasi Resmi Sistem"],
+      ["Authentication", "GET", "/ & /login", "Auth::index", "Halaman login utama & redirect otomatis ke /home bila sesi aktif"],
+      ["Authentication", "POST", "/login", "Auth::login", "Autentikasi ke MySQL users & SQL Server .130 tbempinfa"],
+      ["Authentication", "GET", "/logout", "Auth::logout", "Penghapusan sesi login & kembali ke /login"],
+      ["Authentication", "GET", "/forbidden", "Auth::forbidden", "Halaman informasi pembatasan hak akses"],
+      ["Authentication", "GET", "/auth/cek_role", "Auth::cek_role", "Diagnostik koneksi database karyawan sekunder (.130)"],
+      ["Form Builder", "GET", "/form-builder", "FormBuilder::index", "Halaman utama Visual Form Builder, Revision Manager, & Smart Import"],
+      ["Form Builder", "GET", "/form-builder/get-processes", "FormBuilder::getProcesses", "Daftar proses per Device (memisahkan Startup Menurun vs Mendatar)"],
+      ["Form Builder", "POST", "/form-builder/load", "FormBuilder::loadForm", "Muat Visual Builder, auto-parser HTML, daftar revisi, & statistik slot Unlimited"],
+      ["Form Builder", "POST", "/form-builder/save-tree", "FormBuilder::saveTreeParameter", "Simpan pohon parameter rekursif + Blok Sub-Matriks + proteksi slot sistem"],
+      ["Form Builder", "POST", "/form-builder/save", "FormBuilder::saveParameter", "Alias penyimpanan parameter menuju saveTreeParameter"],
+      ["Form Builder", "POST", "/form-builder/param-move", "FormBuilder::moveParameter", "Geser urutan kolom/item 1 klik (panah ←/→ atau ↑/↓)"],
+      ["Form Builder", "POST", "/form-builder/delete", "FormBuilder::deleteParameter", "Hapus parameter beserta seluruh sub-parameter turunannya"],
+      ["Form Builder", "POST", "/form-builder/parse-upload", "FormBuilder::parseUpload", "Smart Import tahap 1: baca file .xls/.xlsx/.csv/.pdf pabrik & tampilkan Preview"],
+      ["Form Builder", "POST", "/form-builder/apply-upload", "FormBuilder::applyParsedUpload", "Smart Import tahap 2: terapkan hasil Preview (termasuk Sub-Matriks) ke revisi aktif"],
+      ["Form Builder", "POST", "/form-builder/save-preset-config", "FormBuilder::savePresetConfig", "Simpan konfigurasi Preset Varian Standar (non-destruktif & label dropdown kustom)"],
+      ["Form Builder", "POST", "/form-builder/save-sop-note", "FormBuilder::saveSopNote", "Simpan Catatan SOP bawah tabel & mode layout"],
+      ["Form Builder", "POST", "/form-builder/add-table", "FormBuilder::addTable", "Tambah blok tabel baru (Mendatar, Matriks Grid 2D, atau Menurun)"],
+      ["Form Builder", "POST", "/form-builder/delete-table", "FormBuilder::deleteTable", "Hapus satu blok tabel berdasarkan table_index"],
+      ["Form Builder", "POST", "/form-builder/row-save", "FormBuilder::saveMatrixRow", "Tambah/ubah baris sampel matriks Foregoing (X, Y, Z, θ)"],
+      ["Form Builder", "POST", "/form-builder/row-delete", "FormBuilder::deleteMatrixRow", "Hapus baris sampel matriks & urutkan ulang suffix"],
+      ["Form Builder", "POST", "/form-builder/row-move", "FormBuilder::moveMatrixRow", "Geser urutan baris sampel matriks ke atas/bawah"],
+      ["Form Builder", "GET", "/form-builder/preview", "FormBuilder::previewForm", "Live Preview 2 Tab: Simulasi Form Operator & Simulasi Tabel History"],
+      ["Form Builder", "POST", "/form-builder/clone-from", "FormBuilder::cloneFromProcess", "Clone struktur pohon & SOP dari proses lain (filter 3 tingkat + remap slot)"],
+      ["Form Builder", "POST", "/form-builder/up-revisi", "FormBuilder::upRevisi", "Kunci transaksi lama & bentuk revisi baru lengkap dengan parameter, Preset, & SOP"],
+      ["Form Builder", "POST", "/form-builder/restore-revisi", "FormBuilder::restoreRevision", "Pulihkan struktur revisi arsip kembali ke revisi aktif terbaru"],
+      ["Form Builder", "GET", "/form-builder/export-csv", "FormBuilder::exportCsv", "Ekspor struktur parameter revisi ke CSV UTF-8 BOM (termasuk matrix_config)"],
+      ["Form Builder", "POST", "/form-builder/import-csv", "FormBuilder::importCsv", "Impor struktur parameter CSV mode Regenerate Total maupun Append"],
+      ["Form Builder", "GET", "/form-builder/export-hardcode", "FormBuilder::exportHardcode", "Generate & unduh file PHP statis Input & History (mendukung Sub-Matriks)"],
+      ["Form Builder", "GET/POST", "/form-builder/render-input", "FormBuilder::renderOperatorForm", "Render HTML form dinamis untuk halaman Input Operator"],
+      ["Dashboard & Input", "GET", "/home", "LotHistory::index", "Dashboard utama pelacakan riwayat Lot lintas proses"],
+      ["Dashboard & Input", "GET", "/input", "Input::index", "Portal pengisian checksheet operator (Production, Startup, Foregoing)"],
+      ["Dashboard & Input", "GET", "/input/note-form/(:any)", "Input::formStandard", "Ambil catatan kriteria SOP standar proses"],
+      ["Dashboard & Input", "GET/POST", "/home/ajaxAutofill", "Home::ajaxAutofill", "Autofill identitas operator dari Employee ID dengan fallback aman"],
+      ["Dashboard & Input", "GET", "/log-activity", "LogActivity::index", "Tabel rekam jejak audit seluruh aktivitas sistem"],
+      ["Production", "GET", "/production & /production/datatable", "Production::index / datatable", "Monitoring Production Control berbasis Server-Side DataTables"],
+      ["Production", "POST", "/production & /production/update", "Production::createProduction", "Simpan Tahap 1 (Process Start) & Tahap 2 (Finish lintas shift + extra_params)"],
+      ["Production", "GET", "/production/edit/(:num) & /productions/history/(:num)", "Production::edit / productionByNumber", "Form penyelesaian & modal detail 4 kolom Production"],
+      ["Production", "DELETE", "/production/(:num)", "Production::deleteProduction", "Hapus transaksi Production"],
+      ["Startup", "GET", "/startup & /startup/history/(:num)", "Startup::index / startupByNumber", "Daftar & detail vertikal Startup (mendukung Sub-Matriks & Unlimited parXXX)"],
+      ["Startup", "GET", "/startup/estafet-state", "Startup::estafetState", "Ambil status pengisian Estafet A|B|C harian mesin (anti-tumpang-tindih & live sync)"],
+      ["Startup", "POST", "/startup, /create, /update", "Startup::createStartup", "Simpan Startup reguler maupun Estafet (native + extra_params + preset_variant + Shift C)"],
+      ["Startup", "POST", "/startup/request-reject/(:num)", "Startup::requestReject", "Pengajuan permintaan Reject disertai alasan wajib dari operator"],
+      ["Startup", "GET", "/startup/edit/(:num)", "Startup::edit", "Form perbaikan Startup (terbuka bagi operator setelah status Reject)"],
+      ["Foregoing", "GET", "/foregoing & /foregoing/history/(:num)", "Foregoing::index / History", "Monitoring & detail matriks 2D Foregoing"],
+      ["Foregoing", "POST", "/foregoing, /create, /update", "Foregoing::createForegoing", "Simpan multi-baris matriks Foregoing (native + extra_params Unlimited)"],
+      ["Foregoing", "POST", "/foregoing/request-reject/(:num)", "Foregoing::requestReject", "Pengajuan permintaan Reject Foregoing ke antrean Approval"],
+      ["Form Sosialisasi", "GET", "/sosialisasi & /sosialisasi/create", "Socialization::index / create", "Daftar & formulir pembuatan Form Sosialisasi Dokumen (EC-EG-001)"],
+      ["Form Sosialisasi", "POST", "/sosialisasi/store & /update/(:num)", "Socialization::store / update", "Simpan & perbarui formulir EC-EG-001 (Doc. Type, Subject, Metode Training, Lot/Model)"],
+      ["Form Sosialisasi", "GET", "/sosialisasi/detail/(:num) & /edit/(:num)", "Socialization::detail / edit", "Detail lengkap daftar peserta, stempel tanda tangan, & form edit EC-EG-001"],
+      ["Form Sosialisasi", "POST", "/sosialisasi/sign/(:num) & /recipient/*", "Socialization::signSelf / recipient*", "Tanda tangan mandiri karyawan, tambah/hapus peserta, & stempel hadir oleh trainer"],
+      ["Form Sosialisasi", "POST", "/sosialisasi/confirm/(:num) & /return-doc/(:num)", "Socialization::confirmSectionHead / returnDocControl", "Konfirmasi resmi Section Head & pencatatan pengembalian ke Doc Control"],
+      ["Form Sosialisasi", "GET", "/sosialisasi/lookup-emp, /print/(:num), /pdf/(:num)", "Socialization::lookupEmp / printView / exportPdf", "Autofill data peserta, tampilan cetak formulir, & ekspor PDF EC-EG-001 via Dompdf"],
+      ["Approval", "GET/POST", "/approve & /approve/(:any)", "Approval::index / updateApproval", "Verifikasi harian (Approve, Reject, atau Bypass)"],
+      ["Approval", "GET/POST", "/approval/weekly & /approval/processWeekly", "Approval::weekly / processWeekly", "Pusat Approval Batch Mingguan & pengesahan serentak"],
+      ["Approval", "GET", "/approval/getWeeklyMachines & sync_production", "Approval::*", "Daftar mesin batch mingguan & sinkronisasi lot Production"],
+      ["History & Export", "GET", "/history, /history/revisions, /history/data", "History::*", "Laporan History terisolasi per revisi dokumen & baris Preset Varian"],
+      ["History & Export", "GET", "/history/exportExcel & /history/exportPDF", "History::export*", "Export presisi 1:1 ke Excel (.xlsx auto-pagination) & PDF Landscape"],
+      ["Master Data", "CRUD", "/device/* & /process/*", "Device, Process", "CRUD Master Device & Master Process (beserta Doc. No & revisi aktif)"],
+      ["Master Data", "CRUD", "/machine/* & /machine/get-processes", "Machine", "CRUD Master Machine dengan filter cascading seragam (Device → Process → Kode)"],
+      ["Master Data", "CRUD", "/model/* & /model/auto-register", "ModelData", "CRUD Master Model & penyimpanan standar toleransi JSON per titik ukur"],
+      ["Cleansing", "GET/POST", "/cleansing & /cleansing/shiftc", "Cleansing::*", "Pratinjau & eksekusi normalisasi penulisan mesin serta tanggal kerja Shift C"],
+      ["Cron & CLI", "CLI", "cronjob/closeweeklydata", "Cronjob::closeWeeklyData", "Penutupan batch approval mingguan terjadwal (cut-off Senin 06:59 WIB)"],
+      ["Cron & CLI", "SPARK", "php spark migrate", "CI4 Migrator", "Eksekusi migrasi skema database secara terstruktur di app/Database/Migrations/"],
+      ["Cron & CLI", "SPARK", "php spark test:blackbox", "BlackboxTest::run", "Eksekusi otomatis 47 skenario Smoke Test & Thinker + laporan Markdown"]
+    ];
+
+    const KEY_MIGRATIONS = [
+      ["2026-11-30-101000_AddUnlimitedExtraParamsAndSubMatrix.php", "Menambah kolom extra_params (startup, production, foregoing) untuk kapasitas parXXX Unlimited & matrix_config (form_parameters) untuk Blok Sub-Matriks 1–2 tingkat."],
+      ["2026-11-30-090000_AddPresetVariantAndFormSchema.php", "Menambah preset_variant (startup) terpisah dari Model Name, preset_config (form_revisions), dan shift_rule (form_parameters) untuk Estafet A|B|C."],
+      ["2026-11-27-000001_CreateSocializationTables.php", "Membuat tabel socialization_forms dan socialization_recipients untuk modul Form Sosialisasi Dokumen (EC-EG-001), daftar peserta, tanda tangan, konfirmasi Section Head, & Return Doc Control."],
+      ["2026-11-26-093000_AddIsRequiredToFormParameters.php", "Menambah flag is_required (*) untuk validasi wajib isi pada setiap parameter Form Builder."],
+      ["2026-11-23-093500_AddAdvancedLayoutAndJudgementToFormDynamic.php", "Menambah catatan_sop, layout_mode, target evaluasi Auto-Judgment, dan table_index multi-tabel."],
+      ["2026-11-04-105300_UpdateShiftValuesToAlphabet.php", "Standarisasi penulisan shift menjadi format alfabet seragam (A, B, C)."],
+      ["2026-10-21-000001_AddEditLockAndForegoingApproval.php", "Menambah mekanisme penguncian edit, permintaan Reject beralasan, dan Approval Foregoing."],
+      ["2026-10-19-013224_CreateModelListTable.php", "Membuat tabel model_list untuk penyimpanan standards_json batas Min/Max per model."],
+      ["2026-10-12-011532_CreateFormDynamicTables.php", "Fondasi tabel form_revisions dan form_parameters untuk mesin Dynamic Form Builder."]
+    ];
+
+    const CLI_GUIDES = [
+      {
+        cmd: "php spark migrate",
+        badge: "Wajib Setiap Update Skema",
+        desc: "Menerapkan seluruh file migrasi baru di app/Database/Migrations/ ke database secara aman dan tercatat pada tabel migrations."
+      },
+      {
+        cmd: "php spark test:blackbox",
+        badge: "47/47 PASS (100%)",
+        desc: "Menjalankan 47 skenario uji otomatis lintas seluruh modul (Auth, Master Data, Input, Production, Startup Estafet & Sub-Matriks 8×5, Foregoing, Approval, History, Excel/PDF, Smart Import SL-WB-002 & SL-FT-010, dan sintaks php -l Hardcode)."
+      },
+      {
+        cmd: "php index.php cronjob closeweeklydata",
+        badge: "Jadwal Senin 06:59 WIB",
+        desc: "Menutup periode mingguan pabrik dan membentuk daftar batch di Pusat Approval Mingguan secara otomatis."
+      }
+    ];
+
+    // =========================================================================
+    // THEME, PRINT & MAIN TAB NAVIGATION
+    // =========================================================================
+    const btnTheme = document.getElementById("btnThemeToggle");
+    btnTheme.addEventListener("click", () => {
+      const html = document.documentElement;
+      const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      html.setAttribute("data-theme", next);
+      btnTheme.textContent = next === "dark" ? "Mode Terang" : "Mode Gelap";
+      drawMindmapDOM();
+    });
+
+    document.getElementById("btnPrintDoc").addEventListener("click", () => window.print());
+
+    let activeTab = "overview";
+    document.querySelectorAll(".nav-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.view;
+        document.querySelectorAll(".nav-pill").forEach(b => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".studio-view").forEach(v => v.classList.toggle("hidden", v.id !== "view-" + activeTab));
+        if (activeTab === "mindmap") {
+          requestAnimationFrame(() => {
+            centerMindmapViewport();
+            drawMindmapDOM();
+          });
+        }
+      });
+    });
+
+    // =========================================================================
+    // TAB 1 ENGINE: ROLE-BASED GUIDE & GLOSSARY
+    // =========================================================================
+    let activeRoleId = "operator";
+    function renderRoles() {
+      const tabsEl = document.getElementById("roleTabsContainer");
+      tabsEl.innerHTML = ROLE_GUIDES.map(r => `
+        <button type="button" class="role-tab-btn ${r.id === activeRoleId ? 'active' : ''}" data-role="${r.id}">
+          <strong style="font-size:13.5px;">${r.title}</strong>
+          <span class="sub" style="font-size:11.5px;">${r.subtitle}</span>
+        </button>
+      `).join("");
+
+      tabsEl.querySelectorAll("[data-role]").forEach(b => {
+        b.addEventListener("click", () => {
+          activeRoleId = b.dataset.role;
+          renderRoles();
+        });
+      });
+
+      const cur = ROLE_GUIDES.find(r => r.id === activeRoleId) || ROLE_GUIDES[0];
+      document.getElementById("roleContentBox").innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:15.5px;">Panduan Kerja: ${cur.title}</h3>
+            <p class="sub" style="margin-top:3px;color:var(--fg);">${cur.summary}</p>
+          </div>
+          <div class="badge-row">
+            ${cur.menus.map(m => `<span class="chip chip-primary">${m}</span>`).join("")}
+          </div>
+        </div>
+        <div class="step-list">
+          ${cur.steps.map((s, idx) => `
+            <div class="step-item">
+              <span class="step-badge">${idx + 1}</span>
+              <div>
+                <strong style="font-size:13px;display:block;margin-bottom:2px;">${s.title}</strong>
+                <span class="sub" style="font-size:12.5px;">${s.desc}</span>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function renderGlossary() {
+      const q = document.getElementById("glossarySearch").value.trim().toLowerCase();
+      const filtered = GLOSSARY_ITEMS.filter(item =>
+        !q || (item.term + " " + item.tag + " " + item.desc).toLowerCase().includes(q)
+      );
+      document.getElementById("glossaryGrid").innerHTML = filtered.length
+        ? filtered.map(g => `
+            <div class="glossary-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <strong style="font-size:13px;">${g.term}</strong>
+                <span class="chip" style="font-size:10.5px;padding:2px 8px;">${g.tag}</span>
+              </div>
+              <p class="sub" style="font-size:12px;">${g.desc}</p>
+            </div>
+          `).join("")
+        : `<p class="sub">Tidak ditemukan istilah yang sesuai dengan kata kunci tersebut.</p>`;
+    }
+    document.getElementById("glossarySearch").addEventListener("input", renderGlossary);
+
+    // =========================================================================
+    // TAB 2 ENGINE: 360° ARCHITECTURE MINDMAP
+    // =========================================================================
+    const mmWrap = document.getElementById("mmStageWrap");
+    const mmSvg = document.getElementById("mindmapSvg");
+    const mmViewport = document.getElementById("mmViewport");
+    const mmCablesLayer = document.getElementById("mmCablesLayer");
+    const mmNodesLayer = document.getElementById("mmNodesLayer");
+
+    let mmScale = 0.84;
+    let mmPanX = 480;
+    let mmPanY = 310;
+    let mmLayoutMode = "halo";
+    let physicsEnabled = true;
+    let selectedMmId = "m_fb";
+    let hoveredMmId = null;
+    let mmSearchQuery = "";
+
+    const physMap = new Map();
+    function ensurePhys(node, initX = 0, initY = 0) {
+      if (!physMap.has(node.id)) {
+        physMap.set(node.id, { x: initX, y: initY, vx: 0, vy: 0, tx: initX, ty: initY, w: 224, h: 36, customOffset: false });
+      }
+      return physMap.get(node.id);
+    }
+
+    function findNodeAndParent(curr, targetId, parent = null) {
+      if (curr.id === targetId) return { node: curr, parent };
+      for (const ch of (curr.children || [])) {
+        const res = findNodeAndParent(ch, targetId, curr);
+        if (res) return res;
+      }
+      return null;
+    }
+
+    function getLineageIds(targetId) {
+      const set = new Set();
+      let curId = targetId;
+      while (curId) {
+        set.add(curId);
+        const found = findNodeAndParent(MINDMAP_TREE, curId);
+        curId = found && found.parent ? found.parent.id : null;
+      }
+      return set;
+    }
+
+    function matchesSearch(node, q) {
+      if (!q) return false;
+      return (node.label + " " + (node.role || "") + " " + (node.audience || "") + " " + (node.desc || "")).toLowerCase().includes(q);
+    }
+
+    function computeSurroundingTargets(resetCustom = false) {
+      const rootP = ensurePhys(MINDMAP_TREE, 0, 0);
+      rootP.w = 248; rootP.h = 48;
+      if (resetCustom) { rootP.tx = 0; rootP.ty = 0; rootP.customOffset = false; }
+
+      const mods = MINDMAP_TREE.children || [];
+      const rightMods = mods.slice(0, 6);
+      const leftMods = mods.slice(6, 11);
+
+      if (mmLayoutMode === "halo") {
+        const rAngles = [-68, -41, -14, 14, 41, 68].map(d => d * Math.PI / 180);
+        const lAngles = [116, 148, 180, 212, 244].map(d => d * Math.PI / 180);
+
+        const placeSide = (sideList, angles, dirSign) => {
+          const leafGroups = [];
+          sideList.forEach((mod, i) => {
+            const ang = angles[i];
+            const mx = rootP.tx + Math.cos(ang) * 305;
+            const my = rootP.ty + Math.sin(ang) * 245;
+            const mp = ensurePhys(mod, rootP.x, rootP.y);
+            mp.w = 228; mp.h = 38;
+            mod._side = dirSign;
+            if (resetCustom || !mp.customOffset) {
+              mp.tx = mx; mp.ty = my;
+              if (resetCustom) mp.customOffset = false;
+            }
+
+            if (mod.expanded && mod.children && mod.children.length > 0) {
+              const kids = mod.children;
+              const spacing = 44;
+              const startY = mp.ty - ((kids.length - 1) * spacing) / 2;
+              const group = [];
+              kids.forEach((ch, kIdx) => {
+                const cp = ensurePhys(ch, mp.x, mp.y);
+                cp.w = 242; cp.h = 32;
+                ch._side = dirSign;
+                const cx = mp.tx + dirSign * 282;
+                const cy = startY + kIdx * spacing;
+                group.push({ ch, cp, cx, cy });
+              });
+              leafGroups.push(group);
+            }
+          });
+
+          const flatLeaves = leafGroups.flat();
+          flatLeaves.sort((a, b) => a.cy - b.cy);
+          for (let pass = 0; pass < 6; pass++) {
+            for (let i = 1; i < flatLeaves.length; i++) {
+              const prev = flatLeaves[i - 1];
+              const curr = flatLeaves[i];
+              const minGap = 38;
+              if (curr.cy - prev.cy < minGap) {
+                const push = (minGap - (curr.cy - prev.cy)) / 2;
+                prev.cy -= push;
+                curr.cy += push;
+              }
+            }
+          }
+          flatLeaves.forEach(({ cp, cx, cy }) => {
+            if (resetCustom || !cp.customOffset) {
+              cp.tx = cx; cp.ty = cy;
+              if (resetCustom) cp.customOffset = false;
+            }
+          });
+        };
+
+        placeSide(rightMods, rAngles, +1);
+        placeSide(leftMods, lAngles, -1);
+      } else {
+        mods.forEach((mod, idx) => {
+          const baseAng = (idx / mods.length) * Math.PI * 2 - Math.PI / 2;
+          const dirSign = Math.cos(baseAng) >= 0 ? 1 : -1;
+          mod._side = dirSign;
+          const mp = ensurePhys(mod, rootP.x, rootP.y);
+          mp.w = 228; mp.h = 38;
+          if (resetCustom || !mp.customOffset) {
+            mp.tx = rootP.tx + Math.cos(baseAng) * 285;
+            mp.ty = rootP.ty + Math.sin(baseAng) * 255;
+            if (resetCustom) mp.customOffset = false;
+          }
+          if (mod.expanded && mod.children) {
+            const kids = mod.children;
+            const spread = Math.min(0.50, kids.length * 0.115);
+            kids.forEach((ch, kIdx) => {
+              const cp = ensurePhys(ch, mp.x, mp.y);
+              cp.w = 242; cp.h = 32;
+              ch._side = dirSign;
+              const offsetAng = kids.length === 1 ? 0 : -spread / 2 + (kIdx / (kids.length - 1)) * spread;
+              const subAng = baseAng + offsetAng;
+              if (resetCustom || !cp.customOffset) {
+                cp.tx = rootP.tx + Math.cos(subAng) * 555;
+                cp.ty = rootP.ty + Math.sin(subAng) * 465;
+                if (resetCustom) cp.customOffset = false;
+              }
+            });
+          }
+        });
+      }
+    }
+
+    function getVisibleNodesAndLinks() {
+      const nodes = [MINDMAP_TREE];
+      const links = [];
+      (MINDMAP_TREE.children || []).forEach(mod => {
+        nodes.push(mod);
+        links.push({ source: MINDMAP_TREE, target: mod, depth: 1 });
+        if (mod.expanded && mod.children) {
+          mod.children.forEach(ch => {
+            nodes.push(ch);
+            links.push({ source: mod, target: ch, depth: 2 });
+          });
+        }
+      });
+      return { nodes, links };
+    }
+
+    const domNodeEls = new Map();
+    const domCableEls = [];
+
+    function drawMindmapDOM() {
+      const { nodes, links } = getVisibleNodesAndLinks();
+      const lineage = getLineageIds(hoveredMmId || selectedMmId);
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+
+      mmCablesLayer.innerHTML = "";
+      mmNodesLayer.innerHTML = "";
+      domNodeEls.clear();
+      domCableEls.length = 0;
+
+      links.forEach(lk => {
+        const isHot = lineage.has(lk.source.id) && lineage.has(lk.target.id);
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", isHot ? lk.target.color : (isDark ? "#334155" : "#cbd5e1"));
+        path.setAttribute("stroke-width", isHot ? "2.6" : (lk.depth === 1 ? "1.9" : "1.4"));
+        path.setAttribute("stroke-opacity", isHot ? "0.96" : "0.75");
+        if (isHot) path.setAttribute("class", "cable-animated");
+        mmCablesLayer.appendChild(path);
+        domCableEls.push({ path, source: lk.source, target: lk.target, depth: lk.depth });
+      });
+
+      nodes.forEach(node => {
+        const p = ensurePhys(node);
+        const isRoot = node.id === "root";
+        const isMod = !isRoot && !!node.children;
+        const isSel = node.id === selectedMmId;
+        const isHit = matchesSearch(node, mmSearchQuery);
+        const accent = node.color || "#0284c7";
+
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.setAttribute("class", "mm-node-group");
+        g.dataset.id = node.id;
+
+        if (isRoot) {
+          const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          ring.setAttribute("cx", "0");
+          ring.setAttribute("cy", "0");
+          ring.setAttribute("r", "48");
+          ring.setAttribute("fill", accent);
+          ring.setAttribute("class", "hub-ring");
+          g.appendChild(ring);
+        }
+
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("x", String(-p.w / 2));
+        rect.setAttribute("y", String(-p.h / 2));
+        rect.setAttribute("width", String(p.w));
+        rect.setAttribute("height", String(p.h));
+        rect.setAttribute("rx", isRoot ? "24" : (isMod ? "10" : "8"));
+        rect.setAttribute("filter", "url(#nodeGlow)");
+        rect.setAttribute("class", "mm-node-rect");
+
+        let fillCol = isDark ? "#111827" : "#ffffff";
+        let txtCol = isDark ? "#f1f5f9" : "#0f172a";
+        let strokeW = isMod || isRoot ? "1.9" : "1.4";
+        if (isRoot) {
+          fillCol = accent;
+          txtCol = "#ffffff";
+          strokeW = "2.2";
+        } else if (isSel) {
+          fillCol = accent;
+          txtCol = "#ffffff";
+          strokeW = "2.4";
+        } else if (isHit) {
+          fillCol = isDark ? "#1e293b" : "#e0f2fe";
+          strokeW = "2.4";
+        }
+        rect.setAttribute("fill", fillCol);
+        rect.setAttribute("stroke", accent);
+        rect.setAttribute("stroke-width", strokeW);
+        g.appendChild(rect);
+
+        if (!isRoot && !isSel) {
+          const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          dot.setAttribute("cx", String(-p.w / 2 + 13));
+          dot.setAttribute("cy", "0");
+          dot.setAttribute("r", isMod ? "4.5" : "3.6");
+          dot.setAttribute("fill", accent);
+          g.appendChild(dot);
+        }
+
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", isRoot ? "0" : (isSel ? String(-p.w / 2 + 14) : String(-p.w / 2 + 24)));
+        text.setAttribute("y", "4.5");
+        if (isRoot) text.setAttribute("text-anchor", "middle");
+        text.setAttribute("font-size", isRoot ? "13" : (isMod ? "12" : "11.3"));
+        text.setAttribute("font-weight", isRoot || isMod || isSel ? "700" : "600");
+        text.setAttribute("fill", txtCol);
+        text.textContent = node.label;
+        g.appendChild(text);
+
+        if (isMod && node.children && node.children.length > 0) {
+          const badgeG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          badgeG.setAttribute("transform", `translate(${p.w / 2 - 18}, 0)`);
+          badgeG.dataset.toggleId = node.id;
+          badgeG.style.cursor = "pointer";
+
+          const bCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          bCircle.setAttribute("r", "9.5");
+          bCircle.setAttribute("fill", isDark ? "#0b1120" : "#f8fafc");
+          bCircle.setAttribute("stroke", accent);
+          bCircle.setAttribute("stroke-width", "1.4");
+          badgeG.appendChild(bCircle);
+
+          const bTxt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          bTxt.setAttribute("text-anchor", "middle");
+          bTxt.setAttribute("y", "3.8");
+          bTxt.setAttribute("font-size", "10.5");
+          bTxt.setAttribute("font-weight", "800");
+          bTxt.setAttribute("fill", isDark ? "#f1f5f9" : "#0f172a");
+          bTxt.textContent = node.expanded ? "−" : String(node.children.length);
+          badgeG.appendChild(bTxt);
+          g.appendChild(badgeG);
+        }
+
+        g.addEventListener("mouseenter", () => {
+          if (!dragState) { hoveredMmId = node.id; updateCableHighlights(); }
+        });
+        g.addEventListener("mouseleave", () => {
+          if (!dragState) { hoveredMmId = null; updateCableHighlights(); }
+        });
+        g.addEventListener("dblclick", e => {
+          e.stopPropagation();
+          if (isMod) toggleModuleExpand(node);
+        });
+
+        mmNodesLayer.appendChild(g);
+        domNodeEls.set(node.id, g);
+      });
+
+      updatePositionsFrame();
+      renderMmInspector();
+    }
+
+    function updateCableHighlights() {
+      const lineage = getLineageIds(hoveredMmId || selectedMmId);
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      domCableEls.forEach(c => {
+        const isHot = lineage.has(c.source.id) && lineage.has(c.target.id);
+        c.path.setAttribute("stroke", isHot ? c.target.color : (isDark ? "#334155" : "#cbd5e1"));
+        c.path.setAttribute("stroke-width", isHot ? "2.6" : (c.depth === 1 ? "1.9" : "1.4"));
+        c.path.setAttribute("stroke-opacity", isHot ? "0.96" : "0.75");
+        if (isHot) c.path.classList.add("cable-animated");
+        else c.path.classList.remove("cable-animated");
+      });
+    }
+
+    function updatePositionsFrame() {
+      domNodeEls.forEach((g, id) => {
+        const p = physMap.get(id);
+        if (p) g.setAttribute("transform", `translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`);
+      });
+
+      domCableEls.forEach(({ path, source, target, depth }) => {
+        const ps = physMap.get(source.id);
+        const pt = physMap.get(target.id);
+        if (!ps || !pt) return;
+
+        let x1 = ps.x, y1 = ps.y, x2 = pt.x, y2 = pt.y;
+        if (depth === 1) {
+          const sign = (x2 - x1) >= 0 ? 1 : -1;
+          x1 = ps.x + sign * 78;
+          x2 = pt.x - sign * (pt.w / 2);
+          const cx1 = x1 + sign * Math.max(55, Math.abs(x2 - x1) * 0.48);
+          const cx2 = x2 - sign * Math.max(45, Math.abs(x2 - x1) * 0.42);
+          path.setAttribute("d", `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${y1.toFixed(1)}, ${cx2.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+        } else {
+          const sign = (pt.x >= ps.x) ? 1 : -1;
+          x1 = ps.x + sign * (ps.w / 2);
+          x2 = pt.x - sign * (pt.w / 2);
+          const midX = (x1 + x2) / 2;
+          path.setAttribute("d", `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${midX.toFixed(1)} ${y1.toFixed(1)}, ${midX.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+        }
+      });
+    }
+
+    function applyMmViewportTransform() {
+      mmViewport.setAttribute("transform", `translate(${mmPanX.toFixed(1)}, ${mmPanY.toFixed(1)}) scale(${mmScale.toFixed(3)})`);
+      document.getElementById("lblZoom").textContent = Math.round(mmScale * 100) + "%";
+    }
+
+    function centerMindmapViewport() {
+      const rect = mmWrap.getBoundingClientRect();
+      if (rect.width > 0) {
+        mmPanX = rect.width / 2;
+        mmPanY = rect.height / 2;
+        applyMmViewportTransform();
+      }
+    }
+
+    let dragState = null;
+    function clientToWorld(clientX, clientY) {
+      const rect = mmSvg.getBoundingClientRect();
+      return {
+        wx: (clientX - rect.left - mmPanX) / mmScale,
+        wy: (clientY - rect.top - mmPanY) / mmScale
+      };
+    }
+
+    mmSvg.addEventListener("pointerdown", e => {
+      const toggleEl = e.target.closest("[data-toggle-id]");
+      if (toggleEl) {
+        e.stopPropagation();
+        const found = findNodeAndParent(MINDMAP_TREE, toggleEl.dataset.toggleId);
+        if (found && found.node) toggleModuleExpand(found.node);
+        return;
+      }
+
+      const nodeEl = e.target.closest(".mm-node-group");
+      mmSvg.setPointerCapture(e.pointerId);
+
+      if (nodeEl) {
+        const id = nodeEl.dataset.id;
+        const p = physMap.get(id);
+        const { wx, wy } = clientToWorld(e.clientX, e.clientY);
+        const found = findNodeAndParent(MINDMAP_TREE, id);
+        const childOffsets = [];
+        if (found && found.node && found.node.children) {
+          found.node.children.forEach(ch => {
+            const cp = physMap.get(ch.id);
+            if (cp) childOffsets.push({ id: ch.id, dx: cp.tx - p.x, dy: cp.ty - p.y });
+          });
+        }
+        dragState = {
+          type: "node", pointerId: e.pointerId, id,
+          startClientX: e.clientX, startClientY: e.clientY,
+          offsetX: p.x - wx, offsetY: p.y - wy,
+          moved: false, childOffsets
+        };
+      } else {
+        dragState = {
+          type: "pan", pointerId: e.pointerId,
+          startClientX: e.clientX, startClientY: e.clientY,
+          origPanX: mmPanX, origPanY: mmPanY
+        };
+      }
+    });
+
+    mmSvg.addEventListener("pointermove", e => {
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      if (dragState.type === "pan") {
+        mmPanX = dragState.origPanX + (e.clientX - dragState.startClientX);
+        mmPanY = dragState.origPanY + (e.clientY - dragState.startClientY);
+        applyMmViewportTransform();
+      } else if (dragState.type === "node") {
+        const dist = Math.hypot(e.clientX - dragState.startClientX, e.clientY - dragState.startClientY);
+        if (dist > 4) dragState.moved = true;
+        const { wx, wy } = clientToWorld(e.clientX, e.clientY);
+        const p = physMap.get(dragState.id);
+        if (p) {
+          p.x = wx + dragState.offsetX;
+          p.y = wy + dragState.offsetY;
+          p.tx = p.x; p.ty = p.y;
+          p.vx = 0; p.vy = 0;
+          p.customOffset = true;
+          dragState.childOffsets.forEach(co => {
+            const cp = physMap.get(co.id);
+            if (cp) { cp.tx = p.x + co.dx; cp.ty = p.y + co.dy; cp.customOffset = true; }
+          });
+          if (dragState.id === "root") computeSurroundingTargets(false);
+        }
+      }
+    });
+
+    mmSvg.addEventListener("pointerup", e => {
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      if (dragState.type === "node" && !dragState.moved) {
+        selectedMmId = dragState.id;
+        drawMindmapDOM();
+      }
+      dragState = null;
+    });
+
+    mmWrap.addEventListener("wheel", e => {
+      e.preventDefault();
+      const rect = mmSvg.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const wx = (mx - mmPanX) / mmScale;
+      const wy = (my - mmPanY) / mmScale;
+      const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      mmScale = Math.min(2.1, Math.max(0.36, mmScale * factor));
+      mmPanX = mx - wx * mmScale;
+      mmPanY = my - wy * mmScale;
+      applyMmViewportTransform();
+    }, { passive: false });
+
+    function toggleModuleExpand(mod) {
+      mod.expanded = !mod.expanded;
+      const mp = physMap.get(mod.id);
+      if (mod.expanded && mp && mod.children) {
+        mod.children.forEach(ch => {
+          const cp = ensurePhys(ch, mp.x, mp.y);
+          cp.x = mp.x; cp.y = mp.y; cp.vx = 0; cp.vy = 0; cp.customOffset = false;
+        });
+      }
+      computeSurroundingTargets(false);
+      selectedMmId = mod.id;
+      drawMindmapDOM();
+    }
+
+    function tickPhysics() {
+      const { nodes } = getVisibleNodesAndLinks();
+      if (physicsEnabled) {
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const a = physMap.get(nodes[i].id);
+            const b = physMap.get(nodes[j].id);
+            if (!a || !b) continue;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const minX = (a.w + b.w) * 0.52;
+            const minY = (a.h + b.h) * 0.62;
+            if (Math.abs(dx) < minX && Math.abs(dy) < minY) {
+              const overlapY = minY - Math.abs(dy);
+              const signY = dy >= 0 ? 1 : -1;
+              const pushY = overlapY * 0.08 * signY;
+              if (!dragState || dragState.id !== nodes[i].id) { a.vy -= pushY; a.ty -= pushY * 0.35; }
+              if (!dragState || dragState.id !== nodes[j].id) { b.vy += pushY; b.ty += pushY * 0.35; }
+            }
+          }
+        }
+      }
+
+      nodes.forEach(n => {
+        if (dragState && dragState.type === "node" && dragState.id === n.id) return;
+        const p = physMap.get(n.id);
+        if (!p) return;
+        if (physicsEnabled) {
+          const ax = (p.tx - p.x) * 0.14;
+          const ay = (p.ty - p.y) * 0.14;
+          p.vx = (p.vx + ax) * 0.74;
+          p.vy = (p.vy + ay) * 0.74;
+          p.x += p.vx;
+          p.y += p.vy;
+        } else {
+          p.x += (p.tx - p.x) * 0.25;
+          p.y += (p.ty - p.y) * 0.25;
+        }
+      });
+
+      updatePositionsFrame();
+      requestAnimationFrame(tickPhysics);
+    }
+
+    function renderMmInspector() {
+      const found = findNodeAndParent(MINDMAP_TREE, selectedMmId) || { node: MINDMAP_TREE, parent: null };
+      const node = found.node;
+      const box = document.getElementById("mmInspector");
+      const accent = node.color || "#0284c7";
+
+      const childHtml = (node.children && node.children.length > 0)
+        ? `<div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+             <div style="font-weight:700;font-size:12px;">Sub-Modul / Komponen (${node.children.length}):</div>
+             <div style="display:flex;flex-direction:column;gap:5px;max-height:245px;overflow-y:auto;">
+               ${node.children.map(c => `
+                 <button type="button" data-jump="${c.id}" class="btn" style="justify-content:space-between;text-align:left;width:100%;">
+                   <span><strong>${c.label}</strong></span>
+                   <span class="mono" style="font-size:10.5px;color:var(--muted);">${c.role.split(" ")[0]}</span>
+                 </button>
+               `).join("")}
+             </div>
+           </div>`
+        : `<div style="padding-top:10px;border-top:1px solid var(--border);">
+             <button type="button" data-jump="${found.parent ? found.parent.id : 'root'}" class="btn" style="width:100%;justify-content:center;">
+               &larr; Kembali ke Modul Induk (${found.parent ? found.parent.label : 'Pusat'})
+             </button>
+           </div>`;
+
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span class="chip" style="border-color:${accent};color:${accent};font-size:11px;">Pengguna: ${node.audience || 'Seluruh Pengguna'}</span>
+          ${node.children && node.id !== "root" ? `<button type="button" id="btnInspToggle" class="btn" style="padding:4px 9px;font-size:11px;">${node.expanded ? "Tutup Cabang" : "Buka Cabang"}</button>` : ""}
+        </div>
+        <h3 style="margin:2px 0;font-size:16px;font-weight:800;">${node.label}</h3>
+        <p style="margin:0;color:var(--fg);font-size:12.8px;line-height:1.6;">${node.desc}</p>
+        <div class="tech-strip" style="padding:7px 10px;">
+          <span><strong>Komponen Teknis:</strong> <code class="mono">${node.role}</code></span>
+        </div>
+        ${childHtml}
+      `;
+
+      const tBtn = document.getElementById("btnInspToggle");
+      if (tBtn) tBtn.addEventListener("click", () => toggleModuleExpand(node));
+
+      box.querySelectorAll("[data-jump]").forEach(b => {
+        b.addEventListener("click", () => {
+          const targetId = b.dataset.jump;
+          const f = findNodeAndParent(MINDMAP_TREE, targetId);
+          if (f && f.parent && f.parent.id !== "root") f.parent.expanded = true;
+          computeSurroundingTargets(false);
+          selectedMmId = targetId;
+          drawMindmapDOM();
+        });
+      });
+    }
+
+    document.getElementById("btnLayoutHalo").addEventListener("click", e => {
+      mmLayoutMode = "halo";
+      e.currentTarget.classList.add("btn-primary");
+      document.getElementById("btnLayoutStar").classList.remove("btn-primary");
+      computeSurroundingTargets(true);
+      drawMindmapDOM();
+    });
+
+    document.getElementById("btnLayoutStar").addEventListener("click", e => {
+      mmLayoutMode = "star";
+      e.currentTarget.classList.add("btn-primary");
+      document.getElementById("btnLayoutHalo").classList.remove("btn-primary");
+      computeSurroundingTargets(true);
+      drawMindmapDOM();
+    });
+
+    document.getElementById("btnPhysicsToggle").addEventListener("click", e => {
+      physicsEnabled = !physicsEnabled;
+      e.currentTarget.textContent = physicsEnabled ? "Tata Letak Dinamis: Aktif" : "Tata Letak Dinamis: Nonaktif";
+      e.currentTarget.classList.toggle("btn-active-toggle", physicsEnabled);
+    });
+
+    document.getElementById("btnMmExpandAll").addEventListener("click", () => {
+      MINDMAP_TREE.children.forEach(c => { c.expanded = true; });
+      mmScale = 0.60;
+      centerMindmapViewport();
+      computeSurroundingTargets(true);
+      drawMindmapDOM();
+    });
+
+    document.getElementById("btnMmCollapseAll").addEventListener("click", () => {
+      MINDMAP_TREE.children.forEach(c => { c.expanded = false; });
+      mmScale = 0.90;
+      centerMindmapViewport();
+      computeSurroundingTargets(true);
+      drawMindmapDOM();
+    });
+
+    document.getElementById("btnZoomIn").addEventListener("click", () => { mmScale = Math.min(2.1, mmScale + 0.14); applyMmViewportTransform(); });
+    document.getElementById("btnZoomOut").addEventListener("click", () => { mmScale = Math.max(0.36, mmScale - 0.14); applyMmViewportTransform(); });
+    document.getElementById("btnZoomReset").addEventListener("click", () => {
+      mmScale = 0.84;
+      centerMindmapViewport();
+      computeSurroundingTargets(true);
+      drawMindmapDOM();
+    });
+
+    document.getElementById("mmSearch").addEventListener("input", e => {
+      mmSearchQuery = e.target.value.trim().toLowerCase();
+      if (mmSearchQuery) {
+        MINDMAP_TREE.children.forEach(c => {
+          if ((c.children || []).some(ch => matchesSearch(ch, mmSearchQuery))) c.expanded = true;
+        });
+        computeSurroundingTargets(false);
+      }
+      drawMindmapDOM();
+    });
+
+    // =========================================================================
+    // TAB 3 ENGINE: 12 BUSINESS PROCESS FLOWCHARTS
+    // =========================================================================
+    let curFlowIdx = 0;
+    let curStepIdx = 0;
+    let playTimer = null;
+    let fastSpeed = false;
+
+    function stopAutoPlay() {
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+        document.getElementById("btnFcPlay").innerHTML = "&#9654; Jalankan Presentasi";
+      }
+    }
+
+    function startAutoPlay() {
+      stopAutoPlay();
+      document.getElementById("btnFcPlay").innerHTML = "&#10074;&#10074; Jeda Presentasi";
+      playTimer = setInterval(() => {
+        const len = SYSTEM_FLOWS[curFlowIdx].steps.length;
+        curStepIdx = (curStepIdx + 1) % len;
+        renderFlowStage();
+      }, fastSpeed ? 1150 : 2100);
+    }
+
+    function renderFlowSidebar() {
+      const nav = document.getElementById("flowListNav");
+      nav.innerHTML = SYSTEM_FLOWS.map((f, idx) => `
+        <button type="button" data-idx="${idx}" class="fc-nav-btn ${idx === curFlowIdx ? 'active' : ''}">
+          <div class="mono" style="font-size:10px;color:var(--primary);font-weight:700;">${f.cat}</div>
+          <div style="font-weight:700;font-size:12px;margin-top:2px;line-height:1.35;">${f.name}</div>
+        </button>
+      `).join("");
+
+      nav.querySelectorAll(".fc-nav-btn").forEach(b => {
+        b.addEventListener("click", () => {
+          stopAutoPlay();
+          curFlowIdx = parseInt(b.dataset.idx, 10);
+          curStepIdx = 0;
+          renderFlowSidebar();
+          renderFlowStage();
+        });
+      });
+    }
+
+    function renderFlowStage() {
+      const flow = SYSTEM_FLOWS[curFlowIdx];
+      const total = flow.steps.length;
+      document.getElementById("fcCategoryBadge").textContent = flow.cat;
+      document.getElementById("fcTitle").textContent = flow.name;
+
+      const pct = Math.round(((curStepIdx + 1) / total) * 100);
+      document.getElementById("fcProgressBar").style.width = pct + "%";
+      document.getElementById("fcProgressText").textContent = `Tahap ${curStepIdx + 1} / ${total} (${pct}%)`;
+
+      const rows = [];
+      for (let i = 0; i < total; i += 3) {
+        const chunk = flow.steps.slice(i, i + 3).map((st, k) => ({ st, idx: i + k }));
+        rows.push({ reversed: rows.length % 2 === 1, items: chunk });
+      }
+
+      const board = document.getElementById("fcSnakeBoard");
+      let html = "";
+
+      rows.forEach((row, rIdx) => {
+        const slots = [null, null, null];
+        if (!row.reversed) row.items.forEach((item, cIdx) => { slots[cIdx] = item; });
+        else row.items.forEach((item, cIdx) => { slots[2 - cIdx] = item; });
+
+        html += `<div class="snake-row">`;
+        slots.forEach((cell, colIdx) => {
+          if (!cell) { html += `<div></div>`; return; }
+          const { st, idx } = cell;
+          const isAct = idx === curStepIdx;
+          const isDone = idx < curStepIdx;
+          const stateCls = isAct ? "is-active" : (isDone ? "is-done" : "");
+
+          let hConn = "";
+          if (!row.reversed && colIdx < 2 && slots[colIdx + 1]) {
+            const lit = curStepIdx >= idx;
+            hConn = `<div class="snake-connector-h ${lit ? 'lit' : ''}" style="right:-22px;">&rarr;</div>`;
+          } else if (row.reversed && colIdx > 0 && slots[colIdx - 1]) {
+            const lit = curStepIdx >= idx;
+            hConn = `<div class="snake-connector-h ${lit ? 'lit' : ''}" style="left:-22px;">&larr;</div>`;
+          }
+
+          html += `
+            <div class="fc-card ${stateCls}" data-sidx="${idx}">
+              <div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;">
+                  <span class="fc-step-num mono">${isDone ? "&#10003;" : idx + 1}</span>
+                  <span class="actor-pill">${st.actor}</span>
+                </div>
+                <div style="font-weight:700;font-size:13px;line-height:1.35;">${st.title}</div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px dashed var(--border);">
+                <span class="mono" style="font-size:10.8px;color:var(--primary);font-weight:700;">${st.badge}</span>
+                <span class="mono" style="font-size:10.5px;color:var(--muted);">DB: ${st.db}</span>
+              </div>
+              ${hConn}
+            </div>
+          `;
+        });
+        html += `</div>`;
+
+        if (rIdx < rows.length - 1) {
+          const lastIdxInRow = row.items[row.items.length - 1].idx;
+          const lit = curStepIdx > lastIdxInRow;
+          const sideCls = !row.reversed ? "right" : "left";
+          html += `
+            <div class="snake-uturn ${sideCls} ${lit ? 'lit' : ''}">
+              <span>${!row.reversed ? "Berlanjut ke tahap berikutnya &darr;" : "&darr; Berlanjut ke tahap berikutnya"}</span>
+            </div>
+          `;
+        }
+      });
+
+      board.innerHTML = html;
+      board.querySelectorAll(".fc-card").forEach(el => {
+        el.addEventListener("click", () => {
+          stopAutoPlay();
+          curStepIdx = parseInt(el.dataset.sidx, 10);
+          renderFlowStage();
+        });
+      });
+
+      const cur = flow.steps[curStepIdx];
+      document.getElementById("fcStepDetail").innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="chip chip-primary">${cur.actor}</span>
+            <strong style="font-size:14.5px;">Tahap ${curStepIdx + 1}: ${cur.title}</strong>
+          </div>
+          <span class="chip mono">${cur.badge}</span>
+        </div>
+        <p style="margin:2px 0;color:var(--fg);font-size:13.2px;line-height:1.6;">${cur.biz}</p>
+        <div class="tech-strip">
+          <span><strong>Referensi Teknis / Endpoint:</strong> <code class="mono">${cur.badge}</code></span>
+          <span><strong>Target Database / State:</strong> <code class="mono" style="color:var(--success);font-weight:700;">${cur.db}</code></span>
+        </div>
+      `;
+    }
+
+    document.getElementById("btnFcPrev").addEventListener("click", () => {
+      stopAutoPlay();
+      const len = SYSTEM_FLOWS[curFlowIdx].steps.length;
+      curStepIdx = (curStepIdx - 1 + len) % len;
+      renderFlowStage();
+    });
+    document.getElementById("btnFcNext").addEventListener("click", () => {
+      stopAutoPlay();
+      const len = SYSTEM_FLOWS[curFlowIdx].steps.length;
+      curStepIdx = (curStepIdx + 1) % len;
+      renderFlowStage();
+    });
+    document.getElementById("btnFcPlay").addEventListener("click", () => {
+      if (playTimer) stopAutoPlay(); else startAutoPlay();
+    });
+    document.getElementById("btnFcSpeed").addEventListener("click", e => {
+      fastSpeed = !fastSpeed;
+      e.currentTarget.textContent = fastSpeed ? "Kecepatan 1.8x" : "Kecepatan 1x";
+      if (playTimer) startAutoPlay();
+    });
+
+    window.addEventListener("keydown", e => {
+      if (activeTab !== "flowcharts" || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+      if (e.key === "ArrowRight") document.getElementById("btnFcNext").click();
+      if (e.key === "ArrowLeft") document.getElementById("btnFcPrev").click();
+    });
+
+    // =========================================================================
+    // TAB 4 ENGINE: UNLIMITED SLOT MAP & INTERACTIVE VALIDATION SIMULATION
+    // =========================================================================
+    function renderFbSlots() {
+      const kat = document.getElementById("fbSlotCat").value;
+      const cfg = FB_SLOTS[kat];
+      const grid = document.getElementById("fbSlotCells");
+      grid.innerHTML = "";
+      let freeNative = 0, locked = 0;
+
+      for (let i = cfg.start; i <= cfg.nativeMax; i++) {
+        const code = "par" + String(i).padStart(3, "0");
+        const isRes = Object.prototype.hasOwnProperty.call(cfg.res, i);
+        if (isRes) locked++; else freeNative++;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "slot-btn mono" + (isRes ? " locked" : "");
+        btn.textContent = code;
+        btn.addEventListener("click", () => {
+          document.getElementById("fbSlotReadout").innerHTML = isRes
+            ? `<strong style="color:var(--error);">${code} [DIKUNCI SISTEM]:</strong> ${cfg.res[i]}. Slot ini dilewati oleh alokasi otomatis dan tidak dapat ditimpa parameter biasa.`
+            : `<strong style="color:var(--success);">${code} [KOLOM FISIK NATIVE]:</strong> Tersedia untuk parameter Form Builder kategori <strong>${kat.toUpperCase()}</strong> dan tersimpan langsung ke kolom tabel database (100% kompatibel dengan data lama).`;
+        });
+        grid.appendChild(btn);
+      }
+
+      // Append Unlimited JSON Overflow Slots
+      cfg.overflowSample.forEach(num => {
+        const code = "par" + String(num).padStart(3, "0");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "slot-btn mono overflow";
+        btn.textContent = code;
+        btn.addEventListener("click", () => {
+          document.getElementById("fbSlotReadout").innerHTML =
+            `<strong style="color:var(--accent);">${code} [EKSPANSI UNLIMITED &rarr; JSON extra_params]:</strong> Secara otomatis dikemas ke dalam kolom <code>${kat}.extra_params</code> oleh <code>ExtraParamsHelper</code> saat simpan, dan dipulihkan kembali sebagai key <code>${code}</code> normal saat ditampilkan di History, Edit, maupun Export Excel/PDF.`;
+        });
+        grid.appendChild(btn);
+      });
+
+      const infBtn = document.createElement("button");
+      infBtn.type = "button";
+      infBtn.className = "slot-btn mono overflow";
+      infBtn.textContent = "par051+ ∞";
+      infBtn.addEventListener("click", () => {
+        document.getElementById("fbSlotReadout").innerHTML =
+          `<strong style="color:var(--accent);">KAPASITAS TANPA BATAS (Unlimited):</strong> ${cfg.note}`;
+      });
+      grid.appendChild(infBtn);
+
+      document.getElementById("fbSlotStats").innerHTML = `
+        <span class="chip chip-ok">Kolom Native Bebas: <strong>${freeNative}</strong></span>
+        <span class="chip chip-err">Kolom Sistem Terkunci: <strong>${locked}</strong></span>
+        <span class="chip chip-accent">Ekspansi JSON (extra_params): <strong>Unlimited (&infin;)</strong></span>
+      `;
+      document.getElementById("fbSlotReadout").innerHTML = `<strong>Ringkasan ${kat.toUpperCase()}:</strong> ${cfg.note}`;
+    }
+    document.getElementById("fbSlotCat").addEventListener("change", renderFbSlots);
+
+    const PRESET_RANGES = {
+      normal: { label: "Normal Chip", min: 40, max: 60 },
+      shrink: { label: "Shrink Chip", min: 25, max: 45 }
+    };
+
+    function evalFbSim() {
+      const standby = document.getElementById("fbSimStandby").checked;
+      const mode = document.getElementById("fbSimTargetMode").value;
+      const presetKey = document.getElementById("fbSimPreset").value;
+      const preset = PRESET_RANGES[presetKey] || PRESET_RANGES.normal;
+
+      const vac = document.getElementById("fbSimVac");
+      const pwr = document.getElementById("fbSimPower");
+      const pwrLbl = document.getElementById("fbSimPowerLbl");
+      const note = document.getElementById("fbSimNote");
+      const badge = document.getElementById("fbSimOutBadge");
+      const desc = document.getElementById("fbSimOutDesc");
+
+      pwrLbl.textContent = `2. Bonding Power — ${preset.label} (Std: ${preset.min} ~ ${preset.max}) [par009] *`;
+
+      if (standby) {
+        vac.value = "-"; vac.readOnly = true; vac.style.borderColor = "";
+        pwr.value = "-"; pwr.readOnly = true; pwr.style.borderColor = "";
+        if (!note.value.trim() || note.value === "-") note.value = "Mesin Stand By";
+        badge.textContent = "- (Stand By)";
+        badge.className = "chip";
+        desc.textContent = "Mode Mesin Stand By aktif: seluruh input otomatis terisi '-', atribut wajib dilepas, Note # terisi 'Mesin Stand By', dan Judgment menjadi '-'.";
+        return;
+      }
+
+      if (vac.readOnly) {
+        vac.readOnly = false; pwr.readOnly = false;
+        if (vac.value === "-") vac.value = "-85";
+        if (pwr.value === "-") pwr.value = "48";
+        if (note.value === "Mesin Stand By") note.value = "";
+      }
+
+      const v1 = parseFloat(vac.value);
+      const v2 = parseFloat(pwr.value);
+      const e1 = vac.value.trim() === "";
+      const e2 = pwr.value.trim() === "";
+      const ng1 = !e1 && (isNaN(v1) || v1 > -80);
+      const ng2 = !e2 && (isNaN(v2) || v2 < preset.min || v2 > preset.max);
+
+      vac.style.borderColor = ng1 ? "var(--error)" : "";
+      pwr.style.borderColor = ng2 ? "var(--error)" : "";
+
+      const evalNg = mode === "vac" ? ng1 : (ng1 || ng2);
+      const evalEmpty = mode === "vac" ? e1 : (e1 || e2);
+
+      if (evalNg) {
+        badge.textContent = "✖ (NG)";
+        badge.className = "chip chip-err";
+        desc.textContent = ng2 && !ng1
+          ? `Nilai Bonding Power (${pwr.value}) berada di luar rentang Preset Varian '${preset.label}' (${preset.min} ~ ${preset.max}). Auto-Judgment di Form Input & History otomatis berubah menjadi ✖ (NG).`
+          : "Terdapat nilai di luar batas standar pada cakupan target evaluasi. Auto-Judgment di Form Input maupun Tabel History otomatis berubah menjadi ✖ (NG).";
+      } else if (evalEmpty) {
+        badge.textContent = "Menunggu Input";
+        badge.className = "chip chip-warn";
+        desc.textContent = "Menunggu parameter target selesai diisi (kolom Note # bersifat opsional dan tidak menghalangi status kelulusan).";
+      } else {
+        badge.textContent = "✔ (OK)";
+        badge.className = "chip chip-ok";
+        desc.textContent = mode === "vac"
+          ? "Mode Checklist Tertentu (par005): Vacuum memenuhi standar (≤ -80 kPa), sehingga perubahan pada Bonding Power tidak memengaruhi hasil Judgment."
+          : `Seluruh parameter memenuhi standar (termasuk Preset Varian '${preset.label}': ${preset.min} ~ ${preset.max}) → Judgment otomatis ✔ (OK).`;
+      }
+    }
+
+    ["fbSimStandby", "fbSimTargetMode", "fbSimPreset"].forEach(id => document.getElementById(id).addEventListener("change", evalFbSim));
+    ["fbSimVac", "fbSimPower", "fbSimNote"].forEach(id => document.getElementById(id).addEventListener("input", evalFbSim));
+
+    document.getElementById("fbTypesGrid").innerHTML = FB_INPUT_TYPES.map(t => `
+      <div style="padding:12px 13px;border-radius:9px;background:var(--card-elev);border:1px solid var(--border);display:flex;flex-direction:column;gap:5px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:12.8px;">${t.title}</strong>
+          <code class="mono" style="color:var(--primary);font-size:11px;">${t.code}</code>
+        </div>
+        <div class="sub" style="font-size:12px;line-height:1.52;">${t.desc}</div>
+      </div>
+    `).join("");
+
+    // =========================================================================
+    // TAB 5 ENGINE: ROUTE DIRECTORY, MIGRATIONS & CLI REFERENCE
+    // =========================================================================
+    const modSelect = document.getElementById("dirModuleFilter");
+    [...new Set(FULL_DIRECTORY.map(r => r[0]))].forEach(m => {
+      const opt = document.createElement("option");
+      opt.value = m; opt.textContent = m;
+      modSelect.appendChild(opt);
+    });
+
+    function renderDirectory() {
+      const mod = modSelect.value;
+      const kw = document.getElementById("dirSearch").value.trim().toLowerCase();
+      const filtered = FULL_DIRECTORY.filter(r => {
+        if (mod !== "ALL" && r[0] !== mod) return false;
+        return !kw || r.some(c => c.toLowerCase().includes(kw));
+      });
+      document.getElementById("dirCountBadge").textContent = filtered.length + " rute";
+      document.getElementById("dirTableBody").innerHTML = filtered.map(([m, verb, route, fn, desc]) => {
+        const vCol = verb.includes("POST") ? "var(--warning)" : (verb.includes("DELETE") ? "var(--error)" : (verb === "SPARK" || verb === "CLI" ? "var(--success)" : "var(--primary)"));
+        return `
+          <tr>
+            <td style="font-weight:700;white-space:nowrap;">${m}</td>
+            <td style="white-space:nowrap;"><span class="verb-pill mono" style="border:1px solid ${vCol};color:${vCol};">${verb}</span></td>
+            <td class="mono" style="white-space:nowrap;">${route}</td>
+            <td class="mono" style="color:var(--muted);white-space:nowrap;">${fn}</td>
+            <td style="color:var(--fg);">${desc}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+    modSelect.addEventListener("change", renderDirectory);
+    document.getElementById("dirSearch").addEventListener("input", renderDirectory);
+
+    document.getElementById("migrationTableBody").innerHTML = KEY_MIGRATIONS.map(([file, desc]) => `
+      <tr>
+        <td class="mono" style="font-size:11.5px;color:var(--primary);font-weight:700;">${file}</td>
+        <td style="font-size:12px;">${desc}</td>
+      </tr>
+    `).join("");
+
+    document.getElementById("cliGuideList").innerHTML = CLI_GUIDES.map(c => `
+      <div style="padding:12px 14px;border-radius:9px;background:var(--card-elev);border:1px solid var(--border);display:flex;flex-direction:column;gap:5px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <code class="mono" style="font-size:12.5px;font-weight:800;color:var(--primary);">${c.cmd}</code>
+          <span class="chip chip-ok" style="font-size:10.5px;padding:2px 8px;">${c.badge}</span>
+        </div>
+        <p class="sub" style="font-size:12px;">${c.desc}</p>
+      </div>
+    `).join("");
+
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+    renderRoles();
+    renderGlossary();
+
+    computeSurroundingTargets(true);
+    physMap.forEach((p, id) => {
+      if (id !== "root") { p.x = p.tx * 0.35; p.y = p.ty * 0.35; }
+    });
+    drawMindmapDOM();
+    requestAnimationFrame(tickPhysics);
+    window.addEventListener("resize", () => { if (activeTab === "mindmap") centerMindmapViewport(); });
+
+    renderFlowSidebar();
+    renderFlowStage();
+    renderFbSlots();
+    evalFbSim();
+    renderDirectory();
+  </script>
+</body>
+</html>

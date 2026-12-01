@@ -1,12 +1,22 @@
 <div class="table-responsive mt-3" id="sl33-p-db1a">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $valStr === '✔' || $valStr === 'V' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $valStr === '✖' || $valStr === 'X') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <input type="hidden" id="cnt-table" value="2">
   <table class="table table-bordered table-hover" <?php $selected_device = filter_input(INPUT_POST, 'device',	FILTER_SANITIZE_STRING, FILTER_REQUIRE_ARRAY
     ); if ($selected_device === "sl56"){echo "";}else{echo "";}; ?>
      id="table1">
     <thead align="center">
       <tr>
-        <th colspan="34" scope="col"><?php echo nl2br("Die Bonding 1 Type GH07P28F4C2 (PAGE 1)")?></th>
+        <th colspan="34" scope="col"><?php echo nl2br("PRODUCTION PROCESS CONTROL SHEET LD DIE BONDING 1 (Type : GH07P28F4C2)\n(SINGLE LASER 3.3)")?></th>
       </tr>
     </thead>
     <thead align="center">
@@ -99,12 +109,12 @@
             }
           ?>
         </td>
-        <td><?= (string)$alldata[$i]['par017']; ?></td>
-        <td><?= (string)$alldata[$i]['par018']; ?></td>
-        <td><?= (string)$alldata[$i]['par019']; ?></td>
-        <td><?= (string)$alldata[$i]['par020']; ?></td>
-        <td><?= (string)$alldata[$i]['par021']; ?></td>
-        <td><?= (string)$alldata[$i]['par022']; ?></td>
+        <td><?= renderOkNg($alldata[$i]['par017'] ?? ''); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par018'] ?? ''); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par019'] ?? ''); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par020'] ?? ''); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par021'] ?? ''); ?></td>
+        <td><?= renderOkNg($alldata[$i]['par022'] ?? ''); ?></td>
         <td><?= (string)$alldata[$i]['par013']; ?></td>
         <td><?= (string)$alldata[$i]['par014']; ?></td>
         <td><?= (string)$alldata[$i]['par015']; ?></td>

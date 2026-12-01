@@ -283,15 +283,175 @@ class Startup extends BaseController
         return $this->createStartup();
     }
 
+    /**
+     * Endpoint AJAX Estafet Harian (A -> B -> C):
+     * Mengecek sampai slot mana mesin tertentu sudah diisi pada tanggal operasional berjalan,
+     * sehingga operator tidak perlu menunggu A-C penuh untuk Submit dan anti-tumpang tindih walau lupa ganti Shift.
+     */
+    public function estafetState()
+    {
+        if (!$this->session->has('empid')) {
+            return $this->response->setStatusCode(401)->setJSON(['status' => 'error', 'message' => 'Unauthorized']);
+        }
+
+        $process   = trim((string)$this->request->getGet('process'));
+        $machno    = trim((string)$this->request->getGet('machno'));
+        $inputDate = trim((string)$this->request->getGet('date'));
+        $reqShift  = strtoupper(trim((string)$this->request->getGet('shift')));
+        if ($reqShift === '3') $reqShift = 'C';
+
+        if ($process === '' || $machno === '') {
+            return $this->response->setJSON([
+                'status'       => 'success',
+                'exists'       => false,
+                'next_slot'    => 'A',
+                'filled_slots' => [],
+            ]);
+        }
+
+        // Tentukan tanggal operasional (work_date):
+        // Jika jam 00:00-06:59 dini hari dan tanggal tidak dikunci manual, cek lembar kemarin terlebih dahulu (untuk Shift C malam)
+        $nowTime = date('H:i:s');
+        if ($inputDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
+            $workDate = calculateWorkDate($inputDate . ' ' . $nowTime, $reqShift ?: 'A');
+            $sheetRows = $this->StartupModel->getEstafetSheetRows($process, $machno, $workDate);
+            if (empty($sheetRows) && $workDate !== $inputDate) {
+                $workDate  = $inputDate;
+                $sheetRows = $this->StartupModel->getEstafetSheetRows($process, $machno, $workDate);
+            }
+        } else {
+            $todayDate = date('Y-m-d');
+            $sheetRows = [];
+            if ((int)date('H') < 7) {
+                $yestDate  = date('Y-m-d', strtotime('-1 day'));
+                $yestRows  = $this->StartupModel->getEstafetSheetRows($process, $machno, $yestDate);
+                if (!empty($yestRows) || $reqShift === 'C') {
+                    $workDate  = $yestDate;
+                    $sheetRows = $yestRows;
+                } else {
+                    $workDate  = $todayDate;
+                    $sheetRows = $this->StartupModel->getEstafetSheetRows($process, $machno, $workDate);
+                }
+            } else {
+                $workDate  = $todayDate;
+                $sheetRows = $this->StartupModel->getEstafetSheetRows($process, $machno, $workDate);
+            }
+        }
+
+        if (empty($sheetRows)) {
+            return $this->response->setJSON([
+                'status'       => 'success',
+                'exists'       => false,
+                'number'       => null,
+                'work_date'    => $workDate,
+                'model'        => '',
+                'filled_slots' => [],
+                'next_slot'    => 'A',
+                'slots_data'   => ['DAILY' => [], 'A' => null, 'B' => null, 'C' => null],
+            ]);
+        }
+
+        // Ambil daftar kolom split_abc vs kolom harian pada revisi form ini
+        $db        = \Config\Database::connect();
+        $splitCols = [];
+        $dailyCols = [];
+        $revRow    = $db->table('form_revisions')->where('process_code', $process)->orderBy('id', 'DESC')->get()->getRowArray();
+        if ($revRow) {
+            $pRows = $db->table('form_parameters')->where('revision_id', $revRow['id'])->get()->getResultArray();
+            foreach ($pRows as $pr) {
+                $c = strtolower(trim((string)($pr['kolom_db'] ?? '')));
+                if ($c === '' || !preg_match('/^par\d+$/', $c)) continue;
+                if (strtolower(trim((string)($pr['shift_rule'] ?? ''))) === 'split_abc') {
+                    $splitCols[$c] = true;
+                } else {
+                    $dailyCols[$c] = true;
+                }
+            }
+        }
+
+        $byBlock = [];
+        foreach ($sheetRows as $sr) {
+            $bNo = (int)($sr['par000'] ?? 1);
+            $byBlock[$bNo] = $sr;
+        }
+
+        $slotMap     = [1 => 'A', 2 => 'B', 3 => 'C'];
+        $filledSlots = [];
+        $slotsData   = ['DAILY' => [], 'A' => null, 'B' => null, 'C' => null];
+
+        if (isset($byBlock[1])) {
+            foreach ($byBlock[1] as $k => $v) {
+                if (!preg_match('/^par(\d+)$/i', (string)$k, $mK) || (int)$mK[1] < 1) {
+                    continue;
+                }
+                $kNorm = strtolower((string)$k);
+                if (!isset($splitCols[$kNorm]) && $v !== null && $v !== '') {
+                    $slotsData['DAILY'][$kNorm] = (string)$v;
+                }
+            }
+        }
+
+        foreach ($slotMap as $bNo => $sCode) {
+            if (!isset($byBlock[$bNo])) continue;
+            $rData     = $byBlock[$bNo];
+            $hasAnyVal = false;
+            $extracted = [
+                '_empid'          => (string)($rData['empid'] ?? ''),
+                '_name'           => (string)($rData['name'] ?? ''),
+                '_shift'          => (string)($rData['shift'] ?? $sCode),
+                '_preset_variant' => (string)($rData['preset_variant'] ?? ''),
+            ];
+            $checkKeys = !empty($splitCols) ? array_keys($splitCols) : array_map(fn($n) => 'par' . str_pad((string)$n, 3, '0', STR_PAD_LEFT), range(1, 40));
+            foreach ($checkKeys as $ck) {
+                $v = isset($rData[$ck]) ? trim((string)$rData[$ck]) : '';
+                if ($v !== '') {
+                    $hasAnyVal      = true;
+                    $extracted[$ck] = $v;
+                }
+            }
+            if ($hasAnyVal) {
+                $filledSlots[]     = $sCode;
+                $slotsData[$sCode] = $extracted;
+            }
+        }
+
+        $nextSlot = 'FULL';
+        foreach (['A', 'B', 'C'] as $cand) {
+            if (!in_array($cand, $filledSlots, true)) {
+                $nextSlot = $cand;
+                break;
+            }
+        }
+
+        $headRow = $byBlock[1] ?? $sheetRows[0];
+
+        return $this->response->setJSON([
+            'status'         => 'success',
+            'exists'         => !empty($filledSlots),
+            'number'         => (int)($headRow['number'] ?? 0),
+            'work_date'      => (string)($headRow['work_date'] ?? $workDate),
+            'model'          => (string)($headRow['model'] ?? ''),
+            'preset_variant' => (string)($headRow['preset_variant'] ?? ''),
+            'status_appr'    => (string)($headRow['status'] ?? 'Pending'),
+            'filled_slots'   => $filledSlots,
+            'next_slot'      => $nextSlot,
+            'slots_data'     => $slotsData,
+        ]);
+    }
+
     public function createStartup()
     {
         if (!$this->session->has('empid')) {
             return redirect()->to(base_url() . "login");
         }
 
-        $isEdit = !empty($this->request->getVar('number-edit'));
-        $number = $isEdit ? $this->request->getVar('number-edit') : ($this->StartupModel->getLatestId() + 1);
-        $cnt_input = $this->request->getVar('cnt-proses') ? $this->request->getVar('cnt-proses') : 1;
+        $isEdit           = !empty($this->request->getVar('number-edit'));
+        $isSplitAbc       = ((string)$this->request->getVar('is_split_abc') === '1');
+        $cnt_input        = (int)($this->request->getVar('cnt-proses') ?: 1);
+        $processCode      = trim((string)$this->request->getVar('process-txt'));
+        $machnoVal        = trim((string)$this->request->getVar('machno-txt'));
+        $modelVal         = trim((string)($this->request->getVar('model-txt') ?? ''));
+        $presetVariantVal = trim((string)($this->request->getVar('preset_variant') ?? ''));
 
         $operatorName = trim((string)$this->request->getVar('name-txt'));
         if ($operatorName === '' || $operatorName === '-') {
@@ -300,58 +460,268 @@ class Startup extends BaseController
 
         $shiftVal = strtoupper(trim((string)$this->request->getVar('shift-txt')));
         if ($shiftVal === '3') $shiftVal = 'C';
+        if (empty($shiftVal)) {
+            helper('workdate');
+            $shiftVal = getAutoShift();
+        }
         $inputDate = trim((string)$this->request->getVar('date'));
 
         // === LOGIKA ROLLBACK REALTIME ===
-        // Selalu gunakan jam aktual (H:i:s) sesuai tanggal input untuk seluruh shift
         $customCreatedAt = null;
         if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
             $customCreatedAt = $inputDate . ' ' . date('H:i:s');
         }
 
-        $redirectUrl = $isEdit ? base_url('startup') : base_url('input');
+        $redirectUrl  = $isEdit ? base_url('startup') : base_url('input');
         $rowCreatedAt = (!$isEdit && $customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
-        $workDate = calculateWorkDate($rowCreatedAt, $shiftVal);
+        $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
+
+        // === MODE ESTAFET HARIAN 3 KOLOM (A | B | C) ===
+        // Melanjutkan lembar harian mesin yang sama tanpa menimpa isian Shift sebelumnya!
+        if ($isSplitAbc && !$isEdit) {
+            $estafetNum      = (int)($this->request->getVar('estafet_number') ?: 0);
+            $existingRowsRaw = [];
+            if ($estafetNum > 0) {
+                $existingRowsRaw = $this->StartupModel->getByNumber($estafetNum);
+            }
+            if (empty($existingRowsRaw) && $processCode !== '' && $machnoVal !== '') {
+                $existingRowsRaw = $this->StartupModel->getEstafetSheetRows($processCode, $machnoVal, $workDate);
+                if (empty($existingRowsRaw) && (int)date('H') < 7 && empty($inputDate)) {
+                    $yest = date('Y-m-d', strtotime('-1 day'));
+                    $yRows = $this->StartupModel->getEstafetSheetRows($processCode, $machnoVal, $yest);
+                    if (!empty($yRows)) {
+                        $existingRowsRaw = $yRows;
+                        $workDate        = $yest;
+                    }
+                }
+            }
+
+            $existingByBlock = [];
+            foreach ($existingRowsRaw as $er) {
+                $existingByBlock[(int)($er['par000'] ?? 1)] = $er;
+            }
+
+            $number = !empty($existingRowsRaw[0]['number'])
+                ? (int)$existingRowsRaw[0]['number']
+                : ($this->StartupModel->getLatestId() + 1);
+            if (!empty($existingRowsRaw[0]['work_date'])) {
+                $workDate = (string)$existingRowsRaw[0]['work_date'];
+            }
+
+            $slotDefs = [
+                1 => ['sfx' => 'a', 'shift' => 'A'],
+                2 => ['sfx' => 'b', 'shift' => 'B'],
+                3 => ['sfx' => 'c', 'shift' => 'C'],
+            ];
+
+            // Ambil daftar kolom split_abc agar pengecekan slot sudah terisi akurat (termasuk saat slot B/C disubmit lebih dulu)
+            $dbSplit    = \Config\Database::connect();
+            $splitColsK = [];
+            $revRowS    = $dbSplit->table('form_revisions')->where('process_code', $processCode)->orderBy('id', 'DESC')->get()->getRowArray();
+            if ($revRowS) {
+                $pRowsS = $dbSplit->table('form_parameters')->where('revision_id', $revRowS['id'])->where('shift_rule', 'split_abc')->get()->getResultArray();
+                foreach ($pRowsS as $prS) {
+                    $cS = strtolower(trim((string)($prS['kolom_db'] ?? '')));
+                    if ($cS !== '') $splitColsK[$cS] = true;
+                }
+            }
+
+            $activePostedSlot = strtoupper(trim((string)($this->request->getVar('estafet_slot') ?: '')));
+
+            $postedDailyAll = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, null, true);
+
+            $anySaved = false;
+            foreach ($slotDefs as $blockNo => $sDef) {
+                $sfx     = $sDef['sfx'];
+                $prevRow = $existingByBlock[$blockNo] ?? null;
+
+                // Cek apakah slot ini memiliki kiriman nilai baru pada POST (UNLIMITED parXXX)
+                $rawSlotPosted = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, $sfx, false);
+                $submittedSlotCols = [];
+                foreach ($rawSlotPosted as $kSlot => $vSlot) {
+                    if ($vSlot !== null && trim((string)$vSlot) !== '') {
+                        $submittedSlotCols[$kSlot] = trim((string)$vSlot);
+                    }
+                }
+
+                // Cek apakah slot split_abc ini memang sudah terisi pada submit sebelumnya (diproteksi agar tidak tertimpa!)
+                $prevWasFilled = false;
+                if ($prevRow !== null) {
+                    $chkList = !empty($splitColsK) ? array_keys($splitColsK) : array_map(fn($n) => 'par' . str_pad((string)$n, 3, '0', STR_PAD_LEFT), range(1, 40));
+                    foreach ($chkList as $kCheck) {
+                        if (isset($prevRow[$kCheck]) && trim((string)$prevRow[$kCheck]) !== '') {
+                            $prevWasFilled = true;
+                            break;
+                        }
+                    }
+                }
+
+                if ($prevWasFilled) {
+                    // Slot sudah dikunci dari shift sebelumnya: hanya perbarui Judgment / Note harian di blok 1 bila berubah ke NG atau ada tambahan catatan
+                    if ($blockNo === 1) {
+                        $patchBlock1 = [];
+                        foreach ($postedDailyAll as $key => $postedDailyRaw) {
+                            if ($postedDailyRaw === null) continue;
+                            $postedDaily = trim((string)$postedDailyRaw);
+                            $oldVal      = isset($prevRow[$key]) ? trim((string)$prevRow[$key]) : '';
+                            if ($oldVal === '' && $postedDaily !== '') {
+                                $patchBlock1[$key] = $postedDaily;
+                            } elseif ($postedDaily === '✖' || strtoupper($postedDaily) === 'NG') {
+                                $patchBlock1[$key] = $postedDaily;
+                            } elseif ($postedDaily !== '' && $postedDaily !== '-' && $postedDaily !== $oldVal && $this->request->getVar($key . 'a') === null) {
+                                if ($oldVal === '-') {
+                                    $patchBlock1[$key] = $postedDaily;
+                                }
+                            }
+                        }
+                        if (!empty($patchBlock1)) {
+                            $merged1 = array_merge($prevRow, $patchBlock1);
+                            $this->StartupModel->addProses($merged1);
+                        }
+                    }
+                    continue;
+                }
+
+                // Jika bukan blok 1 dan belum ada nilai yang diisi untuk slot ini, jangan buat baris kosong
+                if ($blockNo > 1 && empty($submittedSlotCols)) {
+                    continue;
+                }
+
+                // Simpan preset_variant hanya pada slot yang benar-benar aktif/diisi (bukan pada blok 1 kosong jika operator langsung isi Shift B/C)
+                $slotHasOwnVariant = (!empty($submittedSlotCols) && ($activePostedSlot === '' || $activePostedSlot === $sDef['shift']));
+
+                $rowPayload = [
+                    'number'         => $number,
+                    'par000'         => $blockNo,
+                    'device'         => (string)$this->request->getVar('device-txt'),
+                    'model'          => $modelVal !== '' ? $modelVal : (string)($existingByBlock[1]['model'] ?? ''),
+                    'preset_variant' => $slotHasOwnVariant && $presetVariantVal !== '' ? $presetVariantVal : ($prevRow['preset_variant'] ?? null),
+                    'process'        => $processCode,
+                    'lotno'          => (string)$this->request->getVar('lotno-txt'),
+                    'machno'         => $machnoVal,
+                    'revisi'         => (string)($this->request->getVar('revisi-txt') ?: ''),
+                    'empid'          => (string)$this->request->getVar('empid-txt'),
+                    'group'          => (string)$this->request->getVar('group-txt'),
+                    'shift'          => $sDef['shift'],
+                    'work_date'      => $workDate,
+                    'name'           => $operatorName,
+                    'created_at'     => $rowCreatedAt,
+                ];
+
+                // Gabungkan semua kunci par (native 1..46 + semua overflow par047+ yang dikirim atau sudah ada)
+                $allKeys = [];
+                for ($p = 1; $p <= 46; $p++) {
+                    $allKeys['par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT)] = true;
+                }
+                foreach (array_keys($submittedSlotCols) as $sk) $allKeys[$sk] = true;
+                if ($blockNo === 1) {
+                    foreach (array_keys($postedDailyAll) as $dk) $allKeys[$dk] = true;
+                    if (is_array($prevRow)) {
+                        foreach (array_keys($prevRow) as $pk) {
+                            if (preg_match('/^par(\d+)$/i', (string)$pk, $mPk) && (int)$mPk[1] >= 1) {
+                                $allKeys[strtolower((string)$pk)] = true;
+                            }
+                        }
+                    }
+                }
+
+                foreach (array_keys($allKeys) as $key) {
+                    if (isset($submittedSlotCols[$key])) {
+                        $rowPayload[$key] = $submittedSlotCols[$key];
+                    } elseif ($blockNo === 1) {
+                        $dailyVal = $postedDailyAll[$key] ?? null;
+                        if (($dailyVal === null || trim((string)$dailyVal) === '') && isset($prevRow[$key]) && trim((string)$prevRow[$key]) !== '') {
+                            $dailyVal = $prevRow[$key];
+                        }
+                        $rowPayload[$key] = $dailyVal;
+                    } else {
+                        $rowPayload[$key] = null;
+                    }
+                }
+
+                $this->StartupModel->addProses($rowPayload);
+                $anySaved = true;
+            }
+
+            session()->setFlashdata('message', $anySaved ? 'Input Estafet Shift Berhasil Disimpan!' : 'Seluruh slot Shift A, B, & C untuk mesin ini sudah terisi.');
+            return redirect()->to($redirectUrl);
+        }
+
+        $number      = $isEdit ? $this->request->getVar('number-edit') : ($this->StartupModel->getLatestId() + 1);
+        $existingRow = $isEdit ? ($this->StartupModel->getByNumber($number)[0] ?? null) : null;
+        $isRegOpEdit = $isEdit && $this->isRegularOperator();
+
+        if ($isEdit && $existingRow) {
+            if ($isRegOpEdit) {
+                // Operator tidak boleh mengubah header transaksi saat edit
+                $modelVal     = (string)($existingRow['model'] ?? $this->request->getVar('model-txt'));
+                $lotnoVal     = (string)($existingRow['lotno'] ?? $this->request->getVar('lotno-txt'));
+                $machnoVal    = (string)($existingRow['machno'] ?? $this->request->getVar('machno-txt'));
+                $empidVal     = (string)($existingRow['empid'] ?? $this->request->getVar('empid-txt'));
+                $groupVal     = (string)($existingRow['group'] ?? $this->request->getVar('group-txt'));
+                $shiftVal     = (string)($existingRow['shift'] ?? $shiftVal);
+                $operatorName = (string)($existingRow['name'] ?? $operatorName);
+                $rowCreatedAt = null; // Pertahankan created_at asli
+                $origCreated  = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                $workDate     = !empty($existingRow['work_date']) ? $existingRow['work_date'] : calculateWorkDate($origCreated, $shiftVal);
+            } else {
+                // Non-Operator boleh mengubah header transaksi termasuk Date & Shift
+                $modelVal  = (string)$this->request->getVar('model-txt');
+                $lotnoVal  = (string)$this->request->getVar('lotno-txt');
+                $machnoVal = (string)$this->request->getVar('machno-txt');
+                $empidVal  = (string)$this->request->getVar('empid-txt');
+                $groupVal  = (string)$this->request->getVar('group-txt');
+                $origTime  = !empty($existingRow['created_at']) ? date('H:i:s', strtotime($existingRow['created_at'])) : date('H:i:s');
+                if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
+                    $rowCreatedAt = $inputDate . ' ' . $origTime;
+                } else {
+                    $rowCreatedAt = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                }
+                $workDate = calculateWorkDate($rowCreatedAt, $shiftVal);
+            }
+        } else {
+            $modelVal     = (string)$this->request->getVar('model-txt');
+            $lotnoVal     = (string)$this->request->getVar('lotno-txt');
+            $machnoVal    = (string)$this->request->getVar('machno-txt');
+            $empidVal     = (string)$this->request->getVar('empid-txt');
+            $groupVal     = (string)$this->request->getVar('group-txt');
+            $rowCreatedAt = ($customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
+            $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
+        }
 
         $suffixes = ['a', 'b', 'c', 'd', 'e'];
         foreach ($suffixes as $idx => $sfx) {
             $blockNo = $idx + 1;
             $rowPayload = [
-                'number'  => $number,
-                'par000'  => $blockNo,
-                'device'  => (string)$this->request->getVar('device-txt'),
-                'model'   => (string)$this->request->getVar('model-txt'),
-                'process' => (string)$this->request->getVar('process-txt'),
-                'lotno'   => (string)$this->request->getVar('lotno-txt'),
-                'machno'  => (string)$this->request->getVar('machno-txt'),
-                'revisi'  => (string)($this->request->getVar('revisi-txt') ?: ''), // <-- Tambahkan baris ini
-                'empid'   => (string)$this->request->getVar('empid-txt'),
-                'group'   => (string)$this->request->getVar('group-txt'),
-                'shift'   => $shiftVal,
-                'work_date' => $workDate,
-                'name'    => $operatorName,
-                'created_at' => $rowCreatedAt,
+                'number'         => $number,
+                'par000'         => $blockNo,
+                'device'         => (string)$this->request->getVar('device-txt'),
+                'model'          => $modelVal,
+                'preset_variant' => $presetVariantVal !== '' ? $presetVariantVal : ($existingRow['preset_variant'] ?? null),
+                'process'        => $processCode,
+                'lotno'          => $lotnoVal,
+                'machno'         => $machnoVal,
+                'revisi'         => (string)($this->request->getVar('revisi-txt') ?: ($existingRow['revisi'] ?? '')),
+                'empid'          => $empidVal,
+                'group'          => $groupVal,
+                'shift'          => $shiftVal,
+                'work_date'      => $workDate,
+                'name'           => $operatorName,
+                'created_at'     => $rowCreatedAt,
             ];
 
+            $collected = \App\Libraries\ExtraParamsHelper::collectPostedParams($this->request, $sfx, $blockNo === 1);
             for ($p = 1; $p <= 46; $p++) {
                 $key = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
-                $valSfx = $this->request->getVar($key . $sfx);
-                if ($blockNo === 1) {
-                    $finalVal = ($valSfx !== null) ? $valSfx : $this->request->getVar($key);
-                    if (($finalVal === null || trim((string)$finalVal) === '') && $this->request->getVar($key . '_val') !== null) {
-                        $rawNum = str_replace(',', '.', trim((string)$this->request->getVar($key . '_val')));
-                        $rawUnit = trim((string)($this->request->getVar($key . '_unit') ?? ''));
-                        if ($rawNum !== '') {
-                            $finalVal = $rawUnit !== '' ? ($rawNum . ' ' . $rawUnit) : $rawNum;
-                        }
-                    }
-                    $rowPayload[$key] = $finalVal;
-
-                    if (in_array($key . '_unit', ['par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 'par021_unit']) && $this->request->getVar($key . '_unit') !== null) {
-                        $rowPayload[$key . '_unit'] = trim((string)$this->request->getVar($key . '_unit'));
-                    }
-                } else {
-                    $rowPayload[$key] = $valSfx;
+                $rowPayload[$key] = $collected[$key] ?? null;
+                if ($blockNo === 1 && in_array($key . '_unit', ['par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 'par021_unit']) && $this->request->getVar($key . '_unit') !== null) {
+                    $rowPayload[$key . '_unit'] = trim((string)$this->request->getVar($key . '_unit'));
+                }
+            }
+            // Parameter UNLIMITED (par047+) akan otomatis dikemas ke extra_params JSON oleh StartupModel::addProses
+            foreach ($collected as $cKey => $cVal) {
+                if (preg_match('/^par(\d+)$/i', (string)$cKey, $mC) && (int)$mC[1] > 46) {
+                    $rowPayload[$cKey] = $cVal;
                 }
             }
 

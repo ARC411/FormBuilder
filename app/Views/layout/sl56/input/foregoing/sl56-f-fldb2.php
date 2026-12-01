@@ -1,5 +1,21 @@
-<div class="table-responsive" id="sl56-f-fldb2">
+﻿<div class="table-responsive" id="sl56-f-fldb2">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNgSelect')) {
+    function renderOkNgSelect($id, $val = '-', $class = 'form-select text-center') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === 'OK' || $val === 'GO' || $val === 'PASS' || $val === '✔' || $val === 'V' || $val === 'CHECK' || $val === '0' || $val === '0.0' || $val === '0.00') ? ' selected' : '';
+        $selNg   = ($val === 'NG' || $val === 'NOT' || $val === '✖' || $val === 'X') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select id="' . $id . '" name="' . $id . '" class="' . $class . '">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <input type="hidden" id="number-edit" name="number-edit" value=<?php if(isset($alldata)){echo $number;} ?>>
 <input type="hidden" id="cnt-proses" name="cnt-proses" value=4>
   <table class="table table-striped-columns" <?php $selected_device = filter_input(INPUT_POST, 'device',	FILTER_SANITIZE_STRING, FILTER_REQUIRE_ARRAY
@@ -112,11 +128,7 @@
           </td>
 
           <td >
-            <select class="form-select" id="par017a" name="par017a">
-                <option value="-">-</option>
-                <option value="OK">OK</option>
-                <option value="NG">NG</option>
-            </select>
+            <?= renderOkNgSelect('par017a', $alldata[0]['par017a'] ?? '-'); ?>
           </td>
           
           <td >
@@ -190,11 +202,7 @@
           </td>
 
           <td >
-            <select class="form-select" id="par017b" name="par017b">
-                <option value="-">-</option>
-                <option value="OK">OK</option>
-                <option value="NG">NG</option>
-            </select>
+            <?= renderOkNgSelect('par017b', $alldata[0]['par017b'] ?? '-'); ?>
           </td>
          
           <td >
@@ -269,11 +277,7 @@
           </td>
 
           <td >
-            <select class="form-select" id="par017c" name="par017c">
-                <option value="-">-</option>
-                <option value="OK">OK</option>
-                <option value="NG">NG</option>
-            </select>
+            <?= renderOkNgSelect('par017c', $alldata[0]['par017c'] ?? '-'); ?>
           </td>
          
           <td >
@@ -348,11 +352,7 @@
           </td>
 
           <td >
-            <select class="form-select" id="par017d" name="par017d">
-                <option value="-">-</option>
-                <option value="OK">OK</option>
-                <option value="NG">NG</option>
-            </select>
+            <?= renderOkNgSelect('par017d', $alldata[0]['par017d'] ?? '-'); ?>
           </td>
           
           <td >

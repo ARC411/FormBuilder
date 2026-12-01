@@ -36,6 +36,9 @@ class HardcodeGenerator
 
     private function countLeaves(array $node, bool $ignoreGridChildren = false): int
     {
+        if (SubMatrixHelper::isSubMatrixNode($node)) {
+            return SubMatrixHelper::countStartupVisualRows($node);
+        }
         if (empty($node['children'])) {
             return 1;
         }
@@ -51,6 +54,9 @@ class HardcodeGenerator
 
     private function getSubtreeDepth(array $node, bool $ignoreGridChildren = false): int
     {
+        if (SubMatrixHelper::isSubMatrixNode($node)) {
+            return 2;
+        }
         if (empty($node['children'])) {
             return 1;
         }
@@ -174,7 +180,7 @@ class HardcodeGenerator
     {
         $cleaned = [];
         foreach ($nodes as $n) {
-            if ($this->isStartupNoteNode($n) || $this->isStartupJudgmentNode($n)) {
+            if ($this->isStartupNoteNode($n)) {
                 continue;
             }
             if (!empty($n['children'])) {
@@ -192,7 +198,7 @@ class HardcodeGenerator
     {
         $no = 1;
         foreach ($nodes as $node) {
-            if ($skipNotes && ($this->isStartupNoteNode($node) || $this->isStartupJudgmentNode($node))) {
+            if ($skipNotes && $this->isStartupNoteNode($node)) {
                 continue;
             }
             if (!isset($verticalRows[$rowIndex])) {
@@ -209,6 +215,62 @@ class HardcodeGenerator
                     'no'      => $no++,
                     'rowspan' => $rowspan,
                 ];
+            }
+
+            $smCfg = SubMatrixHelper::parseConfig($node);
+            if ($smCfg !== null) {
+                $parentColspan = max(1, $maxDepth - $currentCol - 1);
+                $stdColspan    = max(1, $maxDepth - $currentCol - $parentColspan);
+                $verticalRows[$rowIndex][] = [
+                    'type'      => 'param',
+                    'name'      => $node['nama_parameter'],
+                    'std'       => $node['standar_nilai'] ?? null,
+                    'rowspan'   => $rowspan,
+                    'colspan'   => $parentColspan,
+                    'node_data' => $node,
+                ];
+                $verticalRows[$rowIndex][] = [
+                    'type'        => 'submatrix_hdr1',
+                    'cfg'         => $smCfg,
+                    'std_colspan' => $stdColspan,
+                    'std_rowspan' => $smCfg['header_rows'],
+                    'node_data'   => $node,
+                ];
+                $rowIndex++;
+
+                if ($smCfg['has_groups']) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'      => 'submatrix_hdr2',
+                        'cfg'       => $smCfg,
+                        'node_data' => $node,
+                    ];
+                    $rowIndex++;
+                }
+
+                $matrixRows = !empty($node['children']) ? array_values($node['children']) : [];
+                if (empty($matrixRows)) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'        => 'submatrix_row',
+                        'cfg'         => $smCfg,
+                        'std_colspan' => $stdColspan,
+                        'row_node'    => ['nama_parameter' => '-', 'standar_nilai' => '', 'children' => []],
+                    ];
+                    $rowIndex++;
+                } else {
+                    foreach ($matrixRows as $mRow) {
+                        if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                        $verticalRows[$rowIndex][] = [
+                            'type'        => 'submatrix_row',
+                            'cfg'         => $smCfg,
+                            'std_colspan' => $stdColspan,
+                            'row_node'    => $mRow,
+                        ];
+                        $rowIndex++;
+                    }
+                }
+                continue;
             }
 
             $verticalRows[$rowIndex][] = [
@@ -296,6 +358,23 @@ class HardcodeGenerator
         $allGridRowNames = [];
         $hasSuffixCols   = false;
 
+        $hcHasSplitAbc = false;
+        if ($kategoriForm === 'startup' && !empty($treeParams)) {
+            $abcQ = $treeParams;
+            while (!empty($abcQ)) {
+                $cAbc = array_shift($abcQ);
+                if (strtolower(trim((string)($cAbc['shift_rule'] ?? ''))) === 'split_abc') {
+                    $hcHasSplitAbc = true;
+                    break;
+                }
+                foreach (($cAbc['children'] ?? []) as $chA) {
+                    $abcQ[] = $chA;
+                }
+            }
+            if ($hcHasSplitAbc) {
+                $cntProses = 3;
+            }
+        }
         if ($kategoriForm !== 'startup' && !empty($treeParams)) {
             foreach ($treeParams as $node) {
                 $queue = [$node];
@@ -347,10 +426,37 @@ class HardcodeGenerator
         $lines[] = '    <?= csrf_field(); ?>';
         $lines[] = '    <input type="hidden" id="cnt-proses" name="cnt-proses" value="' . $cntProses . '">';
         $lines[] = '    <input type="hidden" id="revision_id" name="revision_id" value="' . $revId . '">';
+        if ($hcHasSplitAbc) {
+            $lines[] = '    <input type="hidden" id="is-split-abc-form" name="is_split_abc" value="1">';
+            $lines[] = '    <input type="hidden" id="estafet-sheet-number" name="estafet_number" value="<?= isset($number) ? esc($number) : \'\' ?>">';
+            $lines[] = '    <input type="hidden" id="estafet-active-slot" name="estafet_slot" value="A">';
+        }
         $lines[] = '    <?php if (isset($alldata) && isset($number)): ?>';
         $lines[] = '        <input type="hidden" id="number-edit" name="number-edit" value="<?= esc($number) ?>">';
         $lines[] = '    <?php endif; ?>';
         $lines[] = '';
+
+        // Preset Varian Standar (Model / Tipe Chip / Lainnya - Opsi B)
+        $presetCfg = !empty($revision['preset_config'])
+            ? (is_string($revision['preset_config']) ? json_decode($revision['preset_config'], true) : $revision['preset_config'])
+            : null;
+        if (!empty($presetCfg['enabled']) && !empty($presetCfg['options'])) {
+            $lblPreset = !empty($presetCfg['label_dropdown']) ? $presetCfg['label_dropdown'] : 'Pilih Varian';
+            $lines[]   = '    <?php $curPresetVar = (isset($alldata) && !empty($alldata[0][\'preset_variant\']) && $alldata[0][\'preset_variant\'] !== \'-\') ? (string)$alldata[0][\'preset_variant\'] : \'\'; ?>';
+            $lines[]   = '    <div class="mb-3 row align-items-center bg-info bg-opacity-10 p-2 rounded border border-info mx-0">';
+            $lines[]   = '        <label class="col-sm-3 col-form-label fw-bold text-dark"><i class="fas fa-sliders-h text-primary me-1"></i> ' . $this->h($lblPreset) . ' <span class="text-danger">*</span></label>';
+            $lines[]   = '        <div class="col-sm-6">';
+            $lines[]   = '            <select class="form-select fw-semibold dyn-preset-variant-selector" name="preset_variant" required>';
+            $lines[]   = '                <option value="">-- ' . $this->h($lblPreset) . ' --</option>';
+            foreach ($presetCfg['options'] as $pOpt) {
+                $pName  = (string)($pOpt['name'] ?? '');
+                $pRules = json_encode($pOpt['rules'] ?? [], JSON_UNESCAPED_UNICODE);
+                $lines[] = '                <option value="' . $this->h($pName) . '" data-rules="' . $this->h($pRules) . '" <?= ($curPresetVar !== \'\' && strcasecmp($curPresetVar, ' . $this->phpStr($pName) . ') === 0) ? \'selected\' : \'\' ?>>' . $this->h($pName) . '</option>';
+            }
+            $lines[]   = '            </select>';
+            $lines[]   = '        </div>';
+            $lines[]   = '    </div>';
+        }
 
         // Dynamic standard dropdowns (jika ada)
         if (!empty($dynamicStdList)) {
@@ -390,10 +496,15 @@ class HardcodeGenerator
             $rowIndex     = 0;
             $this->buildStartupRows($treeParams, 0, $maxDepth, $verticalRows, $rowIndex, true, false);
 
+            $hcLayoutInfo   = SubMatrixHelper::analyzeStartupLayout($treeParams, $hcHasSplitAbc);
+            $hcDataColSpan  = $hcLayoutInfo['data_span'];
+            $hcHasSubMat    = $hcLayoutInfo['has_sub_matrix'];
+            $hcPrevRowSplit = false;
+
             $lines[] = '    <table class="table table-striped-columns table-bordered align-middle text-center">';
             $lines[] = '        <thead align="center">';
             $lines[] = '            <tr>';
-            $lines[] = '                <th colspan="' . ($maxDepth + 2) . '" scope="col">' . $this->h(strtoupper($procTitle)) . '</th>';
+            $lines[] = '                <th colspan="' . ($maxDepth + 1 + $hcDataColSpan) . '" scope="col">' . $this->h(strtoupper($procTitle)) . '</th>';
             $lines[] = '            </tr>';
             $lines[] = '            <tr>';
             $lines[] = '                <th scope="col" width="5%">No</th>';
@@ -401,11 +512,27 @@ class HardcodeGenerator
             if ($maxDepth > 1) {
                 $lines[] = '                <th scope="col">Standard</th>';
             }
-            $lines[] = '                <th scope="col" width="24%">Data</th>';
+            $lines[] = '                <th colspan="' . $hcDataColSpan . '" scope="col" width="' . (($hcHasSplitAbc || $hcHasSubMat) ? '45%' : '24%') . '">' . (($hcHasSplitAbc || $hcHasSubMat) ? 'Hasil Start Up' : 'Data') . '</th>';
             $lines[] = '            </tr>';
             $lines[] = '        </thead>';
             $lines[] = '        <tbody>';
             foreach ($verticalRows as $r) {
+                $hcCurRowSplit = false;
+                foreach ($r as $cTest) {
+                    if ($cTest['type'] === 'input' && strtolower(trim((string)($cTest['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                        $hcCurRowSplit = true;
+                        break;
+                    }
+                }
+                if ($hcHasSplitAbc && $hcCurRowSplit && !$hcPrevRowSplit) {
+                    $hcAbcSp = SubMatrixHelper::calcCellSpans(3, $hcDataColSpan);
+                    $lines[] = '            <tr class="table-secondary fw-bold text-dark">';
+                    $lines[] = '                <td colspan="' . ($maxDepth + 1) . '" class="bg-light"></td>';
+                    $lines[] = '                <td colspan="' . $hcAbcSp[0] . '">A</td><td colspan="' . $hcAbcSp[1] . '">B</td><td colspan="' . $hcAbcSp[2] . '">C</td>';
+                    $lines[] = '            </tr>';
+                }
+                $hcPrevRowSplit = $hcCurRowSplit;
+
                 $lines[] = '            <tr>';
                 foreach ($r as $cell) {
                     if ($cell['type'] === 'no') {
@@ -414,9 +541,43 @@ class HardcodeGenerator
                         $titleHtml = $this->renderInputHeaderTitleHtml($cell['node_data']);
                         $stdHtml   = !empty($cell['std']) ? '<div class="text-muted small">' . $this->h($cell['std']) . '</div>' : '';
                         $lines[]   = '                <td rowspan="' . (int)$cell['rowspan'] . '" colspan="' . (int)$cell['colspan'] . '">' . $titleHtml . $stdHtml . '</td>';
+                    } elseif ($cell['type'] === 'submatrix_hdr1') {
+                        $smT = SubMatrixHelper::buildHeaderTiers($cell['cfg'], $hcDataColSpan);
+                        $lines[] = '                <td rowspan="' . (int)$cell['std_rowspan'] . '" colspan="' . (int)$cell['std_colspan'] . '" class="fw-bold small bg-light">' . $this->h($cell['cfg']['std_header'] ?? '') . '</td>';
+                        foreach ($smT['tier1'] as $th1) {
+                            $lines[] = '                <td colspan="' . (int)$th1['colspan'] . '" rowspan="' . (int)$th1['rowspan'] . '" class="fw-bold small" style="background:#e9f2ff;">' . $this->h($th1['label']) . '</td>';
+                        }
+                    } elseif ($cell['type'] === 'submatrix_hdr2') {
+                        $smT2 = SubMatrixHelper::buildHeaderTiers($cell['cfg'], $hcDataColSpan);
+                        foreach ($smT2['tier2'] as $th2) {
+                            $lines[] = '                <td colspan="' . (int)$th2['colspan'] . '" class="fw-semibold small" style="background:#f5f9ff;">' . $this->h($th2['label']) . '</td>';
+                        }
+                    } elseif ($cell['type'] === 'submatrix_row') {
+                        $smRowN = $cell['row_node'];
+                        $smCols = $cell['cfg']['columns'];
+                        $smSp   = SubMatrixHelper::calcCellSpans(count($smCols), $hcDataColSpan);
+                        $smMap  = SubMatrixHelper::mapRowCells($smRowN, $smCols);
+                        $rStdH  = !empty($smRowN['standar_nilai']) ? '<div class="text-muted small fw-normal">' . $this->h($smRowN['standar_nilai']) . '</div>' : '';
+                        $lines[] = '                <td colspan="' . (int)$cell['std_colspan'] . '" class="fw-semibold">' . $this->h($smRowN['nama_parameter'] ?? '-') . $rStdH . '</td>';
+                        foreach ($smCols as $cIdx => $colDef) {
+                            $cNode = $smMap[$cIdx] ?? null;
+                            $cCode = $cNode ? $this->compileInputElement($cNode, $kategoriForm, 0, $exclusiveMap, $dynamicStdTargetMap, SubMatrixHelper::fullColLabel($colDef)) : '-';
+                            $lines[] = '                <td colspan="' . (int)$smSp[$cIdx] . '">' . $cCode . '</td>';
+                        }
                     } elseif ($cell['type'] === 'input') {
-                        $inpCode = $this->compileInputElement($cell['node_data'], $kategoriForm, 0, $exclusiveMap, $dynamicStdTargetMap, '');
-                        $lines[] = '                <td>' . $inpCode . '</td>';
+                        if ($hcHasSplitAbc && $hcCurRowSplit) {
+                            $hcAbcSpI = SubMatrixHelper::calcCellSpans(3, $hcDataColSpan);
+                            foreach ([0 => 'a', 1 => 'b', 2 => 'c'] as $sIdx => $sSfx) {
+                                $leafCopy = $cell['node_data'];
+                                $baseC    = preg_replace('/[a-z]$/i', '', trim((string)($leafCopy['kolom_db'] ?? '')));
+                                if ($baseC !== '') $leafCopy['kolom_db'] = strtolower($baseC) . $sSfx;
+                                $inpCode  = $this->compileInputElement($leafCopy, $kategoriForm, $sIdx, $exclusiveMap, $dynamicStdTargetMap, '');
+                                $lines[]  = '                <td colspan="' . (int)$hcAbcSpI[$sIdx] . '">' . $inpCode . '</td>';
+                            }
+                        } else {
+                            $inpCode = $this->compileInputElement($cell['node_data'], $kategoriForm, 0, $exclusiveMap, $dynamicStdTargetMap, '');
+                            $lines[] = '                <td colspan="' . $hcDataColSpan . '">' . $inpCode . '</td>';
+                        }
                     }
                 }
                 $lines[] = '            </tr>';
@@ -627,6 +788,10 @@ class HardcodeGenerator
         $roStyle    = $isReadonly ? 'background-color: #e9ecef;' : '';
         $isRequired = (!$isReadonly && !empty($leaf['is_required']));
         $reqAttr    = $isRequired ? ' required data-is-required="1"' : '';
+        $sRule      = strtolower(trim((string)($leaf['shift_rule'] ?? 'all')));
+        if ($sRule !== '' && $sRule !== 'all') {
+            $reqAttr .= ' data-shift-rule="' . $this->h($sRule) . '"';
+        }
         $leafNameLw = strtolower(trim((string)($leaf['nama_parameter'] ?? $colHeaderName)));
         $noteAttr   = (strpos($leafNameLw, 'note') !== false || strpos($leafNameLw, 'catatan') !== false) ? ' data-is-note="1"' : '';
         $reqAttr   .= $noteAttr;
@@ -998,7 +1163,71 @@ class HardcodeGenerator
         standbyEl.addEventListener('change', function() { syncStandbyRequired(); evaluateAutoJudgments(); });
     }
 
+    container.querySelectorAll('.dyn-preset-variant-selector').forEach(function(vSel) {
+        function applyHcPresetVariant() {
+            let opt = vSel.options[vSel.selectedIndex];
+            let rulesRaw = opt ? opt.getAttribute('data-rules') : '';
+            let rules = {};
+            if (rulesRaw) { try { rules = JSON.parse(rulesRaw) || {}; } catch (e) { rules = {}; } }
+            Object.keys(rules).forEach(function(colKey) {
+                let cfg = rules[colKey] || {};
+                let targetInp = container.querySelector('#' + colKey + '_val') || container.querySelector('#' + colKey);
+                if (!targetInp) return;
+                let stdLbl = targetInp.parentElement ? targetInp.parentElement.querySelector('.dyn-std-label') : null;
+                let isActive = (cfg.active === undefined || parseInt(cfg.active) === 1);
+                if (!isActive) {
+                    targetInp.setAttribute('type', 'text'); targetInp.value = '-'; targetInp.readOnly = true;
+                    targetInp.removeAttribute('required'); targetInp.dataset.hasError = '0';
+                } else {
+                    let minV = (cfg.min !== null && cfg.min !== undefined && cfg.min !== '') ? String(cfg.min) : '';
+                    let maxV = (cfg.max !== null && cfg.max !== undefined && cfg.max !== '') ? String(cfg.max) : '';
+                    if (minV !== '') targetInp.setAttribute('data-min', minV); else targetInp.removeAttribute('data-min');
+                    if (maxV !== '') targetInp.setAttribute('data-max', maxV); else targetInp.removeAttribute('data-max');
+                    if (stdLbl) stdLbl.textContent = (minV !== '' || maxV !== '') ? ('Std: ' + (minV !== '' ? minV : '-∞') + ' ~ ' + (maxV !== '' ? maxV : '∞')) : '';
+                    if (targetInp.value !== '' && targetInp.value !== '-') checkInputMinMax(targetInp, false);
+                }
+            });
+            evaluateAutoJudgments();
+        }
+        vSel.addEventListener('change', applyHcPresetVariant);
+        if (vSel.value !== '') applyHcPresetVariant();
+    });
+
+    function applyHcShiftRules() {
+        let shEl = document.getElementById('shift-txt');
+        let sc = shEl ? (shEl.value || '').trim().toUpperCase() : '';
+        if (sc === '1') sc = 'A'; else if (sc === '2') sc = 'B'; else if (sc === '3') sc = 'C';
+        container.querySelectorAll('[data-shift-rule]').forEach(function(el) {
+            let rule = (el.getAttribute('data-shift-rule') || 'all').toLowerCase();
+            let ok = (!sc || rule === 'all' || (rule === 'shift_a' && sc === 'A') || (rule === 'shift_ab' && (sc === 'A' || sc === 'B')) || (rule === 'shift_bc' && (sc === 'B' || sc === 'C')));
+            if (!ok) {
+                el.setAttribute('data-shift-locked', '1'); el.removeAttribute('required'); el.dataset.hasError = '0';
+                if (el.tagName === 'SELECT') {
+                    if (!Array.from(el.options).some(function(o) { return o.value === '-'; })) {
+                        let o = document.createElement('option'); o.value = '-'; o.textContent = '-'; o.className = 'shift-rule-temp-opt'; el.appendChild(o);
+                    }
+                    el.value = '-'; el.style.pointerEvents = 'none';
+                } else {
+                    el.setAttribute('type', 'text'); el.value = '-'; el.readOnly = true;
+                }
+            } else if (el.getAttribute('data-shift-locked') === '1') {
+                el.removeAttribute('data-shift-locked');
+                if (el.tagName === 'SELECT') {
+                    el.querySelectorAll('.shift-rule-temp-opt').forEach(function(o) { o.remove(); });
+                    el.style.pointerEvents = ''; if (el.value === '-') el.value = '';
+                } else {
+                    if (el.value === '-') el.value = ''; el.readOnly = false;
+                }
+                if (el.getAttribute('data-is-required') === '1') el.setAttribute('required', 'required');
+            }
+        });
+        evaluateAutoJudgments();
+    }
+    let shGlobal = document.getElementById('shift-txt');
+    if (shGlobal) shGlobal.addEventListener('change', applyHcShiftRules);
+
     enforceExclusiveGroups();
+    applyHcShiftRules();
     syncStandbyRequired();
     recalculateFormulas();
     evaluateAutoJudgments();
@@ -1057,8 +1286,35 @@ JS;
             $judgDbColStr = (string)($judgDbCol ?? '');
             $regColsPhp   = '[' . implode(', ', array_map(fn($c) => $this->phpStr($c), array_unique($regularCols))) . ']';
 
-            $lines[] = '    <?php $dataColsSpan = max(1, $lenData); ?>';
-            $lines[] = '    <table class="table table-bordered table-hover" id="table1">';
+            $hcHistHasAbc = false;
+            foreach ($verticalRows as $vrA) {
+                foreach ($vrA as $vcA) {
+                    if ($vcA['type'] === 'input' && strtolower(trim((string)($vcA['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                        $hcHistHasAbc = true;
+                        break 2;
+                    }
+                }
+            }
+
+            $hcHistLayout   = SubMatrixHelper::analyzeStartupLayout($startupBodyTree, $hcHistHasAbc);
+            $hcColsPerDay   = $hcHistHasAbc ? 3 : $hcHistLayout['data_span'];
+            $hcColspanAttr  = ($hcColsPerDay > 1) ? (' colspan="' . $hcColsPerDay . '"') : '';
+
+            if ($hcHistHasAbc) {
+                $lines[] = '    <?php';
+                $lines[] = '    $dailySheets = []; $posMap = [];';
+                $lines[] = '    foreach (($alldata ?? []) as $sRow) {';
+                $lines[] = '        if (!is_array($sRow)) continue;';
+                $lines[] = '        $nk = (string)($sRow[\'number\'] ?? uniqid()); $bn = (int)($sRow[\'par000\'] ?? 1);';
+                $lines[] = '        if (!isset($posMap[$nk])) { $posMap[$nk] = count($dailySheets); $dailySheets[] = [\'head\' => $sRow, 1 => null, 2 => null, 3 => null]; }';
+                $lines[] = '        $sp = $posMap[$nk]; if ($bn === 1) $dailySheets[$sp][\'head\'] = $sRow; if ($bn >= 1 && $bn <= 3) $dailySheets[$sp][$bn] = $sRow;';
+                $lines[] = '    }';
+                $lines[] = '    $sheetCount = count($dailySheets); $dataColsSpan = max(3, $sheetCount * 3);';
+                $lines[] = '    ?>';
+            } else {
+                $lines[] = '    <?php $dataColsSpan = max(' . $hcColsPerDay . ', max(1, $lenData) * ' . $hcColsPerDay . '); ?>';
+            }
+            $lines[] = '    <table class="table table-bordered table-hover" id="table1" data-cols-per-day="' . $hcColsPerDay . '">';
             $lines[] = '        <thead align="center">';
             $lines[] = '            <tr>';
             $lines[] = '                <th colspan="<?= ' . $identityCols . ' + $dataColsSpan ?>" scope="col">' . $this->h(strtoupper($procTitle)) . ' (REVISI ' . $this->h($revNum) . ')</th>';
@@ -1070,63 +1326,148 @@ JS;
             $lines[] = '                <th scope="col" colspan="<?= $dataColsSpan ?>">Hasil Start Up Check</th>';
             $lines[] = '            </tr>';
             $lines[] = '            <tr>';
-            $lines[] = '                <?php if ($lenData > 0): ?>';
-            $lines[] = '                    <?php for ($i = 0; $i < $lenData; $i++): ?>';
-            $lines[] = '                        <td><?= (!empty($alldata[$i][\'created_at\']) && $alldata[$i][\'created_at\'] !== \'-\') ? date(\'d/m/Y\', strtotime((string)$alldata[$i][\'created_at\'])) : \'-\' ?></td>';
-            $lines[] = '                    <?php endfor; ?>';
-            $lines[] = '                <?php else: ?>';
-            $lines[] = '                    <td>-</td>';
-            $lines[] = '                <?php endif; ?>';
+            if ($hcHistHasAbc) {
+                $lines[] = '                <?php if ($sheetCount > 0): foreach ($dailySheets as $sh): ?>';
+                $lines[] = '                    <td colspan="3"><?= (!empty($sh[\'head\'][\'work_date\'])) ? date(\'d/m/Y\', strtotime((string)$sh[\'head\'][\'work_date\'])) : ((!empty($sh[\'head\'][\'created_at\']) && $sh[\'head\'][\'created_at\'] !== \'-\') ? date(\'d/m/Y\', strtotime((string)$sh[\'head\'][\'created_at\'])) : \'-\') ?></td>';
+                $lines[] = '                <?php endforeach; else: ?><td colspan="3">-</td><?php endif; ?>';
+            } else {
+                $lines[] = '                <?php if ($lenData > 0): ?>';
+                $lines[] = '                    <?php for ($i = 0; $i < $lenData; $i++): ?>';
+                $lines[] = '                        <td' . $hcColspanAttr . '><?= (!empty($alldata[$i][\'created_at\']) && $alldata[$i][\'created_at\'] !== \'-\') ? date(\'d/m/Y\', strtotime((string)$alldata[$i][\'created_at\'])) : \'-\' ?></td>';
+                $lines[] = '                    <?php endfor; ?>';
+                $lines[] = '                <?php else: ?>';
+                $lines[] = '                    <td' . $hcColspanAttr . '>-</td>';
+                $lines[] = '                <?php endif; ?>';
+            }
             $lines[] = '            </tr>';
             $lines[] = '        </thead>';
             $lines[] = '        <tbody>';
 
+            $hcPresetCfg   = !empty($revision['preset_config'])
+                ? (is_string($revision['preset_config']) ? json_decode($revision['preset_config'], true) : $revision['preset_config'])
+                : null;
+            $hcShowPreset  = is_array($hcPresetCfg) && !empty($hcPresetCfg['enabled']) && !empty($hcPresetCfg['options']);
+            $hcPresetRaw   = trim((string)($hcPresetCfg['label_dropdown'] ?? ''));
+            $hcPresetLabel = trim((string)preg_replace('/^pilih\s+/i', '', $hcPresetRaw)) ?: 'Varian Standar';
+            $hcPresetDone  = false;
+
+            $hcPrevHistSplit = false;
             foreach ($verticalRows as $r) {
+                $hcCurHistSplit = false;
+                foreach ($r as $cTest) {
+                    if ($cTest['type'] === 'input' && strtolower(trim((string)($cTest['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                        $hcCurHistSplit = true;
+                        break;
+                    }
+                }
+                if ($hcHistHasAbc && $hcCurHistSplit && !$hcPrevHistSplit) {
+                    $lines[] = '            <tr>';
+                    $lines[] = '                <td colspan="' . $identityCols . '" class="bg-light"></td>';
+                    $lines[] = '                <?php if ($sheetCount > 0): for ($si = 0; $si < $sheetCount; $si++): ?>';
+                    $lines[] = '                    <td align="center" class="bg-light fw-bold">A</td><td align="center" class="bg-light fw-bold">B</td><td align="center" class="bg-light fw-bold">C</td>';
+                    $lines[] = '                <?php endfor; else: ?><td align="center" class="bg-light fw-bold">A</td><td align="center" class="bg-light fw-bold">B</td><td align="center" class="bg-light fw-bold">C</td><?php endif; ?>';
+                    $lines[] = '            </tr>';
+                    if ($hcShowPreset && !$hcPresetDone) {
+                        $hcPresetDone = true;
+                        $lines[] = '            <tr class="table-info"><td colspan="' . $identityCols . '" class="fw-bold text-primary">' . $this->h($hcPresetLabel) . '</td><?php if ($sheetCount > 0): foreach ($dailySheets as $sh): foreach ([1,2,3] as $bs): ?><td align="center" class="fw-semibold text-primary"><?= !empty($sh[$bs][\'preset_variant\']) ? esc($sh[$bs][\'preset_variant\']) : \'-\' ?></td><?php endforeach; endforeach; else: ?><td align="center">-</td><td align="center">-</td><td align="center">-</td><?php endif; ?></tr>';
+                    }
+                }
+                $hcPrevHistSplit = $hcCurHistSplit;
+
                 $lines[] = '            <tr>';
                 foreach ($r as $cell) {
                     if ($cell['type'] === 'no') {
                         $lines[] = '                <td rowspan="' . (int)$cell['rowspan'] . '" align="center">' . (int)$cell['no'] . '</td>';
                     } elseif ($cell['type'] === 'param') {
                         $lines[] = '                <td rowspan="' . (int)$cell['rowspan'] . '" colspan="' . (int)$cell['colspan'] . '">' . $this->h($cell['name']) . '</td>';
+                    } elseif ($cell['type'] === 'submatrix_hdr1') {
+                        $smT = SubMatrixHelper::buildHeaderTiers($cell['cfg'], $hcColsPerDay);
+                        $lines[] = '                <td rowspan="' . (int)$cell['std_rowspan'] . '" colspan="' . (int)$cell['std_colspan'] . '" align="center" class="bg-light fw-bold">' . $this->h($cell['cfg']['std_header'] ?? '') . '</td>';
+                        $loopVar = $hcHistHasAbc ? 'max(1, $sheetCount)' : 'max(1, $lenData)';
+                        $lines[] = '                <?php for ($di = 0; $di < ' . $loopVar . '; $di++): ?>';
+                        foreach ($smT['tier1'] as $th1) {
+                            $lines[] = '                    <td colspan="' . (int)$th1['colspan'] . '" rowspan="' . (int)$th1['rowspan'] . '" align="center" class="bg-light fw-bold">' . $this->h($th1['label']) . '</td>';
+                        }
+                        $lines[] = '                <?php endfor; ?>';
+                    } elseif ($cell['type'] === 'submatrix_hdr2') {
+                        $smT2 = SubMatrixHelper::buildHeaderTiers($cell['cfg'], $hcColsPerDay);
+                        $loopVar2 = $hcHistHasAbc ? 'max(1, $sheetCount)' : 'max(1, $lenData)';
+                        $lines[] = '                <?php for ($di = 0; $di < ' . $loopVar2 . '; $di++): ?>';
+                        foreach ($smT2['tier2'] as $th2) {
+                            $lines[] = '                    <td colspan="' . (int)$th2['colspan'] . '" align="center" class="bg-light fw-semibold">' . $this->h($th2['label']) . '</td>';
+                        }
+                        $lines[] = '                <?php endfor; ?>';
+                    } elseif ($cell['type'] === 'submatrix_row') {
+                        $smRowN = $cell['row_node'];
+                        $smCols = $cell['cfg']['columns'];
+                        $smSp   = SubMatrixHelper::calcCellSpans(count($smCols), $hcColsPerDay);
+                        $smMap  = SubMatrixHelper::mapRowCells($smRowN, $smCols);
+                        $rLbl   = (string)($smRowN['nama_parameter'] ?? '-') . (!empty($smRowN['standar_nilai']) ? ' (' . $smRowN['standar_nilai'] . ')' : '');
+                        $lines[] = '                <td colspan="' . (int)$cell['std_colspan'] . '" align="center">' . $this->h($rLbl) . '</td>';
+                        $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
+                        foreach ($smCols as $cIdx => $colDef) {
+                            $cNode = $smMap[$cIdx] ?? null;
+                            $cExpr = $cNode ? $this->compileHistoryCellExpr('$alldata[$i]', $cNode) : "'-'";
+                            $lines[] = '                    <td colspan="' . (int)$smSp[$cIdx] . '" align="center"><?= ' . $cExpr . ' ?></td>';
+                        }
+                        $lines[] = '                <?php endfor; else: ?>';
+                        foreach ($smCols as $cIdx => $colDef) {
+                            $lines[] = '                    <td colspan="' . (int)$smSp[$cIdx] . '" align="center">-</td>';
+                        }
+                        $lines[] = '                <?php endif; ?>';
                     } elseif ($cell['type'] === 'input') {
-                        $cellExpr = $this->compileHistoryCellExpr('$alldata[$i]', $cell['node_data']);
-                        $lines[]  = '                <?php if ($lenData > 0): ?>';
-                        $lines[]  = '                    <?php for ($i = 0; $i < $lenData; $i++): ?>';
-                        $lines[]  = '                        <td align="center"><?= ' . $cellExpr . ' ?></td>';
-                        $lines[]  = '                    <?php endfor; ?>';
-                        $lines[]  = '                <?php else: ?>';
-                        $lines[]  = '                    <td align="center">-</td>';
-                        $lines[]  = '                <?php endif; ?>';
+                        if ($hcHistHasAbc) {
+                            $lines[] = '                <?php if ($sheetCount > 0): foreach ($dailySheets as $sh): ?>';
+                            if ($hcCurHistSplit) {
+                                foreach ([1, 2, 3] as $bSl) {
+                                    $slExpr  = $this->compileHistoryCellExpr('($sh[' . $bSl . '] ?? [])', $cell['node_data']);
+                                    $lines[] = '                    <td align="center"><?= !empty($sh[' . $bSl . ']) ? (' . $slExpr . ') : \'-\' ?></td>';
+                                }
+                            } else {
+                                $mExpr   = $this->compileHistoryCellExpr('($sh[1] ?? $sh[\'head\'])', $cell['node_data']);
+                                $lines[] = '                    <td colspan="3" align="center"><?= ' . $mExpr . ' ?></td>';
+                            }
+                            $lines[] = '                <?php endforeach; else: ?>' . ($hcCurHistSplit ? '<td align="center">-</td><td align="center">-</td><td align="center">-</td>' : '<td colspan="3" align="center">-</td>') . '<?php endif; ?>';
+                        } else {
+                            $cellExpr = $this->compileHistoryCellExpr('$alldata[$i]', $cell['node_data']);
+                            $lines[]  = '                <?php if ($lenData > 0): ?>';
+                            $lines[]  = '                    <?php for ($i = 0; $i < $lenData; $i++): ?>';
+                            $lines[]  = '                        <td' . $hcColspanAttr . ' align="center"><?= ' . $cellExpr . ' ?></td>';
+                            $lines[]  = '                    <?php endfor; ?>';
+                            $lines[]  = '                <?php else: ?>';
+                            $lines[]  = '                    <td' . $hcColspanAttr . ' align="center">-</td>';
+                            $lines[]  = '                <?php endif; ?>';
+                        }
                     }
                 }
                 $lines[] = '            </tr>';
             }
 
-            // Footer rows Startup: Judgment, Operator, Checked, Note #
-            $lines[] = '            <tr>';
-            $lines[] = '                <td colspan="' . $identityCols . '"><strong>Judgment Start Up *</strong></td>';
-            $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
-            $lines[] = '                    <td align="center"><?= hcFormatStartupJudgment($alldata[$i], $isExportMode, ' . $this->phpStr($judgDbColStr) . ', ' . $regColsPhp . ') ?></td>';
-            $lines[] = '                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>';
-            $lines[] = '            </tr>';
-            $lines[] = '            <tr>';
-            $lines[] = '                <td colspan="' . $identityCols . '"><strong>Operator</strong></td>';
-            $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
-            $lines[] = '                    <td align="center"><?= esc(hcResolveEmpId($alldata[$i][\'empid\'] ?? $alldata[$i][\'name\'] ?? $alldata[$i][\'operator\'] ?? \'-\')) ?></td>';
-            $lines[] = '                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>';
-            $lines[] = '            </tr>';
-            $lines[] = '            <tr>';
-            $lines[] = '                <td colspan="' . $identityCols . '"><strong>Checked</strong></td>';
-            $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
-            $lines[] = '                    <td align="center"><?= esc(hcFormatCheckedEmpId($alldata[$i] ?? null)) ?></td>';
-            $lines[] = '                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>';
-            $lines[] = '            </tr>';
-            $lines[] = '            <tr>';
-            $lines[] = '                <td colspan="' . $identityCols . '">Note #</td>';
-            $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
-            $lines[] = '                    <td align="center"><?= esc(hcFormatStartupNote($alldata[$i], ' . $this->phpStr($noteDbCol) . ', ' . $regColsPhp . ')) ?></td>';
-            $lines[] = '                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>';
-            $lines[] = '            </tr>';
+            // Footer rows Startup: Operator, Checked, Note #
+            if ($hcHistHasAbc) {
+                $lines[] = '            <tr><td colspan="' . $identityCols . '"><strong>Operator</strong></td><?php if ($sheetCount > 0): foreach ($dailySheets as $sh): foreach ([1,2,3] as $bs): ?><td align="center"><?= !empty($sh[$bs]) ? esc(hcResolveEmpId($sh[$bs][\'empid\'] ?? $sh[$bs][\'name\'] ?? \'-\')) : \'-\' ?></td><?php endforeach; endforeach; else: ?><td align="center">-</td><td align="center">-</td><td align="center">-</td><?php endif; ?></tr>';
+                $lines[] = '            <tr><td colspan="' . $identityCols . '"><strong>Checked</strong></td><?php if ($sheetCount > 0): foreach ($dailySheets as $sh): ?><td colspan="3" align="center"><?= esc(hcFormatCheckedEmpId($sh[\'head\'] ?? null)) ?></td><?php endforeach; else: ?><td colspan="3" align="center">-</td><?php endif; ?></tr>';
+                $lines[] = '            <tr><td colspan="' . $identityCols . '">Note #</td><?php if ($sheetCount > 0): foreach ($dailySheets as $sh): ?><td colspan="3" align="center"><?= esc(hcFormatStartupNote($sh[1] ?? $sh[\'head\'], ' . $this->phpStr($noteDbCol) . ', ' . $regColsPhp . ')) ?></td><?php endforeach; else: ?><td colspan="3" align="center">-</td><?php endif; ?></tr>';
+            } else {
+                $lines[] = '            <tr>';
+                $lines[] = '                <td colspan="' . $identityCols . '"><strong>Operator</strong></td>';
+                $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
+                $lines[] = '                    <td' . $hcColspanAttr . ' align="center"><?= esc(hcResolveEmpId($alldata[$i][\'empid\'] ?? $alldata[$i][\'name\'] ?? $alldata[$i][\'operator\'] ?? \'-\')) ?></td>';
+                $lines[] = '                <?php endfor; else: ?><td' . $hcColspanAttr . ' align="center">-</td><?php endif; ?>';
+                $lines[] = '            </tr>';
+                $lines[] = '            <tr>';
+                $lines[] = '                <td colspan="' . $identityCols . '"><strong>Checked</strong></td>';
+                $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
+                $lines[] = '                    <td' . $hcColspanAttr . ' align="center"><?= esc(hcFormatCheckedEmpId($alldata[$i] ?? null)) ?></td>';
+                $lines[] = '                <?php endfor; else: ?><td' . $hcColspanAttr . ' align="center">-</td><?php endif; ?>';
+                $lines[] = '            </tr>';
+                $lines[] = '            <tr>';
+                $lines[] = '                <td colspan="' . $identityCols . '">Note #</td>';
+                $lines[] = '                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>';
+                $lines[] = '                    <td' . $hcColspanAttr . ' align="center"><?= esc(hcFormatStartupNote($alldata[$i], ' . $this->phpStr($noteDbCol) . ', ' . $regColsPhp . ')) ?></td>';
+                $lines[] = '                <?php endfor; else: ?><td' . $hcColspanAttr . ' align="center">-</td><?php endif; ?>';
+                $lines[] = '            </tr>';
+            }
             $lines[] = '        </tbody>';
             $lines[] = '    </table>';
         } else {
@@ -1520,9 +1861,9 @@ if (!function_exists('hcFormatStdDisplay')) {
 if (!function_exists('hcFormatAutoJudgment')) {
     function hcFormatAutoJudgment($raw, bool $isExport = false): string {
         $s = trim((string)$raw);
-        if ($s === '') return '-';
-        if ($s === '✔' || $s === 'OK') return $isExport ? 'OK (✔)' : '<span class="badge bg-success text-white" style="font-size: 0.95rem;">✔</span>';
-        if ($s === '✖' || $s === 'NG' || $s === 'X') return $isExport ? 'NG (✖)' : '<span class="badge bg-danger text-white" style="font-size: 0.95rem;">✖</span>';
+        if ($s === '' || $s === '-') return '-';
+        if ($s === '✔' || in_array(strtoupper($s), ['OK', 'V'], true)) return $isExport ? 'OK (✔)' : '<span class="badge bg-success text-white" style="font-size: 0.95rem;">✔</span>';
+        if ($s === '✖' || in_array(strtoupper($s), ['NG', 'X'], true)) return $isExport ? 'NG (✖)' : '<span class="badge bg-danger text-white" style="font-size: 0.95rem;">✖</span>';
         return esc($s);
     }
 }

@@ -36,6 +36,7 @@ $routes->delete('/production/(:num)', 'Production::deleteProduction/$1');
 // ==========================================================
 $routes->get('/startup', 'Startup::index');
 $routes->get('/startup/data', 'Startup::dataStartup');
+$routes->get('/startup/estafet-state', 'Startup::estafetState');
 $routes->get('/startup/form', 'Startup::formInputStartup');
 $routes->post('/startup', 'Startup::createStartup');
 $routes->post('/startup/create', 'Startup::createStartup');
@@ -76,6 +77,8 @@ $routes->get('/log-activity', 'LogActivity::index');
 $routes->get('/input', 'Input::index');
 $routes->get('/input/note-form/(:any)', 'Input::formStandard/$1');
 $routes->get('/history', 'History::index');
+$routes->get('/documentation', 'FormBuilder::blueprintStudio');
+$routes->get('/docs', 'FormBuilder::blueprintStudio');
 $routes->get('/history/export/ff-d2-001', 'History::exportFF_D2_001');
 $routes->get('history/revisions', 'History::getRevisions');
 $routes->get('history/data', 'History::getDataTable');
@@ -167,11 +170,15 @@ $routes->get('form-builder/preview', 'FormBuilder::previewForm');
 $routes->post('form-builder/clone-from', 'FormBuilder::cloneFromProcess');
 $routes->post('form-builder/restore-revisi', 'FormBuilder::restoreRevision');
 $routes->post('form-builder/save-sop-note', 'FormBuilder::saveSopNote');
+$routes->post('form-builder/save-preset-config', 'FormBuilder::savePresetConfig');
 $routes->post('form-builder/add-table', 'FormBuilder::addTable');
 $routes->post('form-builder/delete-table', 'FormBuilder::deleteTable');
+$routes->post('form-builder/parse-upload', 'FormBuilder::parseUpload');
+$routes->post('form-builder/apply-upload', 'FormBuilder::applyParsedUpload');
 $routes->post('form-builder/import-csv', 'FormBuilder::importCsv');
 $routes->get('form-builder/export-csv', 'FormBuilder::exportCsv');
 $routes->get('form-builder/export-hardcode', 'FormBuilder::exportHardcode');
+$routes->get('form-builder/blueprint-studio', 'FormBuilder::blueprintStudio');
 $routes->match(['GET', 'POST'], 'form-builder/render-input', 'FormBuilder::renderOperatorForm');
 
 // ==========================================================
@@ -182,3 +189,23 @@ $routes->post('model/auto-register', 'ModelData::autoRegister');
 $routes->post('model/save', 'ModelData::saveModel');
 $routes->post('model/save-standards', 'ModelData::saveStandards');
 $routes->post('model/delete', 'ModelData::deleteModel');
+
+// ==========================================================
+// 14. FORM SOSIALISASI (EC-EG-001)
+// ==========================================================
+$routes->get('/sosialisasi', 'Socialization::index');
+$routes->get('/sosialisasi/create', 'Socialization::create');
+$routes->post('/sosialisasi/store', 'Socialization::store');
+$routes->get('/sosialisasi/detail/(:num)', 'Socialization::detail/$1');
+$routes->get('/sosialisasi/edit/(:num)', 'Socialization::edit/$1');
+$routes->post('/sosialisasi/update/(:num)', 'Socialization::update/$1');
+$routes->post('/sosialisasi/delete/(:num)', 'Socialization::delete/$1');
+$routes->post('/sosialisasi/sign/(:num)', 'Socialization::signSelf/$1');
+$routes->post('/sosialisasi/recipient/add/(:num)', 'Socialization::addRecipient/$1');
+$routes->post('/sosialisasi/recipient/stamp/(:num)/(:num)', 'Socialization::stampRecipient/$1/$2');
+$routes->post('/sosialisasi/recipient/delete/(:num)/(:num)', 'Socialization::deleteRecipient/$1/$2');
+$routes->post('/sosialisasi/confirm/(:num)', 'Socialization::confirmSectionHead/$1');
+$routes->post('/sosialisasi/return-doc/(:num)', 'Socialization::returnDocControl/$1');
+$routes->get('/sosialisasi/lookup-emp', 'Socialization::lookupEmp');
+$routes->get('/sosialisasi/print/(:num)', 'Socialization::printView/$1');
+$routes->get('/sosialisasi/pdf/(:num)', 'Socialization::exportPdf/$1');

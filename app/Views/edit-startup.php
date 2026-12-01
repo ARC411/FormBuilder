@@ -11,6 +11,19 @@
 <script src="<?= base_url('assets/js/form/test.js') ?>"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 
+<?php
+  $session       = \Config\Services::session();
+  $isRegularOp   = !(bool)$session->get('isadmin') && (stripos((string)$session->get('positionid'), 'operator') !== false);
+  $canEditHeader = !$isRegularOp;
+  $roAttr        = $canEditHeader ? '' : 'readonly';
+  $editDateVal   = !empty($alldata[0]['created_at']) ? date('Y-m-d', strtotime($alldata[0]['created_at'])) : date('Y-m-d');
+  $curShiftRaw   = strtoupper(trim((string)($alldata[0]['shift'] ?? '')));
+  if ($curShiftRaw === '1') $curShiftRaw = 'A';
+  elseif ($curShiftRaw === '2') $curShiftRaw = 'B';
+  elseif ($curShiftRaw === '3') $curShiftRaw = 'C';
+  $shiftLockStyle = $canEditHeader ? '' : 'style="pointer-events:none; background-color:#e9ecef;"';
+?>
+
 <?= $this->include('layout/navbar'); ?>
 
   <section class="py-2 container">
@@ -23,8 +36,8 @@
     <form name="checksheet" action="<?= base_url('startup/update'); ?>" method="POST" novalidate>
       <?= csrf_field(); ?>
       <input type="hidden" name="type-input" value="manual">
-      <input type="hidden" id="number-edit" name="number-edit" value="<?= htmlspecialchars($alldata[0]["number"] ?? '') ?>">
-      <input type="hidden" id="process-form" name="process-form" value="<?= htmlspecialchars($alldata[0]["process"] ?? '') ?>">
+      <input type="hidden" id="number-edit" name="number-edit" value="<?= esc($alldata[0]["number"] ?? '') ?>">
+      <input type="hidden" id="process-form" name="process-form" value="<?= esc($alldata[0]["process"] ?? '') ?>">
 
       <div class="card shadow mb-5">
         <div class="card-body">
@@ -33,38 +46,41 @@
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Date</label>
                 <div class="col-sm-6">
-                  <input type="text" class="form-control-plaintext" id="date" name="date" value="<?= !empty($alldata[0]['created_at']) ? date('Y-m-d', strtotime($alldata[0]['created_at'])) : date('Y-m-d'); ?>" readonly>
+                  <?php if ($canEditHeader): ?>
+                    <input type="date" class="form-control font-weight-bold" id="date" name="date" value="<?= $editDateVal ?>" required>
+                  <?php else: ?>
+                    <input type="text" class="form-control-plaintext" id="date" name="date" value="<?= $editDateVal ?>" readonly>
+                  <?php endif; ?>
                 </div>
               </div>
 
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Device</label>
                 <div class="col-sm-6">
-                  <input type="hidden" id="device-txt" name="device-txt" value="<?= htmlspecialchars($alldata[0]["device"] ?? '') ?>">
-                  <input type="text" class="form-control" value="<?= htmlspecialchars($alldata[0]["device_name"] ?? $alldata[0]["device"] ?? '') ?>" readonly>
+                  <input type="hidden" id="device-txt" name="device-txt" value="<?= esc($alldata[0]["device"] ?? '') ?>">
+                  <input type="text" class="form-control" value="<?= esc($alldata[0]["device_name"] ?? $alldata[0]["device"] ?? '') ?>" readonly>
                 </div>
               </div>
 
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Process</label>
                 <div class="col-sm-6">
-                  <input type="hidden" id="process-txt" name="process-txt" value="<?= htmlspecialchars($alldata[0]["process"] ?? '') ?>">
-                  <input type="text" class="form-control" value="<?= htmlspecialchars($alldata[0]["process_name"] ?? $alldata[0]["name"] ?? $alldata[0]["process"] ?? '') ?>" readonly>
+                  <input type="hidden" id="process-txt" name="process-txt" value="<?= esc($alldata[0]["process"] ?? '') ?>">
+                  <input type="text" class="form-control" value="<?= esc($alldata[0]["process_name"] ?? $alldata[0]["name"] ?? $alldata[0]["process"] ?? '') ?>" readonly>
                 </div>
               </div>
 
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Model Name</label>
                 <div class="col-sm-6">
-                  <!-- DIKUNCI READONLY -->
-                  <input type="text" class="form-control" id="model-txt" name="model-txt" value="<?= htmlspecialchars($alldata[0]["model"] ?? '') ?>" readonly>
+                  <input type="text" class="form-control" id="model-txt" name="model-txt" value="<?= esc($alldata[0]["model"] ?? '') ?>" <?= $roAttr ?> <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : '' ?>>
                 </div>
               </div>
 
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Doc. No</label>
                 <div class="col-sm-6">
-                  <input type="text" class="form-control-plaintext" id="docno" name="docno" value="<?= htmlspecialchars($alldata[0]["docno"] ?? '-') ?>" readonly>
+                  <input type="text" class="form-control-plaintext" id="docno" name="docno" value="<?= esc($alldata[0]["docno"] ?? '-') ?>" readonly>
                 </div>
               </div>
             </div>
@@ -73,24 +89,27 @@
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Lot Number</label>
                 <div class="col-sm-6">
-                  <!-- DIKUNCI READONLY -->
-                  <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" value="<?= htmlspecialchars($alldata[0]["lotno"] ?? '') ?>" readonly>
+                  <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" value="<?= esc($alldata[0]["lotno"] ?? '') ?>" <?= $roAttr ?> <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : '' ?>>
                 </div>
               </div>
 
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Machine Number <span style="color:red;">*</span></label>
                 <div class="col-sm-6">
-                  <select class="form-control" id="machno-txt" name="machno-txt" required>
-                    <option value="<?= htmlspecialchars($alldata[0]["machno"] ?? '') ?>" selected><?= htmlspecialchars($alldata[0]["machno"] ?? '') ?></option>
-                  </select>
+                  <?php if ($canEditHeader): ?>
+                    <select class="form-control" id="machno-txt" name="machno-txt" required>
+                      <option value="<?= esc($alldata[0]["machno"] ?? '') ?>" selected><?= esc($alldata[0]["machno"] ?? '') ?></option>
+                    </select>
+                  <?php else: ?>
+                    <input type="text" class="form-control" id="machno-txt" name="machno-txt" value="<?= esc($alldata[0]["machno"] ?? '') ?>" readonly>
+                  <?php endif; ?>
                 </div>
               </div>
 
               <div class="mb-3 row">
                 <label class="col-sm-2 col-form-label">Revisi</label>
                 <div class="col-sm-6">
-                  <input type="text" class="form-control" id="revisi-txt" name="revisi-txt" value="<?= htmlspecialchars($alldata[0]["revisi"] ?? '0') ?>" readonly>
+                  <input type="text" class="form-control" id="revisi-txt" name="revisi-txt" value="<?= esc($alldata[0]["revisi"] ?? '0') ?>" readonly>
                 </div>
               </div>
 
@@ -99,46 +118,63 @@
                 <div class="col-sm-6">
                   <div class="input-group mb-1">
                     <span class="input-group-text">Emp. ID :</span>
-                    <input type="text" class="form-control" id="empid-txt" name="empid-txt" value="<?= htmlspecialchars($alldata[0]["empid"] ?? '') ?>" readonly>           
+                    <input type="text" class="form-control" id="empid-txt" name="empid-txt" value="<?= esc($alldata[0]["empid"] ?? '') ?>" <?= $canEditHeader ? 'onkeyup="empAuto(\'#empid-txt\',\'#shift-txt\',\'#group-txt\',\'#name-txt\',\'empid-lbl\')" onkeydown="return (event.keyCode!=13);"' : 'readonly' ?> required>
                   </div>
                   <div class="input-group mb-1">
                     <span class="input-group-text">Name--:</span>
-                    <input type="text" class="form-control" id="name-txt" name="name-txt" value="<?= htmlspecialchars($alldata[0]["name"] ?? '') ?>" readonly>
+                    <input type="text" class="form-control" id="name-txt" name="name-txt" value="<?= esc($alldata[0]["name"] ?? '') ?>" <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : 'readonly' ?>>
                   </div>
-                  <!-- TAMBAHAN KOLOM POSITION READONLY -->
                   <div class="input-group mb-1">
                     <span class="input-group-text">Position:</span>
-                    <input type="text" class="form-control" id="position-txt" name="position-txt" value="Operator" readonly>
+                    <input type="text" class="form-control" id="position-txt" name="position-txt" value="<?= esc($session->get('positionid') ?? 'Operator') ?>" readonly>
                   </div>
-                  <div class="input-group mb-1">
-                    <span class="input-group-text">Shift----:</span>
-                    <input type="number" class="form-control" id="shift-txt" name="shift-txt" value="<?= htmlspecialchars($alldata[0]["shift"] ?? '') ?>" readonly>
+                  <div class="input-group mb-1 border rounded" style="border-color: #dc3545 !important; border-width: 2px !important;">
+                    <span class="input-group-text text-danger font-weight-bold" style="background-color: #fff5f5;">Shift----:</span>
+                    <select class="form-control font-weight-bold" id="shift-txt" name="shift-txt" required <?= $shiftLockStyle ?>>
+                      <option value="">Pilih Shift (Wajib)</option>
+                      <option value="A" <?= $curShiftRaw === 'A' ? 'selected' : '' ?>>A (Pagi)</option>
+                      <option value="B" <?= $curShiftRaw === 'B' ? 'selected' : '' ?>>B (Sore)</option>
+                      <option value="C" <?= $curShiftRaw === 'C' ? 'selected' : '' ?>>C (Malam)</option>
+                    </select>
                   </div>
                   <div class="input-group mb-1">
                     <span class="input-group-text">Group--:</span>
-                    <input type="text" class="form-control" id="group-txt" name="group-txt" value="<?= htmlspecialchars($alldata[0]["group"] ?? '') ?>" readonly>
+                    <input type="text" class="form-control" id="group-txt" name="group-txt" value="<?= esc($alldata[0]["group"] ?? '') ?>" <?= $canEditHeader ? 'onkeyup="this.value = this.value.toUpperCase()"' : 'readonly' ?>>
                   </div>
                 </div>
               </div>
 
+              <div class="form-control alert-success invisible" id="empid-lbl" name="empid-lbl">
+                <span style="color:#dc143c;text-align:justify;">Perhatian!<br>Tidak ditemukan data kehadiran untuk ID karyawan di atas. Mohon ketik dengan benar. Jika jadwal Anda saat ini tidak sesuai, silakan hubungi bagian GA/P atau masukkan shift &amp; group di atas secara manual.</span>
+              </div>
             </div>
           </div>
+
+          <?php
+            if (session()->getFlashdata('message')) {
+              echo '<p id="msgsuccess" class="invisible">' . esc(session()->getFlashdata('message')) . '</p>';
+            } else {
+              echo '<p id="msgsuccess" class="invisible">Kosong</p>';
+            }
+          ?>
 
           <div id="modal" class="mt-3"></div>
 
           <div class="d-flex justify-content-center mt-3">
-            <button type="submit" class="btn btn-lg btn-primary mx-auto" id="submit" onclick="return confirm('Simpan perubahan?');">Submit</button>
+            <button type="submit" class="btn btn-lg btn-primary mx-auto" id="submit" onclick="return checkEditSubmit();">Submit</button>
           </div>
         </div>
-
       </div>
     </form>
   </section>
-  
+
   <script>
+    var CAN_EDIT_HEADER = <?= $canEditHeader ? 'true' : 'false' ?>;
     $(document).ready(function() {
-        $('#machno-txt').select2({ width: '100%' });
-        updateMachineList();
+        if (CAN_EDIT_HEADER) {
+            $('#machno-txt').select2({ width: '100%' });
+            updateMachineList();
+        }
 
         var num = $('#number-edit').val();
         if (num) {
@@ -155,6 +191,41 @@
         }
     });
 
+    function empAuto(empIdTag, shiftTag, groupTag, nameTag, empIdlTag) {
+        var empid = $.trim($(empIdTag).val());
+        if (!empid) return;
+
+        $.ajax({
+            url: "<?= base_url('home/ajaxAutofill'); ?>",
+            dataType: 'JSON',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            data: "empid-txt=" + encodeURIComponent(empid),
+            success: function(data) {
+                if (data.found === false) {
+                    const el = document.getElementById(empIdlTag);
+                    if (el) { el.classList.remove("invisible"); el.classList.add("visible"); }
+                    return;
+                }
+                if (data.acc && !$(shiftTag).val()) {
+                    var sv = data.acc.toString();
+                    if (sv === '1') $(shiftTag).val('A');
+                    else if (sv === '2') $(shiftTag).val('B');
+                    else if (sv === '3') $(shiftTag).val('C');
+                    else $(shiftTag).val(sv);
+                }
+                if (data.empid) $(empIdTag).val(data.empid);
+                if (data.groupid) $(groupTag).val(data.groupid);
+                if (data.name) $(nameTag).val(data.name);
+                const el = document.getElementById(empIdlTag);
+                if (el) { el.classList.remove("visible"); el.classList.add("invisible"); }
+            },
+            error: function() {
+                const el = document.getElementById(empIdlTag);
+                if (el) { el.classList.remove("invisible"); el.classList.add("visible"); }
+            }
+        });
+    }
+
     function checkEditSubmit()
     {
         $('input[id$="_val"]').each(function() {
@@ -168,12 +239,13 @@
 
     function updateMachineList() {
         var processCode = $('#process-txt').val();
-        if(!processCode) return;
+        if (!processCode) return;
+        var mSel = $('#machno-txt');
+        if (!mSel.is('select')) return;
         $.getJSON("<?= base_url('machine/list') ?>?process=" + processCode, function(data) {
-            var mSel = $('#machno-txt');
             var curVal = mSel.val();
             mSel.empty().append('<option value="">-- Pilih Mesin --</option>');
-            if(data && data.length > 0) {
+            if (data && data.length > 0) {
                 $.each(data, function(i, item) {
                     var isSel = (item.machine_name === curVal);
                     mSel.append(new Option(item.machine_name, item.machine_name, isSel, isSel));

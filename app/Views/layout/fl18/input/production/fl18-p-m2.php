@@ -1,5 +1,21 @@
 <div class="table-responsive" id="fl18-p-m2">
 <?= csrf_field(); ?>
+<?php
+if (!function_exists('renderOkNgSelect')) {
+    function renderOkNgSelect($id, $val = '-') {
+        $val = strtoupper(trim((string)$val));
+        $selDash = ($val === '' || $val === '-') ? ' selected' : '';
+        $selOk   = ($val === 'OK' || $val === '✔' || $val === 'V' || $val === '0' || $val === '0.0' || $val === '0.00') ? ' selected' : '';
+        $selNg   = ($val === 'NG' || $val === '✖' || $val === 'X') ? ' selected' : '';
+        if (!$selDash && !$selOk && !$selNg) $selDash = ' selected';
+        return '<select id="' . $id . '" name="' . $id . '" class="form-select foregoing-select text-center" style="min-width: 80px;">
+            <option value="-"' . $selDash . '>-</option>
+            <option value="✔"' . $selOk . '>✔ (OK)</option>
+            <option value="✖"' . $selNg . '>✖ (NG)</option>
+        </select>';
+    }
+}
+?>
 <input type="hidden" name="cnt-proses" value="1">
 <input type="hidden" id="number-edit" name="number-edit" value="<?php if(!empty($alldata) && isset($number)){echo $number;} ?>">
   <table class="table table-striped-columns">
@@ -12,7 +28,14 @@
         <tr>
             <th class="input-form" colspan="3" scope="col">Quantity</th>
             <th class="input-form" colspan="2" scope="col">Marking Item</th>
-            <th class="input-form" colspan="6" scope="col">Foregoing Inspection (OK, NG)</th>
+            <th class="input-form" colspan="6" scope="col">
+              <div class="d-flex justify-content-between align-items-center">
+                <span>Foregoing Inspection (OK, NG)</span>
+                <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size: 0.75rem;" onclick="setAllForegoingOk()" title="Set semua Foregoing ke ✔ OK">
+                  <i class="bi bi-check-all"></i> Semua ✔ OK
+                </button>
+              </div>
+            </th>
         </tr>
         <tr>
             <th class="input-form" rowspan="2">Input</th>
@@ -49,25 +72,33 @@
             <td>
                 <input type="text" class="form-control" id="par003" name="par003" <?php if(!empty($alldata)){echo 'value="'.$alldata[0]['par003'].'"';} ?>>
             </td>
-            <td>
-                <input type="number" step="0.00000001" class="form-control" id="par017" name="par017" <?php if(!empty($alldata)){echo 'value="'.$alldata[0]['par017'].'"';} ?>>
+            <td style="min-width: 85px;">
+                <?= renderOkNgSelect('par017', $alldata[0]['par017'] ?? '-'); ?>
             </td>
-            <td>
-                <input type="number" step="0.00000001" class="form-control" id="par018" name="par018" <?php if(!empty($alldata)){echo 'value="'.$alldata[0]['par018'].'"';} ?>>
+            <td style="min-width: 85px;">
+                <?= renderOkNgSelect('par018', $alldata[0]['par018'] ?? '-'); ?>
             </td>
-            <td>
-                <input type="number" step="0.00000001" class="form-control" id="par019" name="par019" <?php if(!empty($alldata)){echo 'value="'.$alldata[0]['par019'].'"';} ?>>
+            <td style="min-width: 85px;">
+                <?= renderOkNgSelect('par019', $alldata[0]['par019'] ?? '-'); ?>
             </td>
-            <td>
-                <input type="number" step="0.00000001" class="form-control" id="par020" name="par020" <?php if(!empty($alldata)){echo 'value="'.$alldata[0]['par020'].'"';} ?>>
+            <td style="min-width: 85px;">
+                <?= renderOkNgSelect('par020', $alldata[0]['par020'] ?? '-'); ?>
             </td>
-            <td>
-                <input type="number" step="0.00000001" class="form-control" id="par021" name="par021" <?php if(!empty($alldata)){echo 'value="'.$alldata[0]['par021'].'"';} ?>>
+            <td style="min-width: 85px;">
+                <?= renderOkNgSelect('par021', $alldata[0]['par021'] ?? '-'); ?>
             </td>
-            <td>
-                <input type="number" step="0.00000001" class="form-control" id="par022" name="par022" <?php if(!empty($alldata)){echo 'value="'.$alldata[0]['par022'].'"';} ?>>
+            <td style="min-width: 85px;">
+                <?= renderOkNgSelect('par022', $alldata[0]['par022'] ?? '-'); ?>
             </td>
         </tr>
     </tbody>
   </table>
 </div>
+<script>
+function setAllForegoingOk() {
+    var selects = document.querySelectorAll('#fl18-p-m2 .foregoing-select');
+    selects.forEach(function(sel) {
+        sel.value = '✔';
+    });
+}
+</script>

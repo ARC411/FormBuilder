@@ -37,8 +37,9 @@ class FormBuilder extends BaseController
 
         $isDirectFormBuilderRoute = ($seg1 === 'form-builder' || $seg1 === 'formbuilder');
         $isRenderInput            = ($seg2 === 'render-input');
+        $isPublicDocsRoute        = ($seg2 === 'blueprint-studio' || $seg1 === 'documentation' || $seg1 === 'docs');
 
-        if ($isDirectFormBuilderRoute && !$isRenderInput && !session()->get('isadmin')) {
+        if ($isDirectFormBuilderRoute && !$isRenderInput && !$isPublicDocsRoute && !session()->get('isadmin')) {
             $req = service('request');
             if ($req->isAJAX()) {
                 header('Content-Type: application/json; charset=UTF-8', true, 401);
@@ -67,8 +68,19 @@ class FormBuilder extends BaseController
 
         try {
             $db = \Config\Database::connect();
-            if ($db->tableExists('form_parameters') && !$db->fieldExists('is_required', 'form_parameters')) {
-                $db->query('ALTER TABLE `form_parameters` ADD COLUMN `is_required` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_readonly`');
+            if ($db->tableExists('form_parameters')) {
+                if (!$db->fieldExists('is_required', 'form_parameters')) {
+                    $db->query('ALTER TABLE `form_parameters` ADD COLUMN `is_required` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_readonly`');
+                }
+                if (!$db->fieldExists('shift_rule', 'form_parameters')) {
+                    $db->query("ALTER TABLE `form_parameters` ADD COLUMN `shift_rule` VARCHAR(30) NOT NULL DEFAULT 'all' AFTER `is_required`");
+                }
+                if (!$db->fieldExists('matrix_config', 'form_parameters')) {
+                    $db->query("ALTER TABLE `form_parameters` ADD COLUMN `matrix_config` LONGTEXT NULL DEFAULT NULL AFTER `shift_rule`");
+                }
+            }
+            if ($db->tableExists('form_revisions') && !$db->fieldExists('preset_config', 'form_revisions')) {
+                $db->query('ALTER TABLE `form_revisions` ADD COLUMN `preset_config` LONGTEXT NULL DEFAULT NULL AFTER `catatan_sop`');
             }
         } catch (\Throwable $e) {
             log_message('error', 'FormBuilder ensureSchemaColumns error: ' . $e->getMessage());
@@ -76,43 +88,42 @@ class FormBuilder extends BaseController
     }
 
     /**
-     * Aturan batas maksimum & kolom sistem terproteksi untuk tiap kategori form.
+     * Aturan batas & kolom sistem terproteksi untuk tiap kategori form.
+     * Mode UNLIMITED aktif via Hybrid Native + JSON Overflow (`extra_params`):
+     * par001..native_max disimpan di kolom native tabel, selebihnya (par047+, dst.) di extra_params JSON.
      */
     private function getParSlotRules(string $kategori): array
     {
         $kat = strtolower(trim($kategori));
         if ($kat === 'production') {
             // par001 = nomor blok sampel, par008 = Time IN, par009 = Time OUT, par044 = status approval, par045 = status Start/Complete
-            $reserved = [1, 8, 9, 44, 45];
-            $maxNum   = 43;
+            $reserved  = [1, 8, 9, 44, 45];
+            $nativeMax = 43;
         } elseif ($kat === 'foregoing') {
-            // par000 = nomor blok sampel, par001..par044 bebas dipakai parameter
-            $reserved = [];
-            $maxNum   = 44;
+            // par000 = nomor blok sampel, par001..par042 native, par043+ via extra_params JSON
+            $reserved  = [];
+            $nativeMax = 42;
         } else {
-            // startup & startup_horizontal: par001..par046
-            $reserved = [];
-            $maxNum   = 46;
+            // startup & startup_horizontal: par001..par046 native, par047+ via extra_params JSON
+            $reserved  = [];
+            $nativeMax = 46;
         }
 
-        $usableNums = [];
-        for ($i = 1; $i <= $maxNum; $i++) {
-            if (!in_array($i, $reserved, true)) {
-                $usableNums[] = $i;
-            }
-        }
+        // Batas atas virtual sangat besar (9999) agar benar-benar tak terbatas untuk seluruh kebutuhan checksheet
+        $maxNum = 9999;
 
         return [
             'kategori'      => $kat,
+            'unlimited'     => true,
+            'native_max'    => $nativeMax,
             'max_num'       => $maxNum,
             'reserved_nums' => $reserved,
-            'usable_nums'   => $usableNums,
-            'max_slots'     => count($usableNums),
+            'max_slots'     => $maxNum - count($reserved),
         ];
     }
 
     /**
-     * Hitung ringkasan pemakaian slot parXXX pada suatu revisi.
+     * Hitung ringkasan pemakaian slot parXXX pada suatu revisi (mendukung Unlimited Native + Overflow).
      */
     private function computeSlotStats(int $revisionId, string $kategori, ?array $rawParams = null): array
     {
@@ -121,24 +132,30 @@ class FormBuilder extends BaseController
             $rawParams = $this->formParamModel->where('revision_id', $revisionId)->findAll();
         }
 
-        $usedBaseNums = [];
+        $usedBaseNums  = [];
+        $overflowCount = 0;
         foreach ($rawParams as $p) {
             if (!empty($p['kolom_db']) && preg_match('/^par(\d+)/i', trim((string)$p['kolom_db']), $m)) {
                 $num = (int)$m[1];
-                if ($num >= 1 && $num <= $rules['max_num'] && !in_array($num, $rules['reserved_nums'], true)) {
+                if ($num >= 1 && !in_array($num, $rules['reserved_nums'], true)) {
+                    if (!isset($usedBaseNums[$num]) && $num > $rules['native_max']) {
+                        $overflowCount++;
+                    }
                     $usedBaseNums[$num] = true;
                 }
             }
         }
 
         $usedCount = count($usedBaseNums);
-        $maxSlots  = $rules['max_slots'];
 
         return [
+            'unlimited'      => true,
             'used_slots'     => $usedCount,
-            'max_slots'      => $maxSlots,
-            'remaining'      => max(0, $maxSlots - $usedCount),
-            'max_par_label'  => 'par' . str_pad((string)$rules['max_num'], 3, '0', STR_PAD_LEFT),
+            'native_max'     => $rules['native_max'],
+            'overflow_count' => $overflowCount,
+            'max_slots'      => '∞',
+            'remaining'      => 9999,
+            'max_par_label'  => 'Unlimited (par001–par' . str_pad((string)$rules['native_max'], 3, '0', STR_PAD_LEFT) . ' Native + JSON)',
             'reserved_label' => !empty($rules['reserved_nums'])
                 ? implode(', ', array_map(fn($n) => 'par' . str_pad((string)$n, 3, '0', STR_PAD_LEFT), $rules['reserved_nums']))
                 : '-',
@@ -342,27 +359,31 @@ class FormBuilder extends BaseController
             return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
         }
 
-        // Ambil daftar baris matriks Foregoing (jika form ini adalah matriks Foregoing seperti X, Y, Z, θ)
-        $allExisting = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
-        $gridRows = [];
+        // Ambil daftar baris matriks Foregoing (HANYA untuk kategori non-startup, karena Startup Menurun memakai posisi_grid untuk Sub-Matriks!)
+        $allExisting   = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $katForm       = strtolower(trim((string)($revRow['kategori_form'] ?? 'production')));
+        $gridRows      = [];
         $hasSuffixMode = false;
-        foreach ($allExisting as $ex) {
-            if (!empty($ex['posisi_grid'])) {
-                if (!in_array($ex['posisi_grid'], $gridRows)) {
-                    $gridRows[] = $ex['posisi_grid'];
-                }
-                if (!empty($ex['kolom_db']) && preg_match('/^par\d+[a-z]$/i', $ex['kolom_db'])) {
-                    $hasSuffixMode = true;
+        if ($katForm !== 'startup') {
+            foreach ($allExisting as $ex) {
+                if (!empty($ex['posisi_grid'])) {
+                    if (!in_array($ex['posisi_grid'], $gridRows)) {
+                        $gridRows[] = $ex['posisi_grid'];
+                    }
+                    if (!empty($ex['kolom_db']) && preg_match('/^par\d+[a-z]$/i', $ex['kolom_db'])) {
+                        $hasSuffixMode = true;
+                    }
                 }
             }
         }
 
         // Jika ini adalah Edit pada node yang sudah ada, kumpulkan semua ID lama di bawah subtree tersebut
-        // (kecuali anak-anak posisi_grid) agar node yang dihapus di modal ikut terhapus di DB
+        // (untuk Sub-Matriks Startup, sertakan juga sel posisi_grid agar baris/kolom yang dihapus ikut bersih dari DB)
         $keptIds = [];
         $oldSubtreeIds = [];
         if (!empty($treeData['id'])) {
-            $this->collectSubtreeNonGridIds((int)$treeData['id'], $allExisting, $oldSubtreeIds);
+            $includeGridChildren = ($katForm === 'startup' || !empty($treeData['matrix_config']));
+            $this->collectSubtreeNonGridIds((int)$treeData['id'], $allExisting, $oldSubtreeIds, $includeGridChildren);
         }
 
         // Validasi anti-bentrok & proteksi kolom sistem kolom_db sebelum menyentuh database
@@ -378,6 +399,21 @@ class FormBuilder extends BaseController
         }
 
         $this->allocatedParNums = [];
+
+        // Pre-seed semua kolom_db eksplisit yang ada di subtree agar alokasi otomatis sel baru tidak bentrok
+        $seedUsed = function (array $n) use (&$seedUsed): void {
+            if (!empty($n['kolom_db']) && preg_match('/^par(\d+)/i', trim((string)$n['kolom_db']), $mSeed)) {
+                $this->allocatedParNums[] = (int)$mSeed[1];
+            }
+            if (!empty($n['children']) && is_array($n['children'])) {
+                foreach ($n['children'] as $chSeed) {
+                    if (is_array($chSeed)) {
+                        $seedUsed($chSeed);
+                    }
+                }
+            }
+        };
+        $seedUsed($treeData);
 
         try {
             // Jalankan penyimpanan rekursif
@@ -515,12 +551,12 @@ class FormBuilder extends BaseController
         return $walk($node);
     }
 
-    private function collectSubtreeNonGridIds(int $rootId, array $allParams, array &$collected)
+    private function collectSubtreeNonGridIds(int $rootId, array $allParams, array &$collected, bool $includeGrid = false)
     {
         $collected[] = $rootId;
         foreach ($allParams as $p) {
-            if ((int)$p['parent_id'] === $rootId && empty($p['posisi_grid'])) {
-                $this->collectSubtreeNonGridIds((int)$p['id'], $allParams, $collected);
+            if ((int)$p['parent_id'] === $rootId && ($includeGrid || empty($p['posisi_grid']))) {
+                $this->collectSubtreeNonGridIds((int)$p['id'], $allParams, $collected, $includeGrid);
             }
         }
     }
@@ -542,24 +578,34 @@ class FormBuilder extends BaseController
             $usedNums[(int)$allocNum] = true;
         }
 
-        foreach ($rules['usable_nums'] as $candidateNum) {
+        $reservedMap = array_flip($rules['reserved_nums']);
+        for ($candidateNum = 1; $candidateNum <= $rules['max_num']; $candidateNum++) {
+            if (isset($reservedMap[$candidateNum])) {
+                continue;
+            }
             if (!isset($usedNums[$candidateNum])) {
                 $this->allocatedParNums[] = $candidateNum;
                 return 'par' . str_pad((string)$candidateNum, 3, '0', STR_PAD_LEFT) . $suffix;
             }
         }
 
-        $maxLbl = 'par' . str_pad((string)$rules['max_num'], 3, '0', STR_PAD_LEFT);
         throw new \RuntimeException(
-            "Kapasitas kolom database pada revisi ini sudah penuh ({$rules['max_slots']} slot maks {$maxLbl})! Hapus parameter yang tidak digunakan terlebih dahulu."
+            "Gagal mengalokasikan kode parameter baru pada revisi ini."
         );
     }
 
-    private function saveNodeRecursive(array $node, int $revisionId, $parentId, array &$keptIds, array $gridRows, bool $hasSuffixMode)
+    private function saveNodeRecursive(array $node, int $revisionId, $parentId, array &$keptIds, array $gridRows, bool $hasSuffixMode, ?string $inheritedShiftRule = null)
     {
-        $nodeId    = !empty($node['id']) ? (int)$node['id'] : null;
-        $children  = (!empty($node['children']) && is_array($node['children'])) ? $node['children'] : [];
+        $nodeId      = !empty($node['id']) ? (int)$node['id'] : null;
+        $children    = (!empty($node['children']) && is_array($node['children'])) ? $node['children'] : [];
         $hasChildren = count($children) > 0;
+
+        // Cek apakah node ini adalah Blok Sub-Matriks Menyamping (Multi-Kolom pada Startup Menurun)
+        $subMatrixCfg = \App\Libraries\SubMatrixHelper::parseConfig($node);
+        if ($subMatrixCfg !== null) {
+            $this->saveSubMatrixNode($node, $subMatrixCfg, $revisionId, $parentId, $keptIds, $inheritedShiftRule);
+            return;
+        }
 
         // Cek apakah ini di tabel Foregoing yang memiliki baris matriks (X, Y, Z, θ)
         $isForegoingLeafColumn = (!$hasChildren && !empty($gridRows) && ($node['jenis_elemen'] ?? 'input') === 'input');
@@ -625,6 +671,19 @@ class FormBuilder extends BaseController
             }
         }
 
+        $shiftRule = strtolower(trim((string)($node['shift_rule'] ?? 'all')));
+        if (!in_array($shiftRule, ['all', 'split_abc', 'shift_a', 'shift_ab', 'shift_bc'], true)) {
+            $shiftRule = 'all';
+        }
+        if ($parentId !== null && $inheritedShiftRule !== null) {
+            $shiftRule = $inheritedShiftRule;
+        } elseif ($shiftRule === 'all' && $parentId) {
+            $pRowShift = $this->formParamModel->find($parentId);
+            if (!empty($pRowShift['shift_rule']) && $pRowShift['shift_rule'] !== 'all') {
+                $shiftRule = $pRowShift['shift_rule'];
+            }
+        }
+
         $rowData = [
             'revision_id'     => $revisionId,
             'parent_id'       => $parentId ?: null,
@@ -637,6 +696,8 @@ class FormBuilder extends BaseController
             'satuan_opsi'     => $satuanOpsi,
             'is_readonly'     => $isReadonly,
             'is_required'     => $isRequired,
+            'shift_rule'      => $shiftRule,
+            'matrix_config'   => null,
             'is_exclusive'    => $isExclusive,
             'rumus_otomatis'  => $rumusOtomatis,
             'standar_dinamis' => $standarDinamis,
@@ -667,7 +728,183 @@ class FormBuilder extends BaseController
             if (empty($childNode['urutan'])) {
                 $childNode['urutan'] = $idx + 1;
             }
-            $this->saveNodeRecursive($childNode, $revisionId, $savedId, $keptIds, $gridRows, $hasSuffixMode);
+            $this->saveNodeRecursive($childNode, $revisionId, $savedId, $keptIds, $gridRows, $hasSuffixMode, $shiftRule);
+        }
+    }
+
+    /**
+     * Simpan Blok Sub-Matriks Menyamping (Induk dengan matrix_config -> Baris Sub-Item -> Sel per Kolom).
+     * Otomatis mempertahankan ID & kolom_db lama saat mengedit agar histori operator tidak terputus.
+     */
+    private function saveSubMatrixNode(array $node, array $cfg, int $revisionId, $parentId, array &$keptIds, ?string $inheritedShiftRule = null): void
+    {
+        $nodeId = !empty($node['id']) ? (int)$node['id'] : null;
+        $urutan = !empty($node['urutan']) ? (int)$node['urutan'] : 0;
+        if ($urutan <= 0) {
+            $last = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'DESC')->first();
+            $urutan = $last ? ((int)$last['urutan'] + 1) : 1;
+        }
+
+        $tableIndex = !empty($node['table_index']) ? (int)$node['table_index'] : 1;
+        $shiftRule  = strtolower(trim((string)($node['shift_rule'] ?? ($inheritedShiftRule ?? 'all'))));
+        if (!in_array($shiftRule, ['all', 'shift_a', 'shift_ab', 'shift_bc'], true)) {
+            $shiftRule = 'all';
+        }
+
+        $cleanMatrixJson = json_encode([
+            'columns'    => $cfg['columns'],
+            'std_header' => $cfg['std_header'] ?? '',
+        ], JSON_UNESCAPED_UNICODE);
+
+        $parentPayload = [
+            'revision_id'     => $revisionId,
+            'parent_id'       => $parentId ?: null,
+            'table_index'     => $tableIndex,
+            'nama_parameter'  => trim((string)($node['nama_parameter'] ?? 'Sub-Matriks')),
+            'kolom_db'        => null,
+            'tipe_input'      => 'sub_matrix',
+            'batas_min'       => null,
+            'batas_max'       => null,
+            'posisi_grid'     => null,
+            'satuan_opsi'     => null,
+            'is_readonly'     => 0,
+            'is_required'     => 0,
+            'shift_rule'      => $shiftRule,
+            'matrix_config'   => $cleanMatrixJson,
+            'is_exclusive'    => 0,
+            'rumus_otomatis'  => null,
+            'standar_dinamis' => null,
+            'opsi_dropdown'   => null,
+            'step_value'      => 'any',
+            'rentang_ganda'   => null,
+            'target_evaluasi' => null,
+            'standar_nilai'   => !empty($node['standar_nilai']) ? trim((string)$node['standar_nilai']) : null,
+            'urutan'          => $urutan,
+        ];
+
+        if ($nodeId) {
+            $this->formParamModel->protect(false)->update($nodeId, $parentPayload);
+            $savedParentId = $nodeId;
+        } else {
+            $this->formParamModel->protect(false)->insert($parentPayload);
+            $savedParentId = (int)$this->formParamModel->getInsertID();
+        }
+        $keptIds[] = $savedParentId;
+
+        $rows = (!empty($node['children']) && is_array($node['children'])) ? array_values($node['children']) : [];
+        foreach ($rows as $rIdx => $rowNode) {
+            $rowId = !empty($rowNode['id']) ? (int)$rowNode['id'] : null;
+            $rowPayload = [
+                'revision_id'     => $revisionId,
+                'parent_id'       => $savedParentId,
+                'table_index'     => $tableIndex,
+                'nama_parameter'  => trim((string)($rowNode['nama_parameter'] ?? ('Baris ' . ($rIdx + 1)))),
+                'kolom_db'        => null,
+                'tipe_input'      => null,
+                'batas_min'       => null,
+                'batas_max'       => null,
+                'posisi_grid'     => null,
+                'satuan_opsi'     => null,
+                'is_readonly'     => 0,
+                'is_required'     => 0,
+                'shift_rule'      => $shiftRule,
+                'matrix_config'   => null,
+                'is_exclusive'    => 0,
+                'rumus_otomatis'  => null,
+                'standar_dinamis' => null,
+                'opsi_dropdown'   => null,
+                'step_value'      => 'any',
+                'rentang_ganda'   => null,
+                'target_evaluasi' => null,
+                'standar_nilai'   => !empty($rowNode['standar_nilai']) ? trim((string)$rowNode['standar_nilai']) : null,
+                'urutan'          => $rIdx + 1,
+            ];
+
+            if ($rowId) {
+                $this->formParamModel->protect(false)->update($rowId, $rowPayload);
+                $savedRowId = $rowId;
+            } else {
+                $this->formParamModel->protect(false)->insert($rowPayload);
+                $savedRowId = (int)$this->formParamModel->getInsertID();
+            }
+            $keptIds[] = $savedRowId;
+
+            // Map sel-sel yang dikirim berdasarkan posisi_grid (col.key) atau urutan
+            $postedCells = (!empty($rowNode['children']) && is_array($rowNode['children'])) ? array_values($rowNode['children']) : [];
+            $cellsByKey  = [];
+            foreach ($postedCells as $pc) {
+                $pk = trim((string)($pc['posisi_grid'] ?? ''));
+                if ($pk !== '') {
+                    $cellsByKey[$pk] = $pc;
+                }
+            }
+
+            foreach ($cfg['columns'] as $cIdx => $colDef) {
+                $cKey     = $colDef['key'];
+                $cellData = $cellsByKey[$cKey] ?? ($postedCells[$cIdx] ?? []);
+                $cellId   = !empty($cellData['id']) ? (int)$cellData['id'] : null;
+
+                $cellTipe = !empty($cellData['tipe_input']) ? (string)$cellData['tipe_input'] : (string)$colDef['tipe_input'];
+                $cellColDb = !empty($cellData['kolom_db'])
+                    ? $this->normalizeKolomDb((string)$cellData['kolom_db'])
+                    : $this->generateNextParCode($revisionId);
+
+                $cMin = null;
+                $cMax = null;
+                $cRg  = null;
+                $cOpt = null;
+                $cStep = !empty($cellData['step_value']) ? (string)$cellData['step_value'] : ($colDef['step_value'] ?? 'any');
+
+                if ($cellTipe === 'number') {
+                    $cMin = (isset($cellData['batas_min']) && $cellData['batas_min'] !== '' && $cellData['batas_min'] !== null) ? (float)$cellData['batas_min'] : null;
+                    $cMax = (isset($cellData['batas_max']) && $cellData['batas_max'] !== '' && $cellData['batas_max'] !== null) ? (float)$cellData['batas_max'] : null;
+                    if (!empty($cellData['rentang_ganda'])) {
+                        $cRg = is_array($cellData['rentang_ganda']) ? json_encode($cellData['rentang_ganda'], JSON_UNESCAPED_UNICODE) : trim((string)$cellData['rentang_ganda']);
+                    }
+                } elseif ($cellTipe === 'dropdown_custom') {
+                    $rawOpt = !empty($cellData['opsi_dropdown']) ? $cellData['opsi_dropdown'] : ($colDef['opsi_dropdown'] ?? '');
+                    if (!empty($rawOpt)) {
+                        $cOpt = is_array($rawOpt) ? json_encode($rawOpt, JSON_UNESCAPED_UNICODE) : trim((string)$rawOpt);
+                    }
+                }
+
+                $cellReq = isset($cellData['is_required']) ? (!empty($cellData['is_required']) ? 1 : 0) : (!empty($colDef['is_required']) ? 1 : 0);
+
+                $cellPayload = [
+                    'revision_id'     => $revisionId,
+                    'parent_id'       => $savedRowId,
+                    'table_index'     => $tableIndex,
+                    'nama_parameter'  => \App\Libraries\SubMatrixHelper::fullColLabel($colDef),
+                    'kolom_db'        => $cellColDb,
+                    'tipe_input'      => $cellTipe,
+                    'batas_min'       => $cMin,
+                    'batas_max'       => $cMax,
+                    'posisi_grid'     => $cKey,
+                    'satuan_opsi'     => null,
+                    'is_readonly'     => 0,
+                    'is_required'     => $cellReq,
+                    'shift_rule'      => $shiftRule,
+                    'matrix_config'   => null,
+                    'is_exclusive'    => 0,
+                    'rumus_otomatis'  => null,
+                    'standar_dinamis' => null,
+                    'opsi_dropdown'   => $cOpt,
+                    'step_value'      => $cStep,
+                    'rentang_ganda'   => $cRg,
+                    'target_evaluasi' => null,
+                    'standar_nilai'   => !empty($cellData['standar_nilai']) ? trim((string)$cellData['standar_nilai']) : null,
+                    'urutan'          => $cIdx + 1,
+                ];
+
+                if ($cellId) {
+                    $this->formParamModel->protect(false)->update($cellId, $cellPayload);
+                    $savedCellId = $cellId;
+                } else {
+                    $this->formParamModel->protect(false)->insert($cellPayload);
+                    $savedCellId = (int)$this->formParamModel->getInsertID();
+                }
+                $keptIds[] = $savedCellId;
+            }
         }
     }
 
@@ -778,6 +1015,53 @@ class FormBuilder extends BaseController
         );
 
         return $this->response->setJSON(['status' => 'success', 'message' => 'Pengaturan Catatan SOP & Mode Layout berhasil disimpan!']);
+    }
+
+    /**
+     * Simpan Konfigurasi Preset Standar Varian (Pilih Model / Tipe Chip / Lainnya - Opsi B)
+     */
+    public function savePresetConfig()
+    {
+        $revisionId = (int)$this->request->getPost('revision_id');
+        $rawConfig  = (string)$this->request->getPost('preset_config');
+
+        if (!$revisionId) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Revision ID tidak valid!']);
+        }
+
+        $revRow = $this->formRevModel->find($revisionId);
+        if (!$revRow) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
+        }
+
+        $presetJson = null;
+        if (trim($rawConfig) !== '') {
+            $decoded = json_decode($rawConfig, true);
+            if (!is_array($decoded)) {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Format JSON Preset Varian tidak valid!']);
+            }
+            $hasOptions = !empty($decoded['options']) && is_array($decoded['options']);
+            $hasLabel   = trim((string)($decoded['label_dropdown'] ?? '')) !== '';
+            if (!empty($decoded['enabled']) || $hasOptions || $hasLabel) {
+                $presetJson = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+            }
+        }
+
+        $this->formRevModel->protect(false)->update($revisionId, [
+            'preset_config' => $presetJson,
+        ]);
+
+        $this->catatLog(
+            'UPDATE PRESET VARIAN',
+            'Memperbarui pengaturan Preset Standar Varian (Model/Chip/Lainnya) pada Revisi ' . ($revRow['revisi'] ?? '-'),
+            $revRow['process_code'] ?? ''
+        );
+
+        return $this->response->setJSON([
+            'status'        => 'success',
+            'preset_config' => $presetJson ? json_decode($presetJson, true) : null,
+            'message'       => 'Pengaturan Preset Varian Standar berhasil disimpan!',
+        ]);
     }
 
     // --- FITUR TAMBAH & HAPUS TABEL BARU ---
@@ -1078,7 +1362,9 @@ class FormBuilder extends BaseController
             'posisi_grid',
             'is_readonly',
             'is_required',
-            'is_exclusive'
+            'is_exclusive',
+            'shift_rule',
+            'matrix_config'
         ];
 
         header('Content-Type: text/csv; charset=UTF-8');
@@ -1131,26 +1417,91 @@ class FormBuilder extends BaseController
                     $p['is_readonly'] ? '1' : '0',
                     !empty($p['is_required']) ? '1' : '0',
                     $p['is_exclusive'] ? '1' : '0',
+                    $p['shift_rule'] ?? 'all',
+                    !empty($p['matrix_config']) ? (is_string($p['matrix_config']) ? $p['matrix_config'] : json_encode($p['matrix_config'], JSON_UNESCAPED_UNICODE)) : ''
                 ];
                 fputcsv($output, $row);
             }
         } else {
-            fputcsv($output, ['1', '1', '', 'Quantity', '', '', '', '', '', 'any', '', '', '', '', '', '', '0', '0', '0']);
-            fputcsv($output, ['1', '2', '1', 'IN', 'par013', 'number', '', '0', '', '1', '', '', '', '', '', '', '0', '1', '0']);
-            fputcsv($output, ['1', '3', '1', 'OUT', 'par014', 'number', '', '0', '', '1', '', '', '', '', '', '', '0', '1', '0']);
-            fputcsv($output, ['1', '4', '1', 'NG', 'par015', 'number', '', '', '', '1', '', '', '', '', 'ng:par013,par014', '', '1', '0', '0']);
-            fputcsv($output, ['1', '5', '1', 'Yield (%)', 'par016', 'number', '', '', '', '0.01', '', '', '', '', 'yield:par013,par014', '', '1', '0', '0']);
-            fputcsv($output, ['1', '6', '', 'Start up Check Item', 'par002', 'dropdown_ok_ng', 'Check Condition', '', '', 'any', '', '', '', '', '', '', '0', '1', '0']);
+            fputcsv($output, ['1', '1', '', 'Quantity', '', '', '', '', '', 'any', '', '', '', '', '', '', '0', '0', '0', 'all']);
+            fputcsv($output, ['1', '2', '1', 'IN', 'par013', 'number', '', '0', '', '1', '', '', '', '', '', '', '0', '1', '0', 'all']);
+            fputcsv($output, ['1', '3', '1', 'OUT', 'par014', 'number', '', '0', '', '1', '', '', '', '', '', '', '0', '1', '0', 'all']);
+            fputcsv($output, ['1', '4', '1', 'NG', 'par015', 'number', '', '', '', '1', '', '', '', '', 'ng:par013,par014', '', '1', '0', '0', 'all']);
+            fputcsv($output, ['1', '5', '1', 'Yield (%)', 'par016', 'number', '', '', '', '0.01', '', '', '', '', 'yield:par013,par014', '', '1', '0', '0', 'all']);
+            fputcsv($output, ['1', '6', '', 'Start up Check Item', 'par002', 'dropdown_ok_ng', 'Check Condition', '', '', 'any', '', '', '', '', '', '', '0', '1', '0', 'shift_a']);
         }
 
         fclose($output);
         exit;
     }
 
-    public function importCsv()
+    /**
+     * Tahap 1 Smart Import: Analisis & Preview isi file upload (.csv, .xlsx, .xls, .pdf) sebelum disimpan ke DB.
+     */
+    public function parseUpload()
     {
         $revisionId = (int)$this->request->getPost('revision_id');
-        $importMode = $this->request->getPost('import_mode') ?: 'replace'; // 'replace' atau 'append'
+        if (!$revisionId) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Revision ID tidak valid!']);
+        }
+
+        $revRow = $this->formRevModel->find($revisionId);
+        if (!$revRow) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
+        }
+
+        $file = $this->request->getFile('upload_file') ?: $this->request->getFile('csv_file');
+        if (!$file || !$file->isValid() || $file->hasMoved()) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'File tidak valid atau gagal diupload!']);
+        }
+
+        $ext = strtolower($file->getClientExtension() ?: pathinfo($file->getClientName(), PATHINFO_EXTENSION));
+        if (!in_array($ext, ['csv', 'txt', 'xlsx', 'xls', 'ods', 'pdf'], true)) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Format file harus berupa CSV (.csv), Excel (.xlsx / .xls), atau PDF (.pdf)!']);
+        }
+
+        try {
+            $importer = new \App\Libraries\SmartFormImporter();
+            $parsed   = $importer->parseUploadedFile(
+                $file->getTempName(),
+                $ext,
+                (string)($revRow['kategori_form'] ?: 'startup')
+            );
+
+            if (empty($parsed['items'])) {
+                return $this->response->setJSON([
+                    'status'  => 'error',
+                    'message' => 'Tidak ditemukan baris parameter yang dapat diekstrak dari file tersebut.',
+                ]);
+            }
+
+            return $this->response->setJSON([
+                'status'          => 'success',
+                'filename'        => $file->getClientName(),
+                'format_detected' => $parsed['format_detected'],
+                'source_type'     => $parsed['source_type'],
+                'items'           => $parsed['items'],
+                'catatan_sop'     => $parsed['catatan_sop'],
+                'preset_config'   => $parsed['preset_config'],
+            ]);
+        } catch (\Throwable $e) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Tahap 2 Smart Import: Simpan hasil Preview/Edit parameter dari Wizard ke database Form Builder.
+     */
+    public function applyParsedUpload()
+    {
+        $revisionId = (int)$this->request->getPost('revision_id');
+        $importMode = (string)($this->request->getPost('import_mode') ?: 'replace');
+        $itemsJson  = (string)$this->request->getPost('items_json');
+        $catatanSop = $this->request->getPost('catatan_sop');
+        $presetJson = (string)$this->request->getPost('preset_config');
 
         if (!$revisionId) {
             return $this->response->setJSON(['status' => 'error', 'message' => 'Revision ID tidak valid!']);
@@ -1161,81 +1512,69 @@ class FormBuilder extends BaseController
             return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
         }
 
-        $file = $this->request->getFile('csv_file');
+        $items = json_decode($itemsJson, true);
+        if (!is_array($items) || empty($items)) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Daftar parameter hasil preview kosong atau tidak valid!']);
+        }
+
+        $presetConfig = ($presetJson !== '') ? json_decode($presetJson, true) : null;
+        return $this->persistImportedItems($revRow, $importMode, $items, $catatanSop, is_array($presetConfig) ? $presetConfig : null);
+    }
+
+    /**
+     * Endpoint Import Langsung (kompatibel penuh dengan CSV, Excel, maupun PDF baik Template maupun Dokumen Pabrik).
+     */
+    public function importCsv()
+    {
+        $revisionId = (int)$this->request->getPost('revision_id');
+        $importMode = (string)($this->request->getPost('import_mode') ?: 'replace');
+
+        if (!$revisionId) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Revision ID tidak valid!']);
+        }
+
+        $revRow = $this->formRevModel->find($revisionId);
+        if (!$revRow) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
+        }
+
+        $file = $this->request->getFile('csv_file') ?: $this->request->getFile('upload_file');
         if (!$file || !$file->isValid() || $file->hasMoved()) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'File CSV tidak valid atau gagal diupload!']);
+            return $this->response->setJSON(['status' => 'error', 'message' => 'File upload tidak valid!']);
         }
 
-        $ext = strtolower($file->getClientExtension());
-        if (!in_array($ext, ['csv', 'txt'])) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'Format file harus berupa .csv!']);
+        $ext = strtolower($file->getClientExtension() ?: pathinfo($file->getClientName(), PATHINFO_EXTENSION));
+        if (!in_array($ext, ['csv', 'txt', 'xlsx', 'xls', 'ods', 'pdf'], true)) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Format file harus berupa .csv, .xlsx, .xls, atau .pdf!']);
         }
 
-        $filePath = $file->getTempName();
-        $rawContent = file_get_contents($filePath);
-        if (empty(trim($rawContent))) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'File CSV kosong!']);
+        try {
+            $importer = new \App\Libraries\SmartFormImporter();
+            $parsed   = $importer->parseUploadedFile(
+                $file->getTempName(),
+                $ext,
+                (string)($revRow['kategori_form'] ?: 'startup')
+            );
+        } catch (\Throwable $e) {
+            return $this->response->setJSON(['status' => 'error', 'message' => $e->getMessage()]);
         }
 
-        if (substr($rawContent, 0, 3) === pack('CCC', 0xEF, 0xBB, 0xBF)) {
-            $rawContent = substr($rawContent, 3);
+        if (empty($parsed['items'])) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Tidak ditemukan baris parameter yang valid di dalam file!']);
         }
 
-        $lines = preg_split("/\r\n|\n|\r/", trim($rawContent));
-        if (count($lines) < 2) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'File CSV harus memiliki minimal 1 baris header dan 1 baris data!']);
-        }
+        return $this->persistImportedItems(
+            $revRow,
+            $importMode,
+            $parsed['items'],
+            $parsed['catatan_sop'] ?? null,
+            $parsed['preset_config'] ?? null
+        );
+    }
 
-        $delimiters = [',', ';', "\t", '|'];
-        $firstLine = $lines[0];
-        $bestDelimiter = ',';
-        $maxCols = 0;
-        foreach ($delimiters as $d) {
-            $cols = str_getcsv($firstLine, $d);
-            if (count($cols) > $maxCols) {
-                $maxCols = count($cols);
-                $bestDelimiter = $d;
-            }
-        }
-
-        $headerRow = str_getcsv($lines[0], $bestDelimiter);
-        $headerMap = [];
-        foreach ($headerRow as $idx => $hName) {
-            $cleanH = strtolower(trim(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace([' ', '-'], '_', $hName))));
-            $headerMap[$cleanH] = $idx;
-        }
-
-        $colKey = function($candidates) use ($headerMap) {
-            foreach ($candidates as $c) {
-                if (isset($headerMap[$c])) return $headerMap[$c];
-            }
-            return null;
-        };
-
-        $idxTableIndex   = $colKey(['table_index', 'tabel', 'table', 'section']);
-        $idxUrutan       = $colKey(['urutan', 'no', 'num', 'order']);
-        $idxParentUrutan = $colKey(['parent_urutan', 'parent_no', 'parent_order', 'induk_urutan']);
-        $idxParentName   = $colKey(['parent_name', 'parent', 'induk', 'nama_induk']);
-        $idxNamaParam    = $colKey(['nama_parameter', 'nama', 'parameter', 'parameter_name', 'item']);
-        $idxKolomDb      = $colKey(['kolom_db', 'kolom', 'db_col', 'column', 'par']);
-        $idxTipeInput    = $colKey(['tipe_input', 'tipe', 'type', 'input_type']);
-        $idxStandarNilai = $colKey(['standar_nilai', 'standar', 'standard', 'spec']);
-        $idxBatasMin     = $colKey(['batas_min', 'min', 'lower_limit']);
-        $idxBatasMax     = $colKey(['batas_max', 'max', 'upper_limit']);
-        $idxStepValue    = $colKey(['step_value', 'step', 'presisi', 'decimal']);
-        $idxRentangGanda = $colKey(['rentang_ganda', 'dual_range', 'range2']);
-        $idxSatuanOpsi   = $colKey(['satuan_opsi', 'satuan', 'unit', 'units']);
-        $idxOpsiDropdown = $colKey(['opsi_dropdown', 'dropdown_opsi', 'options', 'pilihan']);
-        $idxTargetEvaluasi = $colKey(['target_evaluasi', 'target_eval', 'target']);
-        $idxRumusOtomatis  = $colKey(['rumus_otomatis', 'rumus', 'formula', 'auto_calc']);
-        $idxPosisiGrid   = $colKey(['posisi_grid', 'posisi', 'grid_pos', 'pos', 'axis', 'sample']);
-        $idxIsReadonly   = $colKey(['is_readonly', 'readonly', 'kunci', 'locked']);
-        $idxIsRequired   = $colKey(['is_required', 'required', 'wajib', 'mandatory']);
-        $idxIsExclusive  = $colKey(['is_exclusive', 'exclusive', 'gray_out', 'saling_kunci']);
-
-        if ($idxNamaParam === null) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'Kolom "nama_parameter" tidak ditemukan pada baris header CSV!']);
-        }
+    private function persistImportedItems(array $revRow, string $importMode, array $items, ?string $catatanSop = null, ?array $presetConfig = null)
+    {
+        $revisionId = (int)$revRow['id'];
 
         if ($importMode === 'replace') {
             $this->formParamModel->where('revision_id', $revisionId)->delete();
@@ -1245,52 +1584,76 @@ class FormBuilder extends BaseController
 
         $startUrutan = 1;
         if ($importMode === 'append') {
-            $last = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'DESC')->first();
+            $last        = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'DESC')->first();
             $startUrutan = $last ? ((int)$last['urutan'] + 1) : 1;
         }
 
-        $urutanToDbId = [];
-        $nameToDbId   = [];
+        // Deteksi item mana saja yang menjadi induk (direferensikan oleh parent_urutan item lain) agar induk murni tidak diberi kolom_db
+        $referencedParentUrutans = [];
+        foreach ($items as $itCheck) {
+            $pu = trim((string)($itCheck['parent_urutan'] ?? ''));
+            if ($pu !== '') {
+                $referencedParentUrutans[$pu] = true;
+            }
+        }
+
+        $urutanToDbId       = [];
+        $urutanToKolomDb    = [];
+        $urutanToShiftRule  = [];
+        $nameToDbId         = [];
         $unresolvedChildren = [];
-        $insertedCount = 0;
+        $insertedCount      = 0;
 
-        for ($i = 1; $i < count($lines); $i++) {
-            $line = trim($lines[$i]);
-            if ($line === '') continue;
-
-            $rowCols = str_getcsv($line, $bestDelimiter);
-            if (count($rowCols) === 0) continue;
-
-            $getVal = function($idx) use ($rowCols) {
-                return ($idx !== null && isset($rowCols[$idx])) ? trim((string)$rowCols[$idx]) : '';
-            };
-
-            $namaParam = $getVal($idxNamaParam);
+        foreach ($items as $it) {
+            $namaParam = trim((string)($it['nama_parameter'] ?? ''));
             if ($namaParam === '') continue;
 
-            $csvUrutan = $getVal($idxUrutan);
-            if ($csvUrutan === '') $csvUrutan = (string)($startUrutan + $insertedCount);
+            $csvUrutan = trim((string)($it['urutan'] ?? ''));
+            if ($csvUrutan === '') {
+                $csvUrutan = (string)($startUrutan + $insertedCount);
+            }
 
-            $parentUrutan = $getVal($idxParentUrutan);
-            $parentName   = $getVal($idxParentName);
+            $isParentBranch = isset($referencedParentUrutans[$csvUrutan]) && empty($it['posisi_grid']);
+            $parentUrutan   = trim((string)($it['parent_urutan'] ?? ''));
+            $parentName     = trim((string)($it['parent_name'] ?? ''));
 
-            $kolomDb    = $getVal($idxKolomDb);
-            $tipeInput  = strtolower($getVal($idxTipeInput));
-            $standarNilai = $getVal($idxStandarNilai);
-            $rawMin     = str_replace(',', '.', $getVal($idxBatasMin));
-            $rawMax     = str_replace(',', '.', $getVal($idxBatasMax));
-            $batasMin   = ($rawMin !== '' && is_numeric($rawMin)) ? (float)$rawMin : null;
-            $batasMax   = ($rawMax !== '' && is_numeric($rawMax)) ? (float)$rawMax : null;
-            $stepValue  = $getVal($idxStepValue) ?: 'any';
-            $rentangGanda = $getVal($idxRentangGanda);
-            $satuanOpsi = $getVal($idxSatuanOpsi);
-            $opsiDropdown = $getVal($idxOpsiDropdown);
-            $targetEvaluasi = $getVal($idxTargetEvaluasi);
-            $rawRumus   = $getVal($idxRumusOtomatis);
-            $posisiGrid = $getVal($idxPosisiGrid) ?: null;
-            $isReadonly = in_array(strtolower($getVal($idxIsReadonly)), ['1', 'true', 'yes', 'ya']) ? 1 : 0;
-            $isRequired = in_array(strtolower($getVal($idxIsRequired)), ['1', 'true', 'yes', 'ya']) ? 1 : 0;
-            $isExclusive = in_array(strtolower($getVal($idxIsExclusive)), ['1', 'true', 'yes', 'ya']) ? 1 : 0;
+            $rawMatrixCfg   = $it['matrix_config'] ?? null;
+            $matrixCfgJson  = null;
+            if (!empty($rawMatrixCfg)) {
+                $matrixCfgJson = is_array($rawMatrixCfg)
+                    ? json_encode($rawMatrixCfg, JSON_UNESCAPED_UNICODE)
+                    : trim((string)$rawMatrixCfg);
+                if ($matrixCfgJson === '' || $matrixCfgJson === 'null') {
+                    $matrixCfgJson = null;
+                }
+            }
+            $isSubMatrixParent = ($matrixCfgJson !== null);
+
+            $kolomDb        = ($isParentBranch || $isSubMatrixParent) ? '' : trim((string)($it['kolom_db'] ?? ''));
+            $tipeInput      = $isSubMatrixParent ? 'sub_matrix' : ($isParentBranch ? '' : strtolower(trim((string)($it['tipe_input'] ?? ''))));
+            $standarNilai   = trim((string)($it['standar_nilai'] ?? ''));
+            $rawMin         = isset($it['batas_min']) && $it['batas_min'] !== '' && $it['batas_min'] !== null ? str_replace(',', '.', (string)$it['batas_min']) : '';
+            $rawMax         = isset($it['batas_max']) && $it['batas_max'] !== '' && $it['batas_max'] !== null ? str_replace(',', '.', (string)$it['batas_max']) : '';
+            $batasMin       = ($rawMin !== '' && is_numeric($rawMin)) ? (float)$rawMin : null;
+            $batasMax       = ($rawMax !== '' && is_numeric($rawMax)) ? (float)$rawMax : null;
+            $stepValue      = trim((string)($it['step_value'] ?? 'any')) ?: 'any';
+            $rentangGanda   = trim((string)($it['rentang_ganda'] ?? ''));
+            $satuanOpsi     = trim((string)($it['satuan_opsi'] ?? ''));
+            $opsiDropdown   = trim((string)($it['opsi_dropdown'] ?? ''));
+            $targetEvaluasi = trim((string)($it['target_evaluasi'] ?? ''));
+            $rawRumus       = trim((string)($it['rumus_otomatis'] ?? ''));
+            $posisiGrid     = !empty($it['posisi_grid']) ? trim((string)$it['posisi_grid']) : null;
+            $isReadonly     = !empty($it['is_readonly']) ? 1 : 0;
+            $isRequired     = !empty($it['is_required']) ? 1 : 0;
+            $isExclusive    = !empty($it['is_exclusive']) ? 1 : 0;
+            $shiftRule      = strtolower(trim((string)($it['shift_rule'] ?? 'all')));
+            if (!in_array($shiftRule, ['all', 'split_abc', 'shift_a', 'shift_ab', 'shift_bc'], true)) {
+                $shiftRule = 'all';
+            }
+            if ($shiftRule === 'all' && $parentUrutan !== '' && !empty($urutanToShiftRule[$parentUrutan]) && $urutanToShiftRule[$parentUrutan] !== 'all') {
+                $shiftRule = $urutanToShiftRule[$parentUrutan];
+            }
+            $urutanToShiftRule[$csvUrutan] = $shiftRule;
 
             $rumusOtomatis = null;
             if ($rawRumus !== '') {
@@ -1301,21 +1664,20 @@ class FormBuilder extends BaseController
                     $rumusOtomatis = json_encode([
                         'type'    => $fType,
                         'in_col'  => trim($cols[0] ?? 'par013'),
-                        'out_col' => trim($cols[1] ?? 'par014')
+                        'out_col' => trim($cols[1] ?? 'par014'),
                     ], JSON_UNESCAPED_UNICODE);
                     $isReadonly = 1;
                 } elseif (str_starts_with($rawRumus, '{')) {
                     $rumusOtomatis = $rawRumus;
-                    $isReadonly = 1;
+                    $isReadonly    = 1;
                 }
             }
 
             if ($satuanOpsi !== '' && !str_starts_with($satuanOpsi, '[')) {
                 $unitsList = [];
-                $tokens = preg_split('/[|;]/', $satuanOpsi);
-                foreach ($tokens as $tk) {
+                foreach (preg_split('/[|;]/', $satuanOpsi) as $tk) {
                     $uParts = explode(':', trim($tk));
-                    $uName = trim($uParts[0]);
+                    $uName  = trim($uParts[0]);
                     if ($uName !== '') {
                         $unitsList[] = [
                             'unit' => $uName,
@@ -1324,14 +1686,10 @@ class FormBuilder extends BaseController
                         ];
                     }
                 }
-                if (!empty($unitsList)) {
-                    $satuanOpsi = json_encode($unitsList, JSON_UNESCAPED_UNICODE);
-                } else {
-                    $satuanOpsi = null;
-                }
+                $satuanOpsi = !empty($unitsList) ? json_encode($unitsList, JSON_UNESCAPED_UNICODE) : '';
             }
 
-            if ($tipeInput === '') {
+            if (!$isParentBranch && $tipeInput === '') {
                 if ($batasMin !== null || $batasMax !== null || $stepValue !== 'any') {
                     $tipeInput = 'number';
                 }
@@ -1339,18 +1697,27 @@ class FormBuilder extends BaseController
 
             if ($tipeInput === 'auto_judgment') {
                 $isReadonly = 1;
-                if ($targetEvaluasi === '') $targetEvaluasi = '*';
+                if ($targetEvaluasi === '') {
+                    $targetEvaluasi = '*';
+                }
             }
 
-            if ($tipeInput !== '' && $tipeInput !== 'header_only' && empty($kolomDb)) {
+            if (!$isParentBranch && $tipeInput !== '' && $tipeInput !== 'header_only' && $kolomDb === '') {
                 try {
                     $kolomDb = $this->generateNextParCode($revisionId);
                 } catch (\RuntimeException $e) {
                     return $this->response->setJSON(['status' => 'error', 'message' => $e->getMessage()]);
                 }
-            } elseif (!empty($kolomDb)) {
+            } elseif ($kolomDb !== '') {
                 $kolomDb = $this->normalizeKolomDb($kolomDb);
+                if (preg_match('/^par(\d+)/i', $kolomDb, $mAlloc)) {
+                    $numAlloc = (int)$mAlloc[1];
+                    if (!in_array($numAlloc, $this->allocatedParNums, true)) {
+                        $this->allocatedParNums[] = $numAlloc;
+                    }
+                }
             }
+
             if ($isReadonly) {
                 $isRequired = 0;
             }
@@ -1363,11 +1730,10 @@ class FormBuilder extends BaseController
             }
 
             $currentUrutan = $startUrutan + $insertedCount;
+            $rawTableIdx   = $it['table_index'] ?? 1;
+            $tableIndex    = (is_numeric($rawTableIdx) && (int)$rawTableIdx > 0) ? (int)$rawTableIdx : 1;
 
-            $rawTableIdx = $getVal($idxTableIndex);
-            $tableIndex  = ($rawTableIdx !== '' && is_numeric($rawTableIdx)) ? (int)$rawTableIdx : 1;
-
-            $insertData = [
+            $this->formParamModel->protect(false)->insert([
                 'revision_id'     => $revisionId,
                 'parent_id'       => $parentId,
                 'table_index'     => $tableIndex,
@@ -1379,6 +1745,8 @@ class FormBuilder extends BaseController
                 'satuan_opsi'     => $satuanOpsi ?: null,
                 'is_readonly'     => $isReadonly,
                 'is_required'     => $isRequired,
+                'shift_rule'      => $shiftRule,
+                'matrix_config'   => $matrixCfgJson,
                 'is_exclusive'    => $isExclusive,
                 'rumus_otomatis'  => $rumusOtomatis,
                 'opsi_dropdown'   => $opsiDropdown ?: null,
@@ -1388,20 +1756,21 @@ class FormBuilder extends BaseController
                 'standar_nilai'   => $standarNilai ?: null,
                 'posisi_grid'     => $posisiGrid,
                 'urutan'          => $currentUrutan,
-            ];
-
-            $this->formParamModel->protect(false)->insert($insertData);
+            ]);
             $insertedId = (int)$this->formParamModel->getInsertID();
 
             $urutanToDbId[$csvUrutan] = $insertedId;
-            $nameToDbId[$namaParam]   = $insertedId;
+            if ($kolomDb !== '') {
+                $urutanToKolomDb[$csvUrutan] = $kolomDb;
+            }
+            $nameToDbId[$namaParam] = $insertedId;
             $insertedCount++;
 
             if (!$parentId && ($parentUrutan !== '' || $parentName !== '')) {
                 $unresolvedChildren[] = [
                     'id'            => $insertedId,
                     'parent_urutan' => $parentUrutan,
-                    'parent_name'   => $parentName
+                    'parent_name'   => $parentName,
                 ];
             }
 
@@ -1422,20 +1791,56 @@ class FormBuilder extends BaseController
             }
         }
 
+        // Update catatan_sop & preset_config (konversi rules_by_urutan -> rules berbasis kolom_db parXXX!) jika terdeteksi
+        $revUpdates = [];
+        if ($catatanSop !== null && trim($catatanSop) !== '') {
+            $revUpdates['catatan_sop'] = trim($catatanSop);
+        }
+        if (!empty($presetConfig) && !empty($presetConfig['options'])) {
+            $finalOptions = [];
+            foreach ($presetConfig['options'] as $opt) {
+                $mappedRules = $opt['rules'] ?? [];
+                if (!empty($opt['rules_by_urutan']) && is_array($opt['rules_by_urutan'])) {
+                    foreach ($opt['rules_by_urutan'] as $uKey => $rSpec) {
+                        if (isset($urutanToKolomDb[(string)$uKey])) {
+                            $mappedRules[$urutanToKolomDb[(string)$uKey]] = $rSpec;
+                        }
+                    }
+                }
+                if (!empty($opt['name'])) {
+                    $finalOptions[] = [
+                        'name'  => $opt['name'],
+                        'rules' => $mappedRules,
+                    ];
+                }
+            }
+            if (!empty($finalOptions)) {
+                $revUpdates['preset_config'] = json_encode([
+                    'enabled'        => 1,
+                    'category_type'  => $presetConfig['category_type'] ?? 'chip_model',
+                    'label_dropdown' => $presetConfig['label_dropdown'] ?? 'Pilih Model / Tipe Chip',
+                    'options'        => $finalOptions,
+                ], JSON_UNESCAPED_UNICODE);
+            }
+        }
+        if (!empty($revUpdates)) {
+            $this->formRevModel->protect(false)->update($revisionId, $revUpdates);
+        }
+
         $procCode = $revRow['process_code'] ?? '';
         $revNum   = $revRow['revisi'] ?? '-';
         $modeKet  = ($importMode === 'replace') ? 'Regenerate Total' : 'Tambah (Append)';
 
         $this->catatLog(
-            'IMPORT CSV PARAMETER',
-            "Berhasil membaca dan {$modeKet} {$insertedCount} parameter dari file CSV pada Revisi {$revNum}",
+            'SMART IMPORT DOKUMEN',
+            "Berhasil mengimport ({$modeKet}) {$insertedCount} item parameter pada Revisi {$revNum}",
             $procCode
         );
 
         return $this->response->setJSON([
             'status'  => 'success',
-            'message' => "Berhasil membaca dan meregenerate {$insertedCount} parameter dari file CSV!",
-            'count'   => $insertedCount
+            'message' => "Berhasil mengimport dan meregenerate {$insertedCount} item parameter!" . (!empty($revUpdates['preset_config']) ? ' (+ Preset Standar Varian otomatis terpasang)' : ''),
+            'count'   => $insertedCount,
         ]);
     }
 
@@ -1779,13 +2184,14 @@ class FormBuilder extends BaseController
             log_message('error', 'Gagal update revisi di tabel proses: ' . $e->getMessage());
         }
 
-        // 3. Buat Revisi Baru di form_revisions (salin juga layout_mode & catatan_sop dari revisi lama!)
+        // 3. Buat Revisi Baru di form_revisions (salin juga layout_mode, catatan_sop, & preset_config dari revisi lama!)
         $this->formRevModel->protect(false)->insert([
             'process_code'  => $procCode,
             'revisi'        => (string)$newRevisiCode,
             'kategori_form' => $oldRevision['kategori_form'] ?? 'production',
             'layout_mode'   => $oldRevision['layout_mode'] ?? 'standard',
             'catatan_sop'   => $oldRevision['catatan_sop'] ?? null,
+            'preset_config' => $oldRevision['preset_config'] ?? null,
             'created_at'    => date('Y-m-d H:i:s')
         ]);
         $newRevisionId = (int)$this->formRevModel->getInsertID();
@@ -2012,6 +2418,12 @@ class FormBuilder extends BaseController
             $tipe  = strtolower((string)($p['tipe_input'] ?? ''));
             $colDb = strtolower((string)($p['kolom_db'] ?? ''));
             $pName = strtolower(trim((string)($p['nama_parameter'] ?? '')));
+            $sRule = strtolower(trim((string)($p['shift_rule'] ?? 'all')));
+
+            // Pada sampel ke-2 (Shift B), parameter khusus Shift A otomatis tampil '-'
+            if ($idx === 1 && $sRule === 'shift_a') {
+                return '-';
+            }
 
             if (strpos($pName, 'note') !== false || strpos($pName, 'catatan') !== false) {
                 return '-';
@@ -2154,8 +2566,62 @@ class FormBuilder extends BaseController
             ];
         };
 
+        $hasSplitAbc = false;
+        foreach ($rawParams as $pCheckAbc) {
+            if (strtolower(trim((string)($pCheckAbc['shift_rule'] ?? ''))) === 'split_abc') {
+                $hasSplitAbc = true;
+                break;
+            }
+        }
+
+        $presetOptNames = [];
+        if (!empty($revision['preset_config'])) {
+            $pcDec = is_string($revision['preset_config']) ? json_decode($revision['preset_config'], true) : $revision['preset_config'];
+            if (is_array($pcDec) && !empty($pcDec['options'])) {
+                foreach ($pcDec['options'] as $po) {
+                    if (!empty($po['name'])) $presetOptNames[] = (string)$po['name'];
+                }
+            }
+        }
+
         $rows = [];
-        if (!empty($gridRowNames) && $hasSuffixCols) {
+        if ($kategoriForm === 'startup' && $hasSplitAbc) {
+            $dayConfigs = [
+                ['num' => 99001, 'date' => date('Y-m-d', strtotime('-1 day')), 'slots' => [
+                    ['block' => 1, 'shift' => 'A', 'emp' => '002234', 'sIdx' => 0],
+                    ['block' => 2, 'shift' => 'B', 'emp' => '002273', 'sIdx' => 1],
+                    ['block' => 3, 'shift' => 'C', 'emp' => '000528', 'sIdx' => 2],
+                ]],
+                ['num' => 99002, 'date' => date('Y-m-d'), 'slots' => [
+                    ['block' => 1, 'shift' => 'A', 'emp' => '002234', 'sIdx' => 0],
+                    ['block' => 2, 'shift' => 'B', 'emp' => '002273', 'sIdx' => 1],
+                ]],
+            ];
+            foreach ($dayConfigs as $dCfg) {
+                foreach ($dCfg['slots'] as $sl) {
+                    $row = $baseMeta($dCfg['num'], $sl['block'], $sl['sIdx']);
+                    $row['work_date']      = $dCfg['date'];
+                    $row['tanggal']        = $dCfg['date'];
+                    $row['created_at']     = $dCfg['date'] . ' 07:30:00';
+                    $row['shift']          = $sl['shift'];
+                    $row['empid']          = $sl['emp'];
+                    $row['emp_id']         = $sl['emp'];
+                    $row['operator']       = $sl['emp'];
+                    $row['preset_variant'] = !empty($presetOptNames) ? $presetOptNames[$sl['sIdx'] % count($presetOptNames)] : '';
+                    foreach ($rawParams as $p) {
+                        if (empty($p['kolom_db'])) continue;
+                        $colDb = strtolower(trim((string)$p['kolom_db']));
+                        $isAbc = (strtolower(trim((string)($p['shift_rule'] ?? ''))) === 'split_abc');
+                        if ($sl['block'] === 1 || $isAbc) {
+                            $row[$colDb] = $makeLeafSampleVal($p, $sl['sIdx'] % 2);
+                        } else {
+                            $row[$colDb] = null;
+                        }
+                    }
+                    $rows[] = $row;
+                }
+            }
+        } elseif (!empty($gridRowNames) && $hasSuffixCols) {
             foreach ($gridRowNames as $rIdx => $rLabel) {
                 $row = $baseMeta(99001, $rIdx + 1, 0);
                 foreach ($rawParams as $p) {
@@ -2251,8 +2717,9 @@ class FormBuilder extends BaseController
         // Hapus parameter lama pada revisi tujuan, lalu salin metadata & pohon parameter dari sumber
         $this->formParamModel->where('revision_id', $targetRevisionId)->delete();
         $this->formRevModel->protect(false)->update($targetRevisionId, [
-            'layout_mode' => $sourceRev['layout_mode'] ?? 'standard',
-            'catatan_sop' => $sourceRev['catatan_sop'] ?? null,
+            'layout_mode'   => $sourceRev['layout_mode'] ?? 'standard',
+            'catatan_sop'   => $sourceRev['catatan_sop'] ?? null,
+            'preset_config' => $sourceRev['preset_config'] ?? null,
         ]);
 
         $this->allocatedParNums = [];
@@ -2350,6 +2817,7 @@ class FormBuilder extends BaseController
             'kategori_form' => $sourceRev['kategori_form'] ?? $latestRev['kategori_form'],
             'layout_mode'   => $sourceRev['layout_mode'] ?? 'standard',
             'catatan_sop'   => $sourceRev['catatan_sop'] ?? null,
+            'preset_config' => $sourceRev['preset_config'] ?? null,
         ]);
 
         $restoredCount = 0;
@@ -2898,15 +3366,22 @@ class FormBuilder extends BaseController
             $processRowGroup($tbodyRows, false);
 
             // Deteksi otomatis apakah file Startup ini berformat MENDATAR (Horizontal) seperti sp56-s-ag atau Burn In
+            // Catatan: Jika beberapa input pada 1 baris memiliki kode dasar sama dengan akhiran a/b/c (misal par004a, par004b, par004c di Wire Bond), itu adalah Startup Menurun 3 Kolom (split_abc), BUKAN mendatar!
             if ($kategori === 'startup') {
-                $inputsPerRowCount = [];
+                $distinctBasesPerRow = [];
                 foreach ($cellList as $cNode) {
                     if ($cNode['isLeaf']) {
-                        $inputsPerRowCount[$cNode['r']] = ($inputsPerRowCount[$cNode['r']] ?? 0) + 1;
+                        $baseKey = preg_replace('/[abc]$/i', '', strtolower((string)($cNode['dbCol'] ?? uniqid('u_', true))));
+                        $distinctBasesPerRow[$cNode['r']][$baseKey] = true;
                     }
                 }
-                $maxInputsInOneRow = !empty($inputsPerRowCount) ? max($inputsPerRowCount) : 1;
-                if ($maxInputsInOneRow > 1) {
+                $maxDistinctBases = 1;
+                foreach ($distinctBasesPerRow as $bSet) {
+                    if (count($bSet) > $maxDistinctBases) {
+                        $maxDistinctBases = count($bSet);
+                    }
+                }
+                if ($maxDistinctBases > 1) {
                     $kategori = 'startup_horizontal';
                     $this->formRevModel->protect(false)->update($revisionId, ['kategori_form' => 'startup_horizontal']);
                 }
@@ -2916,6 +3391,16 @@ class FormBuilder extends BaseController
             if ($kategori === 'startup') {
                 foreach ($cellList as $cellId => $leafCell) {
                     if (!$leafCell['isLeaf']) continue;
+                    $rawLeafCol  = trim((string)($leafCell['dbCol'] ?? ''));
+                    $leafShiftRl = 'all';
+                    if (preg_match('/^(par\d+)([abc])$/i', $rawLeafCol, $mAbcCol)) {
+                        if (strtolower($mAbcCol[2]) !== 'a') {
+                            continue; // Cukup daftarkan 1 parameter dasar untuk grup kolom A | B | C
+                        }
+                        $leafCell['dbCol'] = strtolower($mAbcCol[1]);
+                        $leafShiftRl       = 'split_abc';
+                    }
+
                     $r = $leafCell['r'];
                     $cInput = $leafCell['c'];
 
@@ -2949,6 +3434,7 @@ class FormBuilder extends BaseController
                                 'batas_max'       => $leafCell['batasMax'],
                                 'satuan_opsi'     => $leafCell['satuanOpsi'],
                                 'is_readonly'     => $leafCell['isReadonly'],
+                                'shift_rule'      => $leafShiftRl,
                                 'standar_nilai'   => $leafCell['stdNilai'],
                                 'opsi_dropdown'   => $leafCell['opsiDropdown'],
                                 'step_value'      => $leafCell['stepValue'],
@@ -2967,6 +3453,7 @@ class FormBuilder extends BaseController
                                     'nama_parameter' => $chNode['name'],
                                     'kolom_db'       => null,
                                     'tipe_input'     => null,
+                                    'shift_rule'     => $leafShiftRl,
                                     'urutan'         => $urutan++
                                 ]);
                                 $dbIdMapping[$chId] = $this->formParamModel->getInsertID();
@@ -3159,6 +3646,9 @@ class FormBuilder extends BaseController
 
     private function calculateDepth($node)
     {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return 2;
+        }
         if (empty($node['children'])) {
             return 1;
         }
@@ -3254,5 +3744,24 @@ class FormBuilder extends BaseController
         }
 
         return false;
+    }
+
+    /**
+     * Halaman Dokumentasi Resmi Sistem (Arsitektur 360°, Panduan Peran, Alur Proses, & Referensi Teknis).
+     * Terbuka untuk seluruh pengguna aplikasi (Operator, Leader/Foreman, Admin/QC, Manajemen, & Tim IT).
+     */
+    public function blueprintStudio()
+    {
+        $docFile = is_file(ROOTPATH . 'DOCS/CMS_System_Documentation.html')
+            ? ROOTPATH . 'DOCS/CMS_System_Documentation.html'
+            : ROOTPATH . 'docs/CMS_System_Documentation.html';
+        if (!is_file($docFile)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/html; charset=UTF-8')
+            ->setHeader('Cache-Control', 'no-cache, must-revalidate')
+            ->setBody((string) file_get_contents($docFile));
     }
 }

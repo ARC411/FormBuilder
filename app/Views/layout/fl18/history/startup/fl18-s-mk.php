@@ -1,6 +1,16 @@
 <div class="table-responsive mt-3" id="fl18-s-mk">
 <?= csrf_field(); ?>
-<?php $lenData = count($alldata) ?>
+<?php 
+$lenData = count($alldata);
+if (!function_exists('renderOkNg')) {
+    function renderOkNg($val) {
+        $valStr = strtoupper(trim((string)$val));
+        if ($valStr === 'OK' || $valStr === '✔' || $valStr === 'V' || $valStr === '0' || $valStr === '0.0' || $valStr === '0.00') return '<strong>&#10004;</strong>';
+        if ($valStr === 'NG' || $valStr === '✖' || $valStr === 'X') return '<strong>&#10008;</strong>';
+        return ($val !== '' && $val !== null) ? $val : '-';
+    }
+}
+?>
 <input type="hidden" id="cnt-table" value="1">
 <table class="table table-bordered table-hover" id="table1">
     <thead align="center">
@@ -31,10 +41,10 @@
                 <td colspan="col"><?= (string)$alldata[$i]['par002']; ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par003']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par003'] ?? '-'); ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par004']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par004'] ?? '-'); ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
                 <td colspan="col"><?= (string)$alldata[$i]['par005']; ?></td>
@@ -49,10 +59,10 @@
                 <td colspan="col"><?= (string)$alldata[$i]['par007']; ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par008']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par008'] ?? '-'); ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par009']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par009'] ?? '-'); ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
                 <td colspan="col"><?= (string)$alldata[$i]['par010']; ?></td>
@@ -67,10 +77,10 @@
                 <td colspan="col"><?= (string)$alldata[$i]['par012']; ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par013']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par013'] ?? '-'); ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par014']; ?></td>
+                <td colspan="col"><?= renderOkNg($alldata[$i]['par014'] ?? '-'); ?></td>
             <?php } ?>
             <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
                 <td colspan="col"><?= (string)$alldata[$i]['par015']; ?></td>

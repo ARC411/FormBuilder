@@ -2,6 +2,9 @@
 // --- FUNGSI HELPER REKURSIF VISUAL BUILDER ---
 if (!function_exists('countLeaves')) {
     function countLeaves($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return \App\Libraries\SubMatrixHelper::countStartupVisualRows($node);
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $count = 0;
@@ -14,6 +17,9 @@ if (!function_exists('countLeaves')) {
 
 if (!function_exists('getSubtreeDepth')) {
     function getSubtreeDepth($node, $ignoreGridChildren = false) {
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            return 2;
+        }
         if (empty($node['children'])) return 1;
         if ($ignoreGridChildren && !empty($node['children'][0]['posisi_grid'])) return 1;
         $max = 0;
@@ -28,6 +34,9 @@ if (!function_exists('getSubtreeDepth')) {
 if (!function_exists('prepareNodeForModal')) {
     function prepareNodeForModal($node) {
         $copy = $node;
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($copy)) {
+            return $copy;
+        }
         if (!empty($copy['children']) && !empty($copy['children'][0]['posisi_grid'])) {
             $firstCell = $copy['children'][0];
             $copy['tipe_input']     = $firstCell['tipe_input'] ?: 'number';
@@ -36,6 +45,7 @@ if (!function_exists('prepareNodeForModal')) {
             $copy['satuan_opsi']    = $firstCell['satuan_opsi'];
             $copy['is_readonly']    = $firstCell['is_readonly'];
             $copy['is_required']    = $firstCell['is_required'] ?? 0;
+            $copy['shift_rule']     = $firstCell['shift_rule'] ?? ($node['shift_rule'] ?? 'all');
             $copy['rumus_otomatis'] = $firstCell['rumus_otomatis'];
             $copy['is_grid_column'] = true;
             $copy['children']       = [];
@@ -57,6 +67,22 @@ if (!function_exists('renderRuleBadges')) {
         $isLeafReq = (empty($node['children']) && !empty($node['is_required']) && empty($node['is_readonly']));
         if ($isLeafReq || $isGridReq) {
             $badges .= '<span class="badge bg-danger text-white d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-asterisk"></i> Wajib</span>';
+        }
+        if (\App\Libraries\SubMatrixHelper::isSubMatrixNode($node)) {
+            $smCfg = \App\Libraries\SubMatrixHelper::parseConfig($node);
+            $smCols = $smCfg ? $smCfg['col_count'] : 0;
+            $smRows = !empty($node['children']) ? count($node['children']) : 0;
+            $badges .= '<span class="badge text-white d-inline-block mt-1 me-1" style="font-size:10px; background:#6f42c1;"><i class="fas fa-th"></i> Sub-Matriks ' . $smRows . ' Baris × ' . $smCols . ' Kolom</span>';
+        }
+        $sRule = strtolower(trim((string)($node['shift_rule'] ?? ($node['children'][0]['shift_rule'] ?? 'all'))));
+        if ($sRule === 'split_abc') {
+            $badges .= '<span class="badge bg-primary text-white d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-columns"></i> 3 Kolom Shift (A | B | C)</span>';
+        } elseif ($sRule === 'shift_a') {
+            $badges .= '<span class="badge bg-info bg-opacity-25 text-dark border border-info d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-clock text-primary"></i> 1x/Hari (Shift A)</span>';
+        } elseif ($sRule === 'shift_ab') {
+            $badges .= '<span class="badge bg-info bg-opacity-25 text-dark border border-info d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-clock text-primary"></i> Shift A &amp; B</span>';
+        } elseif ($sRule === 'shift_bc') {
+            $badges .= '<span class="badge bg-info bg-opacity-25 text-dark border border-info d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-clock text-primary"></i> Shift B &amp; C</span>';
         }
         if (!empty($node['is_exclusive'])) {
             $badges .= '<span class="badge bg-info text-dark d-inline-block mt-1 me-1" style="font-size:10px;"><i class="fas fa-lock"></i> Isi Salah Satu</span>';
@@ -87,9 +113,14 @@ if (!function_exists('renderActionButtons')) {
             $moveBtns .= '<button type="button" class="btn btn-sm btn-light border text-dark btn-move-param py-0 px-1 me-1" data-id="'.$node['id'].'" data-dir="next" title="'.$nextTitle.'"><i class="fas '.$nextIcon.'" style="font-size:10px;"></i></button>';
         }
 
+        $isSubMatrix = \App\Libraries\SubMatrixHelper::isSubMatrixNode($node);
+        $addChildBtn = $isSubMatrix
+            ? ''
+            : '<button type="button" class="btn btn-sm btn-success btn-add-child py-0 px-1" data-id="'.$node['id'].'" data-name="'.esc($node['nama_parameter']).'" data-table-index="'.($node['table_index'] ?? 1).'" title="Tambah Sub-Parameter di Bawah Ini"><i class="fas fa-plus" style="font-size:10px;"></i></button>';
+
         return '
         <div class="mt-1" style="white-space: nowrap;">
-            '.$moveBtns.'<button type="button" class="btn btn-sm btn-success btn-add-child py-0 px-1" data-id="'.$node['id'].'" data-name="'.esc($node['nama_parameter']).'" data-table-index="'.($node['table_index'] ?? 1).'" title="Tambah Sub-Parameter di Bawah Ini"><i class="fas fa-plus" style="font-size:10px;"></i></button>
+            '.$moveBtns.$addChildBtn.'
             <button type="button" class="btn btn-sm btn-warning btn-edit-tree text-dark py-0 px-1" data-tree=\''.$rawJson.'\' title="Edit Parameter & Sub-Bagiannya"><i class="fas fa-edit" style="font-size:10px;"></i></button>
             <button type="button" class="btn btn-sm btn-danger btn-delete py-0 px-1" data-id="'.$node['id'].'" title="Hapus"><i class="fas fa-trash-alt" style="font-size:10px;"></i></button>
         </div>';
@@ -181,6 +212,68 @@ if (!function_exists('buildStartupRows')) {
                 ];
             }
 
+            // Cek apakah node ini adalah Blok Sub-Matriks Menyamping (Multi-Kolom)
+            $smCfg = \App\Libraries\SubMatrixHelper::parseConfig($node);
+            if ($smCfg !== null) {
+                $parentColspan = max(1, $maxDepth - $currentCol - 1);
+                $stdColspan    = max(1, $maxDepth - $currentCol - $parentColspan);
+                $verticalRows[$rowIndex][] = [
+                    'type'      => 'param',
+                    'name'      => $node['nama_parameter'],
+                    'rowspan'   => $rowspan,
+                    'colspan'   => $parentColspan,
+                    'can_prev'  => ($nIdx > 0),
+                    'can_next'  => ($nIdx < $sibCount - 1),
+                    'node_data' => $node
+                ];
+
+                // Header Sub-Matriks Tier 1
+                $verticalRows[$rowIndex][] = [
+                    'type'        => 'submatrix_hdr1',
+                    'cfg'         => $smCfg,
+                    'std_colspan' => $stdColspan,
+                    'std_rowspan' => $smCfg['header_rows'],
+                    'node_data'   => $node
+                ];
+                $rowIndex++;
+
+                // Header Sub-Matriks Tier 2 (jika 2 tingkat seperti LD -> Head A | Head B)
+                if ($smCfg['has_groups']) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'      => 'submatrix_hdr2',
+                        'cfg'       => $smCfg,
+                        'node_data' => $node
+                    ];
+                    $rowIndex++;
+                }
+
+                // Baris-baris Data Sub-Matriks (mis. SEARCH HEIGHT, POWER, TIME, FORCE)
+                $matrixRows = !empty($node['children']) ? array_values($node['children']) : [];
+                if (empty($matrixRows)) {
+                    if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                    $verticalRows[$rowIndex][] = [
+                        'type'        => 'submatrix_row',
+                        'cfg'         => $smCfg,
+                        'std_colspan' => $stdColspan,
+                        'row_node'    => ['nama_parameter' => '(Belum ada baris)', 'standar_nilai' => '', 'children' => []],
+                    ];
+                    $rowIndex++;
+                } else {
+                    foreach ($matrixRows as $mRow) {
+                        if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                        $verticalRows[$rowIndex][] = [
+                            'type'        => 'submatrix_row',
+                            'cfg'         => $smCfg,
+                            'std_colspan' => $stdColspan,
+                            'row_node'    => $mRow,
+                        ];
+                        $rowIndex++;
+                    }
+                }
+                continue;
+            }
+
             $verticalRows[$rowIndex][] = [
                 'type'      => 'param',
                 'name'      => $node['nama_parameter'],
@@ -248,9 +341,18 @@ if (!function_exists('buildHorizontalHeaders')) {
         </h5>
         <div class="d-flex align-items-center flex-wrap gap-2">
             <?php if (!empty($slotStats)): ?>
-                <?php $slotBadgeCls = ($slotStats['remaining'] <= 3) ? 'bg-danger text-white' : 'bg-light text-dark'; ?>
-                <span class="badge <?= $slotBadgeCls ?> border" title="Kapasitas kolom DB maks <?= esc($slotStats['max_par_label']) ?> (Kolom sistem terproteksi: <?= esc($slotStats['reserved_label']) ?>)">
-                    <i class="fas fa-database text-primary"></i> Slot DB: <?= (int)$slotStats['used_slots'] ?> / <?= (int)$slotStats['max_slots'] ?> Terpakai
+                <?php
+                $isUnlimitedSlot = !empty($slotStats['unlimited']);
+                $ovCount = (int)($slotStats['overflow_count'] ?? 0);
+                ?>
+                <span class="badge bg-light text-dark border" title="Kapasitas <?= esc($slotStats['max_par_label']) ?> (Kolom sistem terproteksi: <?= esc($slotStats['reserved_label']) ?>)">
+                    <i class="fas fa-database text-primary"></i>
+                    Slot DB: <b><?= (int)$slotStats['used_slots'] ?></b> Terpakai
+                    <?php if ($isUnlimitedSlot): ?>
+                        <span class="text-success fw-bold">&bull; Unlimited (&infin;)</span><?= $ovCount > 0 ? ' <small class="text-muted">(+' . $ovCount . ' JSON)</small>' : '' ?>
+                    <?php else: ?>
+                        / <?= (int)$slotStats['max_slots'] ?>
+                    <?php endif; ?>
                 </span>
             <?php endif; ?>
             <span class="badge bg-warning text-dark border border-dark">
@@ -278,6 +380,40 @@ if (!function_exists('buildHorizontalHeaders')) {
             </div>
         <?php endif; ?>
 
+        <?php
+        $vbPresetCfg = !empty($revision['preset_config'])
+            ? (is_string($revision['preset_config']) ? json_decode($revision['preset_config'], true) : $revision['preset_config'])
+            : null;
+        ?>
+        <?php if (!empty($vbPresetCfg['enabled']) && !empty($vbPresetCfg['options'])): ?>
+            <div class="alert alert-info py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+                <div>
+                    <i class="fas fa-layer-group text-primary me-1"></i>
+                    <b>Preset Varian Aktif (<?= esc(!empty($vbPresetCfg['label_dropdown']) ? $vbPresetCfg['label_dropdown'] : 'Pilih Varian') ?>):</b>
+                    <?php foreach ($vbPresetCfg['options'] as $vOpt): ?>
+                        <span class="badge bg-primary me-1"><?= esc($vOpt['name'] ?? '-') ?></span>
+                    <?php endforeach; ?>
+                </div>
+                <button type="button" class="btn btn-xs btn-outline-primary fw-bold py-0 px-2" onclick="$('#btnOpenPresetConfig').trigger('click');">
+                    <i class="fas fa-sliders-h"></i> Edit Preset Varian
+                </button>
+            </div>
+        <?php elseif (!empty($vbPresetCfg['options'])): ?>
+            <div class="alert alert-secondary py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+                <div>
+                    <i class="fas fa-layer-group text-secondary me-1"></i>
+                    <b>Preset Varian Tersimpan — Nonaktif Sementara<?= !empty($vbPresetCfg['label_dropdown']) ? ' (' . esc($vbPresetCfg['label_dropdown']) . ')' : '' ?>:</b>
+                    <?php foreach ($vbPresetCfg['options'] as $vOpt): ?>
+                        <span class="badge bg-secondary me-1"><?= esc($vOpt['name'] ?? '-') ?></span>
+                    <?php endforeach; ?>
+                    <span class="text-muted ms-1">(Data varian aman tersimpan, tidak tampil di Input Operator)</span>
+                </div>
+                <button type="button" class="btn btn-xs btn-outline-dark fw-bold py-0 px-2" onclick="$('#btnOpenPresetConfig').trigger('click');">
+                    <i class="fas fa-toggle-on"></i> Aktifkan / Edit Preset
+                </button>
+            </div>
+        <?php endif; ?>
+
         <?php if (empty($treeParams)): ?>
             <div class="alert alert-warning text-center">
                 Belum ada parameter. Silakan klik tombol <b>"Tambah Parameter Utama"</b>.
@@ -291,6 +427,20 @@ if (!function_exists('buildHorizontalHeaders')) {
             $verticalRows = [];
             $rowIndex = 0;
             buildStartupRows($treeParams, 0, $maxTableDepth, $verticalRows, $rowIndex, true);
+
+            $vbHasSplitAbc = false;
+            foreach ($verticalRows as $vrCheck) {
+                foreach ($vrCheck as $vcCheck) {
+                    if ($vcCheck['type'] === 'input' && strtolower(trim((string)($vcCheck['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                        $vbHasSplitAbc = true;
+                        break 2;
+                    }
+                }
+            }
+            $vbLayoutInfo  = \App\Libraries\SubMatrixHelper::analyzeStartupLayout($treeParams, $vbHasSplitAbc);
+            $vbDataColSpan = $vbLayoutInfo['data_span'];
+            $vbHasSubMat   = $vbLayoutInfo['has_sub_matrix'];
+            $vbPrevRowSplit = false;
             ?>
 
             <div class="table-responsive">
@@ -302,11 +452,42 @@ if (!function_exists('buildHorizontalHeaders')) {
                             <?php if ($maxTableDepth > 1): ?>
                                 <th>Standard</th>
                             <?php endif; ?>
-                            <th width="24%">Data</th>
+                            <th colspan="<?= $vbDataColSpan ?>" width="<?= ($vbHasSplitAbc || $vbHasSubMat) ? '45%' : '24%' ?>">
+                                <?php if ($vbHasSubMat && $vbHasSplitAbc): ?>
+                                    Hasil Start Up (Sub-Matriks &amp; 3 Kolom A-B-C)
+                                <?php elseif ($vbHasSubMat): ?>
+                                    Hasil Start Up (Multi-Kolom Sub-Matriks)
+                                <?php elseif ($vbHasSplitAbc): ?>
+                                    Hasil Start Up (Otomatis 1 Kolom / 3 Kolom A-B-C)
+                                <?php else: ?>
+                                    Data
+                                <?php endif; ?>
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($verticalRows as $r): ?>
+                            <?php
+                            $vbCurRowSplit = false;
+                            foreach ($r as $cTest) {
+                                if ($cTest['type'] === 'input' && strtolower(trim((string)($cTest['node_data']['shift_rule'] ?? ''))) === 'split_abc') {
+                                    $vbCurRowSplit = true;
+                                    break;
+                                }
+                            }
+                            ?>
+                            <?php if ($vbHasSplitAbc && $vbCurRowSplit && !$vbPrevRowSplit): ?>
+                                <?php $vbAbcSpans = \App\Libraries\SubMatrixHelper::calcCellSpans(3, $vbDataColSpan); ?>
+                                <tr class="table-warning fw-bold text-dark">
+                                    <td colspan="<?= $maxTableDepth + 1 ?>" class="bg-light text-end small text-muted fst-italic pe-3">
+                                        <i class="fas fa-magic text-primary me-1"></i> Baris pemisah Shift disisipkan otomatis oleh sistem:
+                                    </td>
+                                    <td colspan="<?= $vbAbcSpans[0] ?>">A</td>
+                                    <td colspan="<?= $vbAbcSpans[1] ?>">B</td>
+                                    <td colspan="<?= $vbAbcSpans[2] ?>">C</td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php $vbPrevRowSplit = $vbCurRowSplit; ?>
                             <tr>
                                 <?php foreach ($r as $cell): ?>
                                     <?php if ($cell['type'] === 'no'): ?>
@@ -314,13 +495,65 @@ if (!function_exists('buildHorizontalHeaders')) {
                                     <?php elseif ($cell['type'] === 'param'): ?>
                                         <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>" class="p-2">
                                             <div class="fw-semibold"><?= esc($cell['name']) ?></div>
+                                            <?php if (!empty($cell['node_data']['standar_nilai']) && \App\Libraries\SubMatrixHelper::isSubMatrixNode($cell['node_data'])): ?>
+                                                <div class="small text-muted fst-italic mt-1"><?= esc($cell['node_data']['standar_nilai']) ?></div>
+                                            <?php endif; ?>
                                             <?= renderRuleBadges($cell['node_data']) ?>
                                             <?= renderActionButtons($cell['node_data'], !empty($cell['can_prev']), !empty($cell['can_next']), true) ?>
                                         </td>
-                                    <?php elseif ($cell['type'] === 'input'): ?>
-                                        <td class="p-2 bg-light">
-                                            <?= renderInputPreview($cell['node_data']) ?>
+                                    <?php elseif ($cell['type'] === 'submatrix_hdr1'): ?>
+                                        <?php
+                                        $smTiers = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $vbDataColSpan);
+                                        $stdHdrTxt = $cell['cfg']['std_header'] !== '' ? $cell['cfg']['std_header'] : 'Parameter';
+                                        ?>
+                                        <td rowspan="<?= $cell['std_rowspan'] ?>" colspan="<?= $cell['std_colspan'] ?>" class="fw-bold small" style="background:#efe8ff; color:#4b2991;">
+                                            <?= esc($stdHdrTxt) ?>
                                         </td>
+                                        <?php foreach ($smTiers['tier1'] as $th1): ?>
+                                            <td colspan="<?= $th1['colspan'] ?>" rowspan="<?= $th1['rowspan'] ?>" class="fw-bold small" style="background:#e7f1ff; color:#0b4ea2;">
+                                                <?= esc($th1['label']) ?>
+                                            </td>
+                                        <?php endforeach; ?>
+                                    <?php elseif ($cell['type'] === 'submatrix_hdr2'): ?>
+                                        <?php $smTiers2 = \App\Libraries\SubMatrixHelper::buildHeaderTiers($cell['cfg'], $vbDataColSpan); ?>
+                                        <?php foreach ($smTiers2['tier2'] as $th2): ?>
+                                            <td colspan="<?= $th2['colspan'] ?>" class="fw-semibold small" style="background:#f3f7ff; color:#1d3557;">
+                                                <?= esc($th2['label']) ?>
+                                            </td>
+                                        <?php endforeach; ?>
+                                    <?php elseif ($cell['type'] === 'submatrix_row'): ?>
+                                        <?php
+                                        $smRowNode  = $cell['row_node'];
+                                        $smCols     = $cell['cfg']['columns'];
+                                        $smSpans    = \App\Libraries\SubMatrixHelper::calcCellSpans(count($smCols), $vbDataColSpan);
+                                        $smCells    = \App\Libraries\SubMatrixHelper::mapRowCells($smRowNode, $smCols);
+                                        ?>
+                                        <td colspan="<?= $cell['std_colspan'] ?>" class="p-2 fw-semibold bg-white">
+                                            <div><?= esc($smRowNode['nama_parameter'] ?? '-') ?></div>
+                                            <?php if (!empty($smRowNode['standar_nilai'])): ?>
+                                                <small class="text-muted d-block"><?= esc($smRowNode['standar_nilai']) ?></small>
+                                            <?php endif; ?>
+                                        </td>
+                                        <?php foreach ($smCols as $cIdx => $colDef): ?>
+                                            <?php $cNode = $smCells[$cIdx] ?? null; ?>
+                                            <td colspan="<?= $smSpans[$cIdx] ?>" class="p-1 bg-light">
+                                                <?= $cNode ? renderInputPreview($cNode) : '<span class="text-muted small">-</span>' ?>
+                                            </td>
+                                        <?php endforeach; ?>
+                                    <?php elseif ($cell['type'] === 'input'): ?>
+                                        <?php if ($vbHasSplitAbc && $vbCurRowSplit): ?>
+                                            <?php $vbAbcSpansI = \App\Libraries\SubMatrixHelper::calcCellSpans(3, $vbDataColSpan); ?>
+                                            <?php foreach (['A', 'B', 'C'] as $sI => $sLbl): ?>
+                                                <td colspan="<?= $vbAbcSpansI[$sI] ?>" class="p-2 bg-light">
+                                                    <div class="badge bg-primary bg-opacity-10 text-primary border border-primary mb-1" style="font-size:9px;">Kolom <?= $sLbl ?></div>
+                                                    <?= renderInputPreview($cell['node_data']) ?>
+                                                </td>
+                                            <?php endforeach; ?>
+                                        <?php else: ?>
+                                            <td colspan="<?= $vbDataColSpan ?>" class="p-2 bg-light">
+                                                <?= renderInputPreview($cell['node_data']) ?>
+                                            </td>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
                             </tr>
