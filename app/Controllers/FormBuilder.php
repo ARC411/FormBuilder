@@ -3752,7 +3752,9 @@ class FormBuilder extends BaseController
      */
     public function blueprintStudio()
     {
-        $docFile = ROOTPATH . 'docs/CMS_System_Documentation.html';
+        $docFile = is_file(ROOTPATH . 'DOCS/CMS_System_Documentation.html')
+            ? ROOTPATH . 'DOCS/CMS_System_Documentation.html'
+            : ROOTPATH . 'docs/CMS_System_Documentation.html';
         if (!is_file($docFile)) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }

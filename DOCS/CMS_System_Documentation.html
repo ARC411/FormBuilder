@@ -642,8 +642,8 @@
       </div>
       <div class="badge-row">
         <span class="chip">Diperbarui: 30 Nov 2026</span>
-        <span class="chip chip-primary">10 Modul</span>
-        <span class="chip">12 Alur Bisnis</span>
+        <span class="chip chip-primary">11 Modul</span>
+        <span class="chip">13 Alur Bisnis</span>
         <span class="chip chip-ok">47/47 QA Pass</span>
         <button type="button" id="btnPrintDoc" class="btn" title="Cetak atau simpan halaman aktif sebagai PDF">Cetak / PDF</button>
         <button type="button" id="btnThemeToggle" class="btn" title="Ganti tampilan antara mode terang dan gelap">Mode Gelap</button>
@@ -656,7 +656,7 @@
     <nav class="nav-tabs" id="mainNav" aria-label="Navigasi Dokumentasi">
       <button type="button" data-view="overview" class="nav-pill active">1. Ringkasan &amp; Panduan Peran</button>
       <button type="button" data-view="mindmap" class="nav-pill">2. Peta Arsitektur Sistem (360&deg;)</button>
-      <button type="button" data-view="flowcharts" class="nav-pill">3. Alur Proses Bisnis (12 Flowchart)</button>
+      <button type="button" data-view="flowcharts" class="nav-pill">3. Alur Proses Bisnis (13 Flowchart)</button>
       <button type="button" data-view="fbdeep" class="nav-pill">4. Panduan &amp; Simulasi Form Builder</button>
       <button type="button" data-view="directory" class="nav-pill">5. Referensi Teknis (Rute, Migrasi &amp; CLI)</button>
     </nav>
@@ -671,7 +671,7 @@
           <div class="eyebrow">Pengenalan Sistem &bull; Untuk Seluruh Divisi</div>
           <h2>Apa Itu Checksheet Management System (CMS)?</h2>
           <p class="sub" style="font-size:13.5px;color:var(--fg);margin-top:4px;max-width:1080px;">
-            <strong>Checksheet Management System (CMS)</strong> adalah aplikasi web terpusat untuk menggantikan lembar pemeriksaan (<em>checksheet</em>) kertas di lantai produksi menjadi pencatatan digital yang terstandarisasi, tervalidasi secara otomatis, dan siap diaudit. Sistem ini mencakup pencatatan <strong>Production</strong>, <strong>Startup</strong>, dan <strong>Foregoing</strong>, pengesahan berjenjang (<strong>Approval Harian &amp; Mingguan</strong>), pelacakan riwayat <strong>Lot</strong>, ekspor laporan <strong>Excel &amp; PDF</strong> yang presisi sesuai format manual, serta <strong>Dynamic Form Builder</strong> untuk merancang dan merevisi form baru tanpa perlu penulisan ulang kode program.
+            <strong>Checksheet Management System (CMS)</strong> adalah aplikasi web terpusat untuk menggantikan lembar pemeriksaan (<em>checksheet</em>) kertas di lantai produksi menjadi pencatatan digital yang terstandarisasi, tervalidasi secara otomatis, dan siap diaudit. Sistem ini mencakup pencatatan <strong>Production</strong>, <strong>Startup</strong>, dan <strong>Foregoing</strong>, pengesahan berjenjang (<strong>Approval Harian &amp; Mingguan</strong>), pencatatan <strong>Form Sosialisasi Dokumen (EC-EG-001)</strong>, pelacakan riwayat <strong>Lot</strong>, ekspor laporan <strong>Excel &amp; PDF</strong> yang presisi sesuai format manual, serta <strong>Dynamic Form Builder</strong> untuk merancang dan merevisi form baru tanpa perlu penulisan ulang kode program.
           </p>
         </div>
 
@@ -688,21 +688,21 @@
               <span class="pillar-num">2</span>
               <strong style="font-size:13px;">Validasi Real-Time &amp; Anti-Salah Isi</strong>
             </div>
-            <p class="sub">Pemeriksaan batas Min/Max, Preset Varian Chip terpisah dari Model Name, Estafet Shift A&ndash;B&ndash;C anti-tumpang-tindih, Auto-Judgment (&#10004;/&#10006;), dan mode Mesin Stand By.</p>
+            <p class="sub">Auto-Shift otomatis sesuai jam pabrik, batas Min/Max, Preset Varian Chip terpisah dari Model Name, Estafet Shift A&ndash;B&ndash;C anti-tumpang-tindih, Auto-Judgment (&#10004;/&#10006;), dan Mesin Stand By.</p>
           </div>
           <div class="pillar-card">
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="pillar-num">3</span>
-              <strong style="font-size:13px;">Kendali Revisi ISO &amp; Audit Trail</strong>
+              <strong style="font-size:13px;">Kendali Revisi, Edit &amp; Sosialisasi</strong>
             </div>
-            <p class="sub">Setiap transaksi terkunci pada versi revisi dokumennya. Operator tidak dapat mengubah data sepihak tanpa persetujuan Reject dari Foreman/Leader, dan seluruh aksi terekam di Log Activity.</p>
+            <p class="sub">Isolasi revisi ISO, proteksi edit header berbasis peran (Operator hanya mengoreksi nilai setelah Reject), distribusi <strong>Form Sosialisasi Dokumen (EC-EG-001)</strong>, serta rekam jejak Log Activity.</p>
           </div>
           <div class="pillar-card">
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="pillar-num">4</span>
               <strong style="font-size:13px;">Laporan 1:1 Siap Audit</strong>
             </div>
-            <p class="sub">Tampilan History web, file Microsoft Excel (<code>.xlsx</code>), dan PDF Landscape diselaraskan presisi dengan dokumen standar pabrik termasuk paginasi otomatis untuk tabel lebar.</p>
+            <p class="sub">Tampilan History web, Excel (<code>.xlsx</code>), dan PDF Landscape diselaraskan presisi dengan standar pabrik termasuk <strong>Work Date Shift C (&lt; 08:00 WIB)</strong> &amp; paginasi otomatis tabel lebar.</p>
           </div>
         </div>
       </div>
@@ -747,7 +747,7 @@
                 <td><strong>Startup</strong><br /><span class="chip chip-ok" style="display:inline-block;margin-top:4px;">Kesiapan Mesin Harian</span></td>
                 <td>Memverifikasi kesiapan dan parameter awal mesin sebelum produksi berjalan (Harian atau Per Shift).</td>
                 <td>Tersedia layout <strong>Menurun</strong> (1 hari per kolom) dan <strong>Mendatar</strong>. Mendukung <strong>Estafet Shift A|B|C</strong> (<code>split_abc</code>) serta <strong>Blok Sub-Matriks Multi-Kolom</strong> (mis. 8 kolom &times; 5 baris).</td>
-                <td>Saklar <strong>Mesin Stand By</strong>, aturan <strong>Work Date Shift C</strong> (00:00&ndash;06:59 masuk H-1), <strong>Preset Varian Standar</strong>, paginasi Excel otomatis (7 hari / 4 hari per halaman), &amp; kapasitas <strong>Unlimited</strong>.</td>
+                <td>Saklar <strong>Mesin Stand By</strong>, aturan <strong>Work Date Shift C</strong> (00:00&ndash;07:59 masuk H-1 + anti double-shift), <strong>Preset Varian Standar</strong>, paginasi Excel otomatis (7 hari / 4 hari per halaman), &amp; kapasitas <strong>Unlimited</strong>.</td>
               </tr>
               <tr>
                 <td><strong>Foregoing</strong><br /><span class="chip chip-accent" style="display:inline-block;margin-top:4px;">Inspeksi Sampel Awal</span></td>
@@ -1043,7 +1043,7 @@
     </section>
 
     <footer class="doc-footer">
-      <strong>PT. Foxconn Technologies Indonesia</strong> &mdash; Checksheet Management System (CMS) Official System Documentation &bull; Versi 2.0 (30 November 2026) &bull; Dokumen ini dapat diakses langsung melalui menu <code>Dokumentasi</code> di aplikasi maupun dibuka secara mandiri tanpa koneksi internet.
+      <strong>PT. Foxconn Technologies Indonesia</strong> &mdash; Checksheet Management System (CMS) Official System Documentation &bull; Versi 2.0 (30 November 2026) &bull; Dapat diakses Admin melalui menu <code>Dokumentasi</code> di samping <code>Form Builder</code> maupun shortcut di dalam <code>Form Builder</code>, serta dapat dibuka/dibagikan ke seluruh divisi via URL <code>/documentation</code> atau dibuka langsung secara offline.
     </footer>
   </div>
   <script>
@@ -1054,67 +1054,70 @@
       {
         id: "operator",
         title: "Operator Produksi",
-        subtitle: "Pengisian harian Production, Startup, & Foregoing",
-        summary: "Operator menggunakan menu Input untuk mengisi checksheet mesin dan lot produksi secara digital, serta memantau status persetujuan atau perbaikan data di menu Operations.",
-        menus: ["Input", "Operations (Production / Startup / Foregoing)", "History", "Dokumentasi"],
+        subtitle: "Pengisian harian checksheet & tanda tangan Form Sosialisasi",
+        summary: "Operator menggunakan menu Input untuk mengisi checksheet mesin dan lot produksi secara digital, memantau perbaikan data di Operations, serta menandatangani daftar hadir Form Sosialisasi Dokumen (EC-EG-001).",
+        menus: ["Input", "Operations (Production / Startup / Foregoing)", "Form Sosialisasi (EC-EG-001)", "History"],
         steps: [
-          { title: "Masuk & Verifikasi Identitas", desc: "Login dengan akun/ID karyawan. Saat membuka menu Input dan mengetik Emp. ID, sistem otomatis mengisi Nama, Position, Shift, dan Group (tetap aman jika ID belum terdaftar di server karyawan)." },
+          { title: "Masuk & Auto-Shift Otomatis", desc: "Login dengan akun/ID karyawan. Di menu Input, sistem otomatis mengisi Shift aktif berdasarkan jam pabrik (07:01–15:40 A, 15:41–23:20 B, 23:21–07:00 C), sementara Emp. ID otomatis menarik Nama, Position, dan Group." },
           { title: "Pilih Dokumen & Mesin", desc: "Pilih berurutan 1. Device → 2. Process → 3. Machine No (dan Model Name/Lot No bila diperlukan). Jika form memiliki Preset Varian (mis. tipe chip), pilih varian di dropdown atas tabel; batas Min/Max langsung menyesuaikan tanpa mengubah Model Name." },
           { title: "Isi Parameter & Perhatikan Warna", desc: "Ketik nilai hasil ukur. Jika warna kotak berubah merah, artinya angka berada di luar standar toleransi dan Judgment otomatis menjadi ✖ (NG). Untuk Startup saat mesin tidak beroperasi, cukup aktifkan saklar 'Mesin Stand By'." },
           { title: "Aturan Khusus Startup Estafet (A | B | C)", desc: "Pada form per-shift (Estafet A-B-C), parameter harian cukup diisi sekali oleh shift pertama. Shift berikutnya cukup mengisi kolom gilirannya; sistem otomatis mengunci kolom shift yang sudah terisi agar tidak saling menimpa." },
-          { title: "Aturan Production 2 Tahap", desc: "Saat memulai lot, simpan tahap 'Process Start'. Setelah proses lot selesai (meskipun sudah berganti shift/operator), buka menu Operations → Production → Edit/Finish untuk melengkapi Qty Out, NG, Yield, dan Time OUT." },
-          { title: "Koreksi Data Salah (Ajukan Reject)", desc: "Demi integritas audit QC, data Startup/Foregoing yang sudah tersimpan tidak bisa diubah langsung. Klik 'Ajukan Reject' beserta alasan yang jelas; setelah disetujui Reject oleh Foreman/Leader, tombol Edit akan terbuka." }
+          { title: "Koreksi Data Reject & Kunci Header", desc: "Data Startup/Foregoing yang sudah tersimpan dikunci dari edit langsung. Klik 'Ajukan Reject' beserta alasan wajib; setelah disetujui Reject, form Edit terbuka dengan header transaksi tetap terkunci aman oleh sistem (operator hanya mengoreksi nilai parameter)." },
+          { title: "Tanda Tangan Form Sosialisasi (EC-EG-001)", desc: "Buka menu Form Sosialisasi saat ada sosialisasi Work Instruction/OPL/QC Plan baru, lalu klik tombol tanda tangan peserta pada dokumen terkait agar kehadiran tercatat digital dengan cap waktu." }
         ]
       },
       {
         id: "approver",
         title: "Leader / Foreman / Supervisor",
-        subtitle: "Verifikasi harian, penanganan Reject, & pengesahan mingguan",
-        summary: "Pimpinan lini memeriksa keabsahan hasil pemeriksaan operator, menyetujui permintaan perbaikan (Reject) jika ditemukan kesalahan input, dan melakukan pengesahan batch mingguan sebelum audit.",
-        menus: ["Approval → Daily / Startup", "Approval → Pusat Approval Checksheet", "Operations", "History"],
+        subtitle: "Verifikasi checksheet, koreksi header, & konfirmasi Form Sosialisasi",
+        summary: "Pimpinan lini memeriksa hasil pemeriksaan operator, menyetujui Reject dan dapat mengoreksi header transaksi bila diperlukan, melakukan pengesahan mingguan, serta mengonfirmasi Form Sosialisasi (Section Head).",
+        menus: ["Approval → Daily / Startup", "Approval → Pusat Approval Checksheet", "Form Sosialisasi (EC-EG-001)", "Operations & History"],
         steps: [
-          { title: "Verifikasi Harian (Daily / Startup)", desc: "Buka menu Approval → Daily / Startup untuk memeriksa checksheet yang masuk hari ini. Klik detail untuk melihat seluruh nilai parameter, catatan SOP, dan indikator sel merah (NG)." },
-          { title: "Tindakan Approve, Reject, atau Bypass", desc: "Pilih 'Approve' jika data sah, 'Reject' jika ada permohonan koreksi/kesalahan agar form Edit terbuka bagi operator, atau 'Bypass' sesuai ketentuan operasional resmi." },
+          { title: "Verifikasi Harian & Kelola Reject", desc: "Buka menu Approval → Daily / Startup untuk memeriksa checksheet harian. Pilih 'Approve' jika sah, 'Reject' bila operator perlu memperbaiki nilai parameter, atau 'Bypass' sesuai ketentuan resmi." },
+          { title: "Hak Koreksi Penuh Header Saat Edit", desc: "Berbeda dengan operator reguler, Leader/Foreman/Supervisor dan Admin memiliki akses untuk mengoreksi Date, Shift (A/B/C), Model, Lot, Machine, dan identitas Operator pada form Edit checksheet bila ditemukan salah input header." },
           { title: "Pantau Batch Mingguan (Cut-Off Senin 06:59)", desc: "Setiap Senin pukul 06:59 WIB sistem menutup periode minggu berjalan dan merangkumnya ke menu Approval → Pusat Approval Checksheet." },
-          { title: "Cek Daftar Mesin & Sinkronisasi Production", desc: "Di Pusat Approval Mingguan, klik daftar mesin per proses untuk memastikan seluruh mesin aktif sudah terdata, lalu gunakan tombol 'Sync Production' bila perlu menarik lot Production terbaru." },
-          { title: "Pengesahan Mingguan Serentak", desc: "Satu kali pengesahan mingguan mengunci persetujuan seluruh dokumen pada periode minggu tersebut dan menampilkan Emp. ID pemeriksa beserta jabatan pada baris 'Checked' di laporan History & Excel." },
-          { title: "Cetak Laporan Audit Excel & PDF", desc: "Buka menu History, pilih rentang tanggal, Device, Process, dan Revisi dokumen, lalu unduh file Excel (.xlsx) atau PDF Landscape yang sudah sesuai format standar pabrik." }
+          { title: "Cek Daftar Mesin & Pengesahan Serentak", desc: "Periksa daftar mesin aktif per proses dan gunakan 'Sync Production' bila perlu, lalu lakukan pengesahan mingguan sehingga Emp. ID pemeriksa dan jabatan tampil pada baris 'Checked' di History & Excel." },
+          { title: "Kelola & Konfirmasi Form Sosialisasi (EC-EG-001)", desc: "Di menu Form Sosialisasi, buat pengumuman sosialisasi dokumen, tambahkan/stempel peserta Sequence Training, lakukan konfirmasi Section Head, dan tandai pengembalian ke Doc Control." },
+          { title: "Cetak Laporan Audit Excel & PDF", desc: "Unduh laporan checksheet (.xlsx / PDF Landscape) dari menu History maupun formulir EC-EG-001 (.pdf via Dompdf / Print View) yang siap diaudit." }
         ]
       },
       {
         id: "admin",
         title: "Admin / QC / Process Engineer",
-        subtitle: "Pengelolaan Master Data, Form Builder, & Revisi ISO",
-        summary: "Admin dan tim QC mengelola master referensi (Device, Process, Machine, Model) serta merancang, mengimpor, dan merevisi format checksheet secara visual melalui Form Builder tanpa memerlukan perubahan kode program.",
-        menus: ["Form Builder", "Master Data (Device, Process, Machine, Model)", "Log Activity", "Cleansing"],
+        subtitle: "Master Data, Form Builder, Sosialisasi, & Dokumentasi Sistem",
+        summary: "Admin dan tim QC mengelola master referensi, merancang/mengimpor format checksheet secara visual melalui Form Builder tanpa perubahan kode, mengelola revisi ISO, serta mengakses Dokumentasi Sistem dari navbar Admin.",
+        menus: ["Form Builder", "Dokumentasi (Navbar Admin)", "Form Sosialisasi (EC-EG-001)", "Master Data & Cleansing"],
         steps: [
-          { title: "Kelola 4 Pilar Master Data", desc: "Pastikan Device, Process (beserta Doc. No & Revisi awal), daftar Machine (dengan filter seragam Device → Process → Kode Proses), serta Model & Standar Min/Max sudah terdaftar." },
+          { title: "Akses Dokumentasi & 4 Pilar Master Data", desc: "Akses dokumentasi resmi langsung melalui menu 'Dokumentasi' di sebelah Form Builder (khusus Admin) atau tombol shortcut di dalam Form Builder. Pastikan Device, Process, Machine (filter cascading), & Model terdaftar rapi." },
           { title: "Impor Otomatis dengan Smart Import", desc: "Di Form Builder, klik 'Smart Import' dan unggah file checksheet asli pabrik (.xls, .xlsx, .csv, atau .pdf). Sistem mendeteksi hierarki hingga 4 tingkat (mis. SL-FT-010) maupun Blok Sub-Matriks 2-tingkat (mis. SL-WB-002) lengkap dengan Preview." },
-          { title: "Rancang Manual, Sub-Matriks & Unlimited Slot", desc: "Tambah/edit parameter berjenjang, aktifkan 'Blok Sub-Matriks Menyamping' (tersedia 6 template cepat 1-klik), atur Estafet A|B|C atau Preset Varian Standar. Kapasitas parameter tidak terbatas (par001..∞)." },
-          { title: "Uji di Live Preview 2 Tab", desc: "Sebelum dipakai di lantai produksi, klik 'Live Preview' untuk mensimulasikan pengisian Form Operator (Tab 1) sekaligus memeriksa tampilan Tabel History data contoh (Tab 2) tanpa menyentuh data transaksi asli." },
-          { title: "Terapkan Revisi ISO Tanpa Merusak Riwayat", desc: "Setiap ada perubahan standar dokumen, gunakan tombol 'Naikkan Revisi'. Transaksi lama otomatis terkunci di nomor revisi lama, sedangkan pohon parameter, Catatan SOP, dan layout digandakan ke revisi baru." },
-          { title: "Audit Log & Pemeliharaan Data", desc: "Pantau seluruh jejak aktivitas perubahan melalui menu Log Activity, serta gunakan menu Cleansing (mode pratinjau aman sebelum eksekusi) bila perlu menormalisasi penulisan mesin atau tanggal kerja Shift C." }
+          { title: "Rancang Manual, Sub-Matriks & Unlimited Slot", desc: "Tambah/edit parameter berjenjang, aktifkan 'Blok Sub-Matriks Menyamping' (6 template cepat 1-klik), atur Estafet A|B|C atau Preset Varian Standar. Kapasitas parameter tidak terbatas (par001..∞)." },
+          { title: "Uji di Live Preview & Naikkan Revisi ISO", desc: "Simulasikan input & tabel History di 'Live Preview 2 Tab' tanpa menyentuh transaksi asli, lalu gunakan 'Naikkan Revisi' saat ada pembaruan standar agar transaksi lama tetap terisolasi aman." },
+          { title: "Terbitkan Form Sosialisasi Dokumen (EC-EG-001)", desc: "Setelah menerbitkan revisi dokumen baru, buat Form Sosialisasi pada menu Form Sosialisasi untuk melacak tanda tangan peserta, konfirmasi Section Head, hingga Return Doc Control." },
+          { title: "Audit Log & Cleansing Shift C", desc: "Pantau seluruh riwayat aksi melalui Log Activity, dan gunakan menu Cleansing (dengan pratinjau aman) untuk normalisasi penulisan mesin serta penyelarasan work_date Shift C (< 08:00 WIB)." }
         ]
       },
       {
         id: "it",
         title: "Tim IT / Developer",
-        subtitle: "Arsitektur CI4, Multi-DB, Migrasi, Cronjob, & Automated QA",
-        summary: "Tim IT bertanggung jawab menjaga stabilitas server aplikasi CodeIgniter 4.5, sinkronisasi migrasi skema database, penjadwalan cronjob mingguan, dan verifikasi regresi melalui suite Blackbox Testing otomatis.",
+        subtitle: "Arsitektur CI4, Multi-DB, Migrasi, Workdate, & Automated QA",
+        summary: "Tim IT menjaga stabilitas server CodeIgniter 4.5, sinkronisasi migrasi skema database, penjadwalan cronjob mingguan, konsistensi helper workdate/extra_params, dan verifikasi regresi via suite Blackbox Testing.",
         menus: ["app/Database/Migrations/", "app/Libraries/", "php spark migrate", "php spark test:blackbox"],
         steps: [
-          { title: "Arsitektur Multi-Database & Fallback Aman", desc: "Aplikasi berjalan pada CodeIgniter 4.5 dengan MySQL lokal sebagai database utama serta koneksi SQL Server (.130 tbempinfa) untuk autentikasi & autofill karyawan dengan fallback aman jika jaringan .130 tidak tersedia." },
-          { title: "Penyimpanan Parameter Hybrid Unlimited", desc: "ExtraParamsHelper memetakan kolom fisik (par001..par046 Startup, par002..par043 Production, par001..par042 Foregoing) dan menyimpan overflow ke JSON extra_params secara transparan tanpa merusak kompatibilitas data lama." },
-          { title: "Kebijakan Wajib Migrasi Database", desc: "Setiap perubahan skema database wajib dibuatkan file migrasi di app/Database/Migrations/ dan dijalankan via 'php spark migrate' sebelum diterapkan ke lingkungan produksi." },
-          { title: "Engine Layout & Export Presisi", desc: "SubMatrixHelper, ExcelGenerator, PdfGenerator, SmartFormImporter, dan HardcodeGenerator berbagi definisi struktur tree yang sama agar tampilan Visual Builder, Input, History, Excel (.xlsx), dan PDF selalu konsisten." },
-          { title: "Cronjob Cut-Off Mingguan", desc: "Jadwalkan perintah CLI 'php spark cronjob/closeweeklydata' (atau via index.php CLI) setiap hari Senin pukul 06:59 WIB untuk menutup dan membentuk batch approval mingguan secara otomatis." },
-          { title: "Regresi Otomatis 47/47 Blackbox Test", desc: "Jalankan 'php spark test:blackbox' setelah setiap pembaruan kode. Runner menguji 47 skenario (Smoke Test & Thinker) lintas seluruh modul termasuk 50-parameter Unlimited, Sub-Matriks 8×5, Estafet A-B-C, dan php -l Hardcode." }
+          { title: "Arsitektur Multi-DB & Modul Sosialisasi", desc: "Aplikasi berjalan pada CodeIgniter 4.5 (MySQL utama + SQL Server .130 tbempinfa ber-fallback aman) serta dilengkapi modul Form Sosialisasi (Socialization.php, 2 tabel relasional, & ekspor PDF via Dompdf)." },
+          { title: "Hybrid Unlimited & Workdate Helper Terpusat", desc: "ExtraParamsHelper memetakan kolom fisik + JSON extra_params tanpa batas; workdate_helper.php menyatukan getAutoShift(), calculateWorkDate() (< 08:00 Shift C + anti double-shift), getWorkDateSql(), dan normalizeChecksheetData()." },
+          { title: "Kebijakan Wajib Migrasi Database", desc: "Setiap perubahan skema database wajib dibuatkan file migrasi di app/Database/Migrations/ (termasuk Socialization, Preset Variant, & ExtraParams) dan dijalankan via 'php spark migrate'." },
+          { title: "Engine Layout & Export Presisi", desc: "SubMatrixHelper, ExcelGenerator, PdfGenerator, SmartFormImporter, dan HardcodeGenerator berbagi definisi struktur tree yang sama agar tampilan Visual Builder, Input, History, Excel (.xlsx), dan PDF konsisten 1:1." },
+          { title: "Cronjob Cut-Off Mingguan", desc: "Jadwalkan CLI 'php index.php cronjob closeweeklydata' setiap Senin pukul 06:59 WIB untuk menutup dan membentuk batch approval mingguan secara otomatis." },
+          { title: "Regresi Otomatis 47/47 Blackbox Test", desc: "Jalankan 'php spark test:blackbox' setelah setiap pembaruan kode. Runner menguji 47 skenario (Smoke Test & Thinker) termasuk Unlimited par050, Sub-Matriks 8×5, Estafet A-B-C, Work Date Shift C, dan dokumentasi publik." }
         ]
       }
     ];
 
     const GLOSSARY_ITEMS = [
-      { term: "Work Date Shift C (H-1)", tag: "Aturan Waktu Pabrik", desc: "Transaksi yang diinput oleh Shift C (malam) pada rentang pukul 00:00 hingga 06:59 WIB secara otomatis dicatat ke tanggal kerja operasional hari sebelumnya (H-1) agar rekap harian pabrik tetap utuh." },
+      { term: "Work Date Shift C (H-1 < 08:00 WIB)", tag: "Aturan Waktu Pabrik", desc: "Transaksi Shift C yang diinput antara pukul 00:00 hingga 07:59 WIB (sampai serah terima shift) otomatis dicatat ke tanggal operasional hari sebelumnya (H-1), dengan proteksi anti double-shift jika tanggal input dipilih mundur secara eksplisit." },
+      { term: "Auto-Shift Otomatis (getAutoShift)", tag: "Portal Input", desc: "Penentuan shift kerja awal otomatis dari jam komputer: Shift A (07:01–15:40), Shift B (15:41–23:20), dan Shift C (23:21–07:00) yang langsung menyinkronkan form Estafet saat halaman dimuat." },
+      { term: "Form Sosialisasi Dokumen (EC-EG-001)", tag: "Dokumentasi & Training", desc: "Modul pencatatan sosialisasi perubahan dokumen (QC Plan, Work Instruction, OPL, Record/Form/LPCS) lengkap dengan tanda tangan peserta/stempel trainer, konfirmasi Section Head, Return Doc Control, & cetak PDF." },
+      { term: "Kontrol Edit Header Berbasis Peran", tag: "Keamanan & Audit", desc: "Saat memperbaiki checksheet Reject, Operator reguler hanya dapat mengoreksi parameter ukur (header Date/Shift/Model/Lot/Mesin terkunci), sedangkan Leader/Foreman/SPV dan Admin dapat mengoreksi header transaksi." },
       { term: "Estafet Shift A | B | C (split_abc)", tag: "Startup Per-Shift", desc: "Mekanisme kolaborasi 3 shift dalam 1 lembar harian. Parameter harian diisi sekali, sedangkan parameter per-shift dibagi menjadi 3 kolom giliran (A → B → C) dengan kuncian otomatis agar input antar shift tidak tumpang tindih." },
       { term: "Preset Varian Standar", tag: "Standar Dinamis", desc: "Pilihan varian (mis. tipe chip) di atas tabel form yang secara otomatis mengganti batas Min/Max parameter terkait. Tersimpan pada kolom tersendiri (preset_variant) sehingga tidak menimpa kolom Model Name." },
       { term: "Blok Sub-Matriks Menyamping", tag: "Form Builder", desc: "Sub-tabel multi-kolom (1 atau 2 tingkat header, mis. LD/MS1/MS2/PD dengan Head A|B) di dalam form Startup Menurun. Saat diekspor ke Excel, sistem otomatis membagi halaman (mis. 4 hari × 8 kolom = 32 kolom data/halaman)." },
@@ -1122,12 +1125,11 @@
       { term: "Auto-Judgment (✔ / ✖)", tag: "Validasi Otomatis", desc: "Kolom kesimpulan otomatis yang menilai seluruh parameter (atau parameter terpilih via Checklist Target Evaluasi). Jika terdapat minimal satu nilai di luar batas (merah), hasil Judgment di Input maupun History otomatis menjadi ✖ (NG)." },
       { term: "Mode Mesin Stand By", tag: "Khusus Startup", desc: "Saklar khusus saat mesin tidak beroperasi/idle. Mengisi seluruh parameter secara otomatis menjadi '-', melepas kewajiban input angka, mengatur Note # menjadi 'Mesin Stand By', dan mengosongkan Judgment menjadi '-'." },
       { term: "Isolasi Revisi ISO & Mode Arsip", tag: "Audit Compliance", desc: "Setiap transaksi membawa nomor revisi dokumen saat dibuat. Ketika Admin menaikkan revisi, transaksi lama tetap tampil pada format revisi lama tanpa tercampur, dan struktur revisi lama dapat dilihat atau dipulihkan kapan saja." },
-      { term: "Smart Form Importer", tag: "Otomasi Builder", desc: "Mesin pembaca otomatis file checksheet pabrik (.xls, .xlsx, .csv, .pdf) di Form Builder untuk membentuk struktur hierarki hingga 4 tingkat maupun Blok Sub-Matriks secara instan disertai pratinjau sebelum simpan." },
-      { term: "Cut-Off Mingguan (Senin 06:59)", tag: "Approval Mingguan", desc: "Batas resmi penutupan periode pelaporan mingguan pabrik pada hari Senin pukul 06:59 WIB sebelum dikompilasi ke Pusat Approval Mingguan untuk disahkan oleh Leader/Foreman/Supervisor." }
+      { term: "Smart Form Importer", tag: "Otomasi Builder", desc: "Mesin pembaca otomatis file checksheet pabrik (.xls, .xlsx, .csv, .pdf) di Form Builder untuk membentuk struktur hierarki hingga 4 tingkat maupun Blok Sub-Matriks secara instan disertai pratinjau sebelum simpan." }
     ];
 
     // =========================================================================
-    // 2. TAB 2 DATA: 10 RADIAL ARCHITECTURE MODULES (UPDATED TO V2.0)
+    // 2. TAB 2 DATA: 11 RADIAL ARCHITECTURE MODULES (UPDATED TO V2.0)
     // =========================================================================
     const BRANCH_COLORS = [
       "#0284c7", // Dynamic Form Builder
@@ -1135,6 +1137,7 @@
       "#2563eb", // Operasional Production
       "#059669", // Operasional Startup
       "#4f46e5", // Operasional Foregoing
+      "#0891b2", // Form Sosialisasi (EC-EG-001)
       "#7c3aed", // Authentication & Hak Akses
       "#d97706", // Master Data (4 Pilar)
       "#e11d48", // Approval Harian & Mingguan
@@ -1170,7 +1173,7 @@
           desc: "Halaman kerja utama operator di lantai produksi untuk pengisian checksheet tervalidasi secara real-time.",
           expanded: true,
           children: [
-            { id: "in_auto", label: "Autofill Identitas Operator", role: "GET /home/ajaxAutofill", audience: "Operator", desc: "Menarik Nama, Position, Shift, & Group otomatis berdasarkan Emp. ID dari database karyawan tanpa menghapus input manual bila ID baru." },
+            { id: "in_auto", label: "Autofill & Auto-Shift Jam", role: "GET /home/ajaxAutofill + getAutoShift()", audience: "Operator", desc: "Menarik Nama, Position, & Group otomatis via Emp. ID sekaligus mengisi Shift otomatis sesuai jam pabrik (07:01–15:40 A, 15:41–23:20 B, 23:21–07:00 C)." },
             { id: "in_var", label: "Standar Model & Preset Varian", role: "GET /form-builder/render-input", audience: "Operator", desc: "Menyesuaikan batas Min/Max secara otomatis berdasarkan Model Name maupun dropdown Preset Varian tanpa mencemari nilai Model Name." },
             { id: "in_val", label: "Validasi Real-Time & Stand By", role: "Client Validator + applyStandbyMode()", audience: "Operator", desc: "Indikator merah Min/Max & Dual Range, rumus NG/Yield, kuncian Isi Salah Satu, Auto-Judgment ✔/✖, live update Estafet saat ganti Shift, & saklar Mesin Stand By." }
           ]
@@ -1193,8 +1196,8 @@
           expanded: false,
           children: [
             { id: "st_estafet", label: "Estafet A-B-C & Anti-Tabrakan", role: "GET /startup/estafet-state", audience: "Operator 3 Shift", desc: "Kolaborasi 3 shift dalam 1 lembar harian: kolom shift terisi terkunci otomatis, shift berikutnya langsung terbuka meski operator lupa mengganti dropdown Shift." },
-            { id: "st_save", label: "Simpan Unlimited & Shift C", role: "POST /startup", audience: "Operator", desc: "Menyimpan par001..par046 native + par047..∞ via extra_params JSON, serta aturan Work Date Shift C (00:00–06:59 masuk ke H-1)." },
-            { id: "st_lock", label: "Kunci Edit & Ajukan Reject", role: "POST /startup/request-reject/{n}", audience: "Operator / Foreman", desc: "Dokumen tersimpan dikunci dari edit sepihak; operator mengajukan Reject dengan alasan wajib hingga disetujui Foreman di menu Approval." }
+            { id: "st_save", label: "Simpan Unlimited & Shift C", role: "POST /startup", audience: "Operator", desc: "Menyimpan par001..par046 native + par047..∞ via extra_params JSON, serta aturan Work Date Shift C (00:00–07:59 masuk ke H-1 & anti double-shift)." },
+            { id: "st_lock", label: "Kunci Edit & Ajukan Reject", role: "POST /startup/request-reject/{n}", audience: "Operator / Foreman", desc: "Dokumen tersimpan dikunci dari edit sepihak; operator ajukan Reject ber-alasan wajib & saat Edit header terkunci bagi Operator (Non-Operator bisa koreksi header)." }
           ]
         },
         {
@@ -1204,18 +1207,29 @@
           expanded: false,
           children: [
             { id: "fg_save", label: "Matriks Multi-Baris Unlimited", role: "POST /foregoing", audience: "Operator", desc: "Menyimpan N baris sampel sekaligus (par000 = 1..N, par001..par042 native + par043..∞ extra_params) dalam satu nomor dokumen." },
-            { id: "fg_edit", label: "Detail, Reject & Perbaikan", role: "GET /foregoing/history/{n}", audience: "Operator / Foreman", desc: "Menampilkan tabel matriks 2D utuh, mekanisme pengajuan Reject beralasan wajib, dan form perbaikan terkendali." }
+            { id: "fg_edit", label: "Detail, Reject & Perbaikan", role: "GET /foregoing/history/{n}", audience: "Operator / Foreman", desc: "Menampilkan tabel matriks 2D utuh, mekanisme pengajuan Reject beralasan wajib, serta kontrol edit header sesuai peran." }
+          ]
+        },
+        {
+          id: "m_sos", label: "Form Sosialisasi (EC-EG-001)", role: "Socialization.php + Dompdf",
+          audience: "Seluruh Pengguna / Sec. Head / Doc Control",
+          desc: "Pencatatan digital sosialisasi dokumen perubahan standar (QC Plan, Work Instruction, OPL, LPCS) lengkap dengan daftar hadir, tanda tangan digital, konfirmasi Section Head, Return Doc Control, & cetak PDF.",
+          expanded: false,
+          children: [
+            { id: "sos_crud", label: "Buat & Kelola Sosialisasi", role: "GET/POST /sosialisasi/*", audience: "Leader / Foreman / Admin", desc: "Pembuatan formulir EC-EG-001 (Doc. No, Subject, Originator, Effective/DRF Date, Metode Direct/Sequence Training, Model, & Lot) serta penambahan daftar peserta via lookup Emp. ID." },
+            { id: "sos_sign", label: "Tanda Tangan & Stempel Peserta", role: "signSelf() & stampRecipient()", audience: "Operator / Trainer", desc: "Peserta menandatangani langsung (tanda tangan mandiri) atau distempel oleh trainer/admin dengan pencatatan waktu & Emp. ID penandatangan." },
+            { id: "sos_pdf", label: "Konfirmasi Sec. Head, Doc Control & PDF", role: "confirmSectionHead(), returnDocControl(), exportPdf()", audience: "Sec. Head / Doc Control", desc: "Konfirmasi resmi Section Head (Non-Operator/Admin), pencatatan pengembalian ke Doc Control, serta tampilan cetak & unduh PDF via Dompdf." }
           ]
         },
         {
           id: "m_auth", label: "Autentikasi & Akses", role: "Auth.php + Routes.php",
           audience: "Seluruh Pengguna",
-          desc: "Manajemen akses multi-database (MySQL lokal + SQL Server karyawan .130), pembagian peran, proteksi sesi AJAX, serta akses terbuka ke Dokumentasi Resmi.",
+          desc: "Manajemen akses multi-database (MySQL lokal + SQL Server karyawan .130), pembagian peran, proteksi sesi AJAX, serta Dokumentasi Sistem.",
           expanded: false,
           children: [
             { id: "au_login", label: "Login Multi-DB & Peran", role: "POST /login (Auth::login)", audience: "Semua Pengguna", desc: "Validasi akun ke MySQL users dan SQL Server .130 tbempinfa dengan pesan kegagalan aman serta penetapan peran Operator/Approver/Admin." },
             { id: "au_guard", label: "Guard Sesi AJAX & Role", role: "FormBuilder::__construct() + HTTP 401", audience: "Admin / IT", desc: "Fallback aman saat koneksi .130 tidak aktif serta respon JSON HTTP 401 rapi apabila sesi Admin habis saat menggunakan Form Builder." },
-            { id: "au_docs", label: "Portal Dokumentasi Terbuka", role: "GET /documentation & /docs", audience: "Seluruh Divisi", desc: "Dokumentasi resmi sistem tersedia terbuka dari bilah navigasi utama untuk seluruh karyawan, manajemen, maupun auditor." }
+            { id: "au_docs", label: "Portal Dokumentasi Sistem", role: "Menu Admin + GET /documentation", audience: "Seluruh Divisi", desc: "Menu navigasi Dokumentasi tampil khusus Admin di sebelah Form Builder beserta tombol di dalam Form Builder; URL /documentation tetap terbuka untuk dibagikan ke seluruh divisi." }
           ]
         },
         {
@@ -1273,7 +1287,7 @@
     });
 
     // =========================================================================
-    // 3. TAB 3 DATA: 12 BUSINESS PROCESS FLOWCHARTS (BUSINESS + TECHNICAL VIEW)
+    // 3. TAB 3 DATA: 13 BUSINESS PROCESS FLOWCHARTS (BUSINESS + TECHNICAL VIEW)
     // =========================================================================
     const SYSTEM_FLOWS = [
       {
@@ -1344,9 +1358,9 @@
       },
       {
         id: "f7", cat: "PORTAL INPUT • ALUR 7",
-        name: "7. Pengisian Checksheet, Preset Varian Terpisah, Validasi & Stand By",
+        name: "7. Pengisian Checksheet, Auto-Shift, Preset Varian & Stand By",
         steps: [
-          { actor: "Operator", title: "Pilih Dokumen, Mesin & Model", badge: "GET /input (Input::index)", biz: "Operator memilih Device, Process, dan Machine No. Sistem otomatis menampilkan panduan SOP serta menyesuaikan kebutuhan kolom Model/Lot.", db: "device, proses, machine_list" },
+          { actor: "Operator", title: "Pilih Dokumen, Mesin & Auto-Shift", badge: "GET /input + getAutoShift()", biz: "Operator memilih Device, Process, dan Machine No. Sistem otomatis mengisi Shift aktif dari jam saat ini (A/B/C), menampilkan panduan SOP, & menyesuaikan kolom Model/Lot.", db: "device, proses, machine_list" },
           { actor: "Standar Dinamis", title: "Terapkan Standar Model / Preset Varian", badge: "preset_variant vs model", biz: "Saat Preset Varian (mis. tipe chip) dipilih, batas Min/Max parameter terkait langsung berubah. Nilai varian disimpan di kolom terpisah sehingga tidak menimpa Model Name.", db: "form_revisions.preset_config + model_list" },
           { actor: "Validasi Real-Time", title: "Deteksi Nilai NG & Auto-Judgment", badge: "Client-Side Validator", biz: "Setiap angka yang diketik langsung dibandingkan dengan Min/Max, Dual Range, atau satuan opsi. Nilai melampaui batas ditandai merah dan mengubah Judgment menjadi ✖.", db: "DOM Validation Engine" },
           { actor: "Kondisi Khusus", title: "Saklar Mesin Stand By (Startup)", badge: "applyStandbyMode()", biz: "Apabila mesin sedang idle/tidak beroperasi, mengaktifkan saklar Stand By otomatis mengisi semua parameter '-', mengisi Note 'Mesin Stand By', dan mengosongkan Judgment.", db: "Standby Form State" },
@@ -1376,12 +1390,12 @@
       },
       {
         id: "f10", cat: "KONTROL KUALITAS • ALUR 10",
-        name: "10. Work Date Shift C, Penguncian Edit, Permintaan Reject & Koreksi",
+        name: "10. Work Date Shift C, Penguncian Edit, Permintaan Reject & Koreksi Peran",
         steps: [
-          { actor: "Aturan Shift C", title: "Penentuan Tanggal Kerja Operasional", badge: "calculateWorkDate()", biz: "Jika pengisian dilakukan oleh Shift C pada pukul 00:00 hingga 06:59 WIB, tanggal kerja (work_date) otomatis dicatat mundur 1 hari (H-1) sesuai kalender pabrik.", db: "startup / foregoing.work_date" },
+          { actor: "Aturan Shift C", title: "Penentuan Tanggal Kerja (< 08:00 WIB)", badge: "calculateWorkDate()", biz: "Jika pengisian dilakukan oleh Shift C pada pukul 00:00 hingga 07:59 WIB, tanggal kerja (work_date) otomatis dicatat mundur 1 hari (H-1) dengan proteksi anti double-shift untuk tanggal input lampau.", db: "startup / foregoing.work_date" },
           { actor: "Kunci Audit", title: "Proteksi Edit Sepihak Operator", badge: "Ownership & Lock Guard", biz: "Demi mencegah manipulasi pasca-pengisian, operator reguler tidak dapat langsung mengubah checksheet yang sudah tersimpan sebelum mendapat status Reject.", db: "Startup::edit() / Foregoing::edit()" },
           { actor: "Permintaan Koreksi", title: "Operator Ajukan Reject + Alasan Wajib", badge: "POST /*/request-reject/{n}", biz: "Jika terjadi kesalahan ketik, operator menekan tombol 'Ajukan Reject' dan wajib menuliskan alasannya. Permintaan langsung muncul di antrean Approval Foreman.", db: "markRejectRequested()" },
-          { actor: "Perbaikan Terkendali", title: "Reject Foreman → Form Edit Terbuka", badge: "POST /approve → GET /*/edit/{n}", biz: "Setelah Foreman menyetujui Reject di menu Approval, operator mendapat badge notifikasi di menu Operations dan dapat memperbaiki data sesuai struktur revisi dokumen tersebut.", db: "buildOperatorFormPayload()" }
+          { actor: "Perbaikan Terkendali", title: "Koreksi Parameter & Kunci Header Peran", badge: "isRegularOperator() + $canEditHeader", biz: "Setelah Reject, Operator dapat memperbaiki nilai parameter sementara header (Date/Shift/Model/Lot/Mesin) terkunci aman; Non-Operator (Leader/Foreman/Admin) dapat ikut mengoreksi header bila perlu.", db: "buildOperatorFormPayload() + edit*.php" }
         ]
       },
       {
@@ -1402,6 +1416,17 @@
           { actor: "Evaluasi Ulang", title: "Isolasi Revisi & Koreksi Merah → ✖", badge: "filterDataByRevisi() + histIsLeafValueNg()", biz: "Sistem memisahkan data antar revisi secara ketat dan mengevaluasi ulang seluruh nilai (native & extra_params): satu sel merah otomatis menandai Judgment menjadi ✖.", db: "history_table_dynamic.php" },
           { actor: "Ekspor Dokumen", title: "Cetak Excel (.xlsx) & PDF Landscape", badge: "exportExcel & exportPDF", biz: "Mengonversi tabel dinamis (termasuk Sub-Matriks 32-kolom/halaman, Estafet 21-kolom, baris Varian, dan warna merah NG) ke file Excel & PDF siap audit.", db: "ExcelGenerator + PdfGenerator" },
           { actor: "Cleansing & QA", title: "Pemeliharaan Data & 47 Uji Otomatis", badge: "/cleansing/* & spark test:blackbox", biz: "Tersedia pratinjau pembersihan data mesin/Shift C serta 47 skenario pengujian Blackbox otomatis (47/47 PASS) untuk menjamin keandalan aplikasi.", db: "Cleansing.php + BlackboxTest.php" }
+        ]
+      },
+      {
+        id: "f13", cat: "DOKUMENTASI & TRAINING • ALUR 13",
+        name: "13. Siklus Form Sosialisasi Dokumen (EC-EG-001), Tanda Tangan & PDF",
+        steps: [
+          { actor: "Originator / Leader / Admin", title: "Buat Form Sosialisasi Baru", badge: "GET /sosialisasi/create → POST /store", biz: "Membuat formulir EC-EG-001 dengan jenis dokumen (QC Plan, Work Instruction, OPL, LPCS), No. Dokumen, Subject, tanggal efektif/DRF, metode training, Model, & Lot.", db: "socialization_forms (status=OPEN)" },
+          { actor: "Trainer / Admin", title: "Tambah Daftar Peserta Sosialisasi", badge: "POST /sosialisasi/recipient/add/{id}", biz: "Memasukkan daftar karyawan peserta beserta working group (WG) secara cepat dengan autofill nama melalui endpoint lookup Emp. ID.", db: "socialization_recipients + lookup-emp" },
+          { actor: "Peserta / Trainer", title: "Tanda Tangan Mandiri & Stempel Hadir", badge: "POST /sosialisasi/sign/{id} & stamp", biz: "Karyawan menandatangani sosialisasi langsung dari akun masing-masing, atau Trainer/Admin melakukan stempel hadir beserta timestamp resmi.", db: "socialization_recipients (is_signed=1)" },
+          { actor: "Section Head (Non-Operator)", title: "Konfirmasi Section Head", badge: "POST /sosialisasi/confirm/{id}", biz: "Pimpinan seksi / Non-Operator / Admin memverifikasi keterlaksanaan sosialisasi dan memberikan konfirmasi resmi Section Head.", db: "confirmed_by_empid, confirmed_at" },
+          { actor: "Doc Control & Audit", title: "Return Doc Control & Cetak PDF", badge: "POST /return-doc/{id} & GET /pdf/{id}", biz: "Mencatat pengembalian arsip ke Document Control dan menghasilkan cetakan formulir EC-EG-001 versi Print Browser maupun unduhan PDF (Dompdf).", db: "return_doc_control_at + Dompdf" }
         ]
       }
     ];
@@ -1452,7 +1477,7 @@
     // 5. TAB 5 DATA: COMPLETE ROUTES, MIGRATIONS & CLI REFERENCE
     // =========================================================================
     const FULL_DIRECTORY = [
-      ["Dokumentasi", "GET", "/documentation & /docs", "FormBuilder::blueprintStudio", "Portal Dokumentasi Resmi Sistem (terbuka untuk seluruh karyawan & divisi)"],
+      ["Dokumentasi", "GET", "/documentation & /docs", "FormBuilder::blueprintStudio", "Portal Dokumentasi Resmi Sistem (menu Admin di sebelah Form Builder + shortcut Form Builder; URL dapat dibagikan ke seluruh divisi)"],
       ["Dokumentasi", "GET", "/form-builder/blueprint-studio", "FormBuilder::blueprintStudio", "Alias kompatibilitas menuju Dokumentasi Resmi Sistem"],
       ["Authentication", "GET", "/ & /login", "Auth::index", "Halaman login utama & redirect otomatis ke /home bila sesi aktif"],
       ["Authentication", "POST", "/login", "Auth::login", "Autentikasi ke MySQL users & SQL Server .130 tbempinfa"],
@@ -1500,6 +1525,12 @@
       ["Foregoing", "GET", "/foregoing & /foregoing/history/(:num)", "Foregoing::index / History", "Monitoring & detail matriks 2D Foregoing"],
       ["Foregoing", "POST", "/foregoing, /create, /update", "Foregoing::createForegoing", "Simpan multi-baris matriks Foregoing (native + extra_params Unlimited)"],
       ["Foregoing", "POST", "/foregoing/request-reject/(:num)", "Foregoing::requestReject", "Pengajuan permintaan Reject Foregoing ke antrean Approval"],
+      ["Form Sosialisasi", "GET", "/sosialisasi & /sosialisasi/create", "Socialization::index / create", "Daftar & formulir pembuatan Form Sosialisasi Dokumen (EC-EG-001)"],
+      ["Form Sosialisasi", "POST", "/sosialisasi/store & /update/(:num)", "Socialization::store / update", "Simpan & perbarui formulir EC-EG-001 (Doc. Type, Subject, Metode Training, Lot/Model)"],
+      ["Form Sosialisasi", "GET", "/sosialisasi/detail/(:num) & /edit/(:num)", "Socialization::detail / edit", "Detail lengkap daftar peserta, stempel tanda tangan, & form edit EC-EG-001"],
+      ["Form Sosialisasi", "POST", "/sosialisasi/sign/(:num) & /recipient/*", "Socialization::signSelf / recipient*", "Tanda tangan mandiri karyawan, tambah/hapus peserta, & stempel hadir oleh trainer"],
+      ["Form Sosialisasi", "POST", "/sosialisasi/confirm/(:num) & /return-doc/(:num)", "Socialization::confirmSectionHead / returnDocControl", "Konfirmasi resmi Section Head & pencatatan pengembalian ke Doc Control"],
+      ["Form Sosialisasi", "GET", "/sosialisasi/lookup-emp, /print/(:num), /pdf/(:num)", "Socialization::lookupEmp / printView / exportPdf", "Autofill data peserta, tampilan cetak formulir, & ekspor PDF EC-EG-001 via Dompdf"],
       ["Approval", "GET/POST", "/approve & /approve/(:any)", "Approval::index / updateApproval", "Verifikasi harian (Approve, Reject, atau Bypass)"],
       ["Approval", "GET/POST", "/approval/weekly & /approval/processWeekly", "Approval::weekly / processWeekly", "Pusat Approval Batch Mingguan & pengesahan serentak"],
       ["Approval", "GET", "/approval/getWeeklyMachines & sync_production", "Approval::*", "Daftar mesin batch mingguan & sinkronisasi lot Production"],
@@ -1517,6 +1548,7 @@
     const KEY_MIGRATIONS = [
       ["2026-11-30-101000_AddUnlimitedExtraParamsAndSubMatrix.php", "Menambah kolom extra_params (startup, production, foregoing) untuk kapasitas parXXX Unlimited & matrix_config (form_parameters) untuk Blok Sub-Matriks 1–2 tingkat."],
       ["2026-11-30-090000_AddPresetVariantAndFormSchema.php", "Menambah preset_variant (startup) terpisah dari Model Name, preset_config (form_revisions), dan shift_rule (form_parameters) untuk Estafet A|B|C."],
+      ["2026-11-27-000001_CreateSocializationTables.php", "Membuat tabel socialization_forms dan socialization_recipients untuk modul Form Sosialisasi Dokumen (EC-EG-001), daftar peserta, tanda tangan, konfirmasi Section Head, & Return Doc Control."],
       ["2026-11-26-093000_AddIsRequiredToFormParameters.php", "Menambah flag is_required (*) untuk validasi wajib isi pada setiap parameter Form Builder."],
       ["2026-11-23-093500_AddAdvancedLayoutAndJudgementToFormDynamic.php", "Menambah catatan_sop, layout_mode, target evaluasi Auto-Judgment, dan table_index multi-tabel."],
       ["2026-11-04-105300_UpdateShiftValuesToAlphabet.php", "Standarisasi penulisan shift menjadi format alfabet seragam (A, B, C)."],
@@ -1693,11 +1725,11 @@
       if (resetCustom) { rootP.tx = 0; rootP.ty = 0; rootP.customOffset = false; }
 
       const mods = MINDMAP_TREE.children || [];
-      const rightMods = mods.slice(0, 5);
-      const leftMods = mods.slice(5, 10);
+      const rightMods = mods.slice(0, 6);
+      const leftMods = mods.slice(6, 11);
 
       if (mmLayoutMode === "halo") {
-        const rAngles = [-64, -32, 0, 32, 64].map(d => d * Math.PI / 180);
+        const rAngles = [-68, -41, -14, 14, 41, 68].map(d => d * Math.PI / 180);
         const lAngles = [116, 148, 180, 212, 244].map(d => d * Math.PI / 180);
 
         const placeSide = (sideList, angles, dirSign) => {

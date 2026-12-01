@@ -38,9 +38,6 @@
         <li class="nav-item">
           <a class="nav-link" href="<?php echo base_url();?>history"><i class="fas fa-history"></i> History</a>
         </li>
-        <li class="nav-item">
-          <a class="nav-link" href="<?= base_url('documentation') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-book-open"></i> Dokumentasi</a>
-        </li>
         <?php
           if ($session->get('empid')) {
             $activeSos = (strpos(uri_string(), 'sosialisasi') === 0) ? ' active fw-semibold text-primary' : '';
@@ -113,6 +110,9 @@
             </li>';
             echo '<li class="nav-item">
               <a class="nav-link" href="'.base_url('machine').'"><i class="fas fa-server"></i> Machine</a>
+            </li>';
+            echo '<li class="nav-item">
+              <a class="nav-link text-primary" href="'.base_url('documentation').'" target="_blank" rel="noopener noreferrer"><i class="fas fa-book-open"></i> Dokumentasi</a>
             </li>';
             echo '<li class="nav-item">
               <a class="nav-link text-warning" href="'.base_url('form-builder').'"><i class="fas fa-hammer"></i> Form Builder</a>
