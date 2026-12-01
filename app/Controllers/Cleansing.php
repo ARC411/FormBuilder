@@ -4,8 +4,23 @@ namespace App\Controllers;
 
 class Cleansing extends BaseController
 {
+    private function requireAdmin()
+    {
+        $session = \Config\Services::session();
+        if (!$session->has('empid')) {
+            return redirect()->to(base_url('login'));
+        }
+        if (!$session->get('isadmin')) {
+            return redirect()->to(base_url('home'));
+        }
+        return null;
+    }
+
     public function index()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $db = \Config\Database::connect();
         
         // 1. Tarik Kamus Suci (Semua mesin master dari database)
@@ -78,6 +93,9 @@ class Cleansing extends BaseController
 
     public function execute()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $db = \Config\Database::connect();
         $masterMachines = $db->table('machine_list')->get()->getResult();
         $tables = ['startup', 'production', 'foregoing'];
@@ -162,6 +180,9 @@ class Cleansing extends BaseController
 
     public function shiftc()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $db = \Config\Database::connect();
         $targetDate = $this->request->getGet('target_date') ?: '2026-11-05';
         $prevDate = date('Y-m-d', strtotime($targetDate . ' -1 day'));
@@ -244,6 +265,9 @@ class Cleansing extends BaseController
 
     public function executeShiftc()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $db = \Config\Database::connect();
         $targetDate = $this->request->getVar('target_date') ?: '2026-11-05';
         $prevDate = date('Y-m-d', strtotime($targetDate . ' -1 day'));

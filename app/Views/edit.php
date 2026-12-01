@@ -109,9 +109,10 @@
 
             <div class="mb-3 row">
 <?php
-                $empid = $session->get('empid');
-                $nameSession = $session->get('name') ?? '';
-                $posSession  = $session->get('positionid') ?? '';
+                $empid = esc($session->get('empid') ?? '');
+                $nameSession = esc($session->get('name') ?? '');
+                $posSession  = esc($session->get('positionid') ?? '');
+                $grpSession  = esc($session->get('groupid') ?? '');
                 if(empty($alldata[0]["empid2"])){
                   // BLOK 1: OPERATOR FINISH BELUM ADA (Kasus Form Biasa)
                   $html = <<< "EOT"
@@ -142,9 +143,9 @@
 
                         <div class="input-group mb-1">
                           <span class="input-group-text" id="basic-addon5">Group---:</span>
-                          <input type="text" class="form-control" id="group-txt" name="group-txt" placeholder="Contoh: 1S2GW1" onkeyup="this.value = this.value.toUpperCase()">
+                          <input type="text" class="form-control" id="group-txt" name="group-txt" value="$grpSession" placeholder="Contoh: 1S2GW1" onkeyup="this.value = this.value.toUpperCase()">
                         </div>
-                        <input type="hidden" name="name-operator" id="name-operator">
+                        <input type="hidden" name="name-operator" id="name-operator" value="$nameSession">
                       </div>
                     </div>
           
@@ -222,8 +223,8 @@
                       <div class="col-sm-6">
                         <div class="input-group mb-1" id="empid-div2">
                           <span class="input-group-text" id="basic-addon1">Emp. ID :</span>
-                          <!-- Input EmpID Operator Finish bisa diinput (Autofill trigger onkeyup) -->
-                          <input type="number" value="$empid2" class="form-control" id="empid2-txt" name="empid2-txt" onkeyup="empAuto('#empid2-txt','#shift2-txt','#group2-txt','#name2-txt','#position2-txt','empid-lbl2')" onkeydown="return (event.keyCode!=13);" placeholder="Ketik 6 digit EmpID">            
+                          <!-- Input EmpID Operator Finish bisa diinput (type="text" agar leading zero 000xxx & ID alfanumerik terjaga) -->
+                          <input type="text" value="$empid2" class="form-control" id="empid2-txt" name="empid2-txt" onkeyup="empAuto('#empid2-txt','#shift2-txt','#group2-txt','#name2-txt','#position2-txt','empid-lbl2')" onkeydown="return (event.keyCode!=13);" placeholder="Ketik EmpID (mis. 000123)">            
                         </div>
                         <div class="input-group mb-1">
                           <span class="input-group-text" id="basic-addon2">Name---:</span>
@@ -280,12 +281,7 @@
   </div>
 </form>
 
-<link rel="stylesheet" href="<?= base_url('assets/css/jquery-ui.css'); ?>">
-<link rel="stylesheet" href="<?= base_url('assets/css/global.css'); ?>">
-<script src="<?= base_url('assets/js/jquery-3.7.1.min.js'); ?>"></script>
-<script src="<?= base_url('assets/js/jquery-ui.js'); ?>"></script>
-<script src="<?= base_url('assets/js/edit.js?v=' . time()); ?>"></script>
-<script src="<?= base_url('assets/js/form/test.js'); ?>"></script>
+<script src="<?= base_url('assets/js/edit.js?v=' . (file_exists(FCPATH . 'assets/js/edit.js') ? filemtime(FCPATH . 'assets/js/edit.js') : time())); ?>"></script>
 <script>
 $(document).ready(function() {
     $('#submit').show().css({'display': 'block', 'margin': '0 auto'});
@@ -300,12 +296,12 @@ $(document).ready(function() {
                 if (d.found) {
                     if (d.name && (!$("#name-txt").val() || $("#name-txt").val() === '-')) $("#name-txt").val(d.name);
                     if (d.positionname && (!$("#position-txt").val() || $("#position-txt").val() === '-')) $("#position-txt").val(d.positionname);
-                    if (d.acc && !$("#shift-txt").val()) {
-                        var shiftVal = d.acc.toString();
-                        if(shiftVal === '1') $("#shift-txt").val('A');
-                        else if(shiftVal === '2') $("#shift-txt").val('B');
-                        else if(shiftVal === '3') $("#shift-txt").val('C');
-                        else $("#shift-txt").val(shiftVal);
+                    var rawShift = (d.shift || d.acc || '').toString().toUpperCase();
+                    if (rawShift && !$("#shift-txt").val()) {
+                        if(rawShift === '1') $("#shift-txt").val('A');
+                        else if(rawShift === '2') $("#shift-txt").val('B');
+                        else if(rawShift === '3') $("#shift-txt").val('C');
+                        else if(['A','B','C'].indexOf(rawShift) !== -1) $("#shift-txt").val(rawShift);
                     }
                     if (d.groupid && !$("#group-txt").val()) $("#group-txt").val(d.groupid);
                 }
@@ -319,12 +315,13 @@ $(document).ready(function() {
                 if (d.found) {
                     if (d.name && (!$("#name2-txt").val() || $("#name2-txt").val() === '-')) $("#name2-txt").val(d.name);
                     if (d.positionname && (!$("#position2-txt").val() || $("#position2-txt").val() === '-')) $("#position2-txt").val(d.positionname);
+                    if (d.groupid && !$("#group2-txt").val()) $("#group2-txt").val(d.groupid);
                 }
             });
     }
 });
 
-// Fungsi autofill yang sinkron dengan input.php untuk Operator Finish
+// Fungsi autofill yang sinkron dengan input.php untuk Operator Start & Finish
 function empAuto(empIdTag, shiftTag, groupTag, nameTag, positionTag, empIdlTag) {
     var empid = $.trim($(empIdTag).val());
     if (!empid) return;
@@ -334,17 +331,17 @@ function empAuto(empIdTag, shiftTag, groupTag, nameTag, positionTag, empIdlTag) 
     $.getJSON("<?= base_url('home/ajaxAutofill') ?>", { 'empid-txt': empid })
         .done(function (d) {
             if (d.found) {
-                if (d.acc && !$(shiftTag).val()) {
-                    var shiftVal = d.acc.toString();
+                var shiftVal = (d.shift || d.acc || '').toString().toUpperCase();
+                if (shiftVal && !$(shiftTag).val()) {
                     if(shiftVal === '1') $(shiftTag).val('A');
                     else if(shiftVal === '2') $(shiftTag).val('B');
                     else if(shiftVal === '3') $(shiftTag).val('C');
-                    else $(shiftTag).val(shiftVal);
+                    else if(['A','B','C'].indexOf(shiftVal) !== -1) $(shiftTag).val(shiftVal);
                 }
-                if (d.groupid && !$(groupTag).val()) $(groupTag).val(d.groupid);
+                if (d.groupid) $(groupTag).val(d.groupid);
                 if (d.name) $(nameTag).val(d.name);
                 if (d.positionname || d.position) $(positionTag).val(d.positionname || d.position);
-                if (d.acc && d.groupid) warn.removeClass('visible').addClass('invisible');
+                if ($(shiftTag).val() && $(groupTag).val()) warn.removeClass('visible').addClass('invisible');
                 else warn.removeClass('invisible').addClass('visible');
             } else {
                 warn.removeClass('invisible').addClass('visible');

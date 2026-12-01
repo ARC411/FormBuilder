@@ -131,8 +131,12 @@
     </div>
     <?php 
       if($session->get('empid')){
-        echo '<div class="float-right me-5">
-        <p class="m-0"><i class="fas fa-user"></i> '.$session->get('name').'</p>
+        $navEmpId = (string)$session->get('empid');
+        $navName  = (string)($session->get('name') ?: $navEmpId);
+        $navPos   = (string)($session->get('positionid') ?? '');
+        $navTitle = trim($navEmpId . ($navPos !== '' ? ' - ' . $navPos : ''));
+        echo '<div class="float-right me-5" title="' . esc($navTitle) . '">
+        <p class="m-0"><i class="fas fa-user"></i> ' . esc($navName) . '</p>
         </div>';
       }
     ?>

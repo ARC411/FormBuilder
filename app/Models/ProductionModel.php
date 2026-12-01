@@ -40,6 +40,13 @@ class ProductionModel extends Model
             if ($db->tableExists($this->table) && $db->fieldExists('updated_at', $this->table)) {
                 $db->query("ALTER TABLE `production` MODIFY COLUMN `updated_at` DATETIME NULL DEFAULT NULL");
             }
+            if ($db->tableExists($this->table) && !$db->fieldExists('preset_variant', $this->table)) {
+                $db->query("ALTER TABLE `production` ADD COLUMN `preset_variant` VARCHAR(150) NULL DEFAULT NULL AFTER `model`");
+            }
+            if ($db->tableExists($this->table) && !$db->fieldExists('extra_params', $this->table)) {
+                $afterCol = $db->fieldExists('par045', $this->table) ? ' AFTER `par045`' : '';
+                $db->query("ALTER TABLE `production` ADD COLUMN `extra_params` LONGTEXT NULL DEFAULT NULL{$afterCol}");
+            }
         } catch (\Throwable $e) {
             // Abaikan jika kolom sudah ada
         }

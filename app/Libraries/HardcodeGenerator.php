@@ -1748,6 +1748,9 @@ if (!function_exists('hcResolveEmpId')) {
         $clean = trim((string)$val);
         if ($clean === '' || $clean === '-') return '-';
         if (function_exists('histResolveEmpId')) return histResolveEmpId($clean);
+        if (class_exists('\App\Models\EmpModel') && method_exists('\App\Models\EmpModel', 'resolveNameToEmpId')) {
+            return \App\Models\EmpModel::resolveNameToEmpId($clean);
+        }
 
         $roleSuffix = '';
         if (preg_match('/^(.*?)\s*(\(.*?\))$/', $clean, $m)) {

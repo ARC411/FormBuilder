@@ -67,7 +67,7 @@ class Foregoing extends BaseController
                 ]);
 
                 $isForeman = (stripos($roleStr, 'foreman') !== false);
-                if (!$isForeman && preg_match('/\b14\b/', (string)($r['positionid'] ?? ''))) {
+                if (!$isForeman && preg_match('/\b(14|15)\b/', (string)($r['positionid'] ?? ''))) {
                     $isForeman = true;
                 }
 
@@ -96,23 +96,23 @@ class Foregoing extends BaseController
         return array_values(array_unique($emails));
     }
 
-    public function index(): string
+    public function index()
     {
         if (!$this->session->has('empid')) {
             return redirect()->to(base_url('login'));
         }
 
-        $empid = trim((string) $this->session->get('empid'));
-        $name  = trim((string) $this->session->get('name'));
-        $role  = strtolower(trim((string) $this->session->get('role')));
-        $level = (int) ($this->session->get('level') ?? 99);
+        $empid   = trim((string) $this->session->get('empid'));
+        $name    = trim((string) $this->session->get('name'));
+        $role    = strtolower(trim((string) $this->session->get('role')));
+        $level   = (int) ($this->session->get('level') ?? 99);
+        $pos     = trim((string) $this->session->get('positionid'));
+        $isAdmin = !empty($this->session->get('isadmin')) || strtolower($empid) === 'admin';
 
         $isApproverOrAdmin = (
+            $isAdmin ||
             in_array($role, ['admin', 'foreman', 'leader', 'supervisor'], true) ||
-            strtolower($empid) === 'admin' ||
-            $level === 14 ||
-            $level === 10 ||
-            ($level > 0 && $level <= 7)
+            \App\Models\EmpModel::canApproveDaily($level, $isAdmin, $pos)
         );
 
         $filterEmpId = $isApproverOrAdmin ? null : $empid;

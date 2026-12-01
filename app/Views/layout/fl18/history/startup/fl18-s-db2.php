@@ -11,35 +11,7 @@ if (!function_exists('renderOkNg')) {
 
 if (!function_exists('resolveStartupEmpId')) {
     function resolveStartupEmpId($val) {
-        static $empMap = null;
-        $clean = trim((string)$val);
-        if ($clean === '' || $clean === '-') {
-            return '-';
-        }
-        if (preg_match('/^[0-9A-Za-z_-]{3,12}$/', $clean) && preg_match('/\d/', $clean)) {
-            return $clean;
-        }
-        if ($empMap === null) {
-            $empMap = [];
-            try {
-                if (extension_loaded('sqlsrv') && function_exists('sqlsrv_connect')) {
-                    $db2 = \Config\Database::connect('second');
-                    $rows = $db2->query("SELECT empid, firstname, midname, lastname FROM tbempinfa")->getResultArray();
-                    foreach ($rows as $r) {
-                        $eid = trim((string)($r['empid'] ?? ''));
-                        if ($eid === '') continue;
-                        $full = strtoupper(trim(preg_replace('/\s+/', ' ', ($r['firstname'] ?? '') . ' ' . ($r['midname'] ?? '') . ' ' . ($r['lastname'] ?? ''))));
-                        if ($full !== '') $empMap[$full] = $eid;
-                        $fl = strtoupper(trim(preg_replace('/\s+/', ' ', ($r['firstname'] ?? '') . ' ' . ($r['lastname'] ?? ''))));
-                        if ($fl !== '' && !isset($empMap[$fl])) $empMap[$fl] = $eid;
-                    }
-                }
-            } catch (\Throwable $e) {
-                // Abaikan jika gagal koneksi
-            }
-        }
-        $key = strtoupper((string)preg_replace('/\s+/', ' ', $clean));
-        return $empMap[$key] ?? $clean;
+        return \App\Models\EmpModel::resolveNameToEmpId((string)$val);
     }
 }
 

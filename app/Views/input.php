@@ -57,7 +57,7 @@
                       $userRole = strtolower((string)$session->get('role'));
                       $isAdmin  = (bool)$session->get('isadmin');
 
-                      if ($isAdmin || $userRole === 'all') {
+                      if ($isAdmin || !in_array($userRole, ['fl', 'sl'], true)) {
                         echo '
                           <option value="sl33">Single Laser 3.3</option>
                           <option value="sl38">Single Laser 3.8</option>
@@ -197,9 +197,9 @@
 
                   <div class="input-group mb-1">
                     <span class="input-group-text" id="basic-addon3">Group--:</span>
-                    <input type="text" class="form-control" id="group-txt" name="group-txt" placeholder="Contoh: 1S2GW1" onkeyup="this.value = this.value.toUpperCase()">
+                    <input type="text" class="form-control" id="group-txt" name="group-txt" value="<?= esc($session->get('groupid') ?? '') ?>" placeholder="Contoh: 1S2GW1" onkeyup="this.value = this.value.toUpperCase()">
                   </div>
-                  <input type="hidden" name="name-operator" id="name-operator">
+                  <input type="hidden" name="name-operator" id="name-operator" value="<?= esc($session->get('name') ?? '') ?>">
                 </div>
               </div>
 
@@ -469,12 +469,25 @@ function empAuto(empIdTag, shiftTag, groupTag, nameTag, empIdlTag) {
         .done(function (d) {
             if (d.found) {
                 if (!$(shiftTag).val()) {
-                    $(shiftTag).val(getAutoShift()).trigger('change');
+                    var sh = d.shift || d.acc || '';
+                    if (sh === '1') sh = 'A';
+                    else if (sh === '2') sh = 'B';
+                    else if (sh === '3') sh = 'C';
+                    $(shiftTag).val(sh || getAutoShift()).trigger('change');
                 }
                 if (d.groupid && !$(groupTag).val()) $(groupTag).val(d.groupid);
-                if (d.name && (!$(nameTag).val() || $(nameTag).val() === '-')) $(nameTag).val(d.name);
-                
-                if ($(shiftTag).val() && d.groupid) {
+                if (d.name && (!$(nameTag).val() || $(nameTag).val() === '-')) {
+                    $(nameTag).val(d.name);
+                }
+                if (d.name) {
+                    $('#name-operator').val(d.name);
+                }
+                var posVal = d.positionid || d.position || d.positionname || '';
+                if (posVal && (!$('#position-txt').val() || $('#position-txt').val() === '-')) {
+                    $('#position-txt').val(posVal);
+                }
+
+                if ($(shiftTag).val() && $(groupTag).val()) {
                     warn.removeClass('visible').addClass('invisible');
                 } else {
                     warn.removeClass('invisible').addClass('visible');

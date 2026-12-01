@@ -27,52 +27,53 @@ function empAuto()
     var empid = $.trim($("#empid-txt").val());
     if (empid.length > 0)
     {
-    $.ajax(
-    {
-        url: (window.BASE_URL || '/') + "home/ajaxAutofill",
-        dataType:'JSON',
-        headers: {'X-Requested-With': 'XMLHttpRequest'},
-        data:"empid-txt=" + empid,
-        success: function(data)
-        {
-            $('#shift-txt').val(data.acc);
-            $('#empid-txt').val(data.empid);            
-            $('#group-txt').val(data.groupid); 
-            
-            // PERBAIKAN: Menyesuaikan dengan ID baru untuk mengisi Nama dan Posisi
-            $('#name-txt').val(data.name); 
-            if(data.position) {
-                $('#position-txt').val(data.position);
-            }
+        $.ajax({
+            url: (window.BASE_URL || '/') + "home/ajaxAutofill",
+            dataType:'JSON',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            data: { 'empid-txt': empid },
+            success: function(data)
+            {
+                const element = document.getElementById("empid-lbl");
+                if (!data || data.found === false) {
+                    if (element) {
+                        element.classList.remove("invisible");
+                        element.classList.add("visible");
+                    }
+                    return;
+                }
 
-            const element = document.getElementById("empid-lbl");  
-            if(element){
-                element.classList.remove("visible"); 
-                element.classList.add("invisible"); 
-            }
-            console.log("sukses autofill")
-        },
-        error: function(data)
-        {
-            const element = document.getElementById("empid-lbl");  
-            if(element){
-                element.classList.remove("invisible"); 
-                element.classList.add("visible"); 
-            }
-            $('#shift-txt').val('');            
-            $('#group-txt').val('');
-            $('#name-txt').val('');
-            $('#position-txt').val('');
-            console.log("gagal autofill")
-        },
-    });
-    }
-    else
-    {
-        $('#shift-txt').val('');
-        $('#group-txt').val('');
-        $('#name-txt').val('');
-        $('#position-txt').val('');
+                var rawShift = (data.shift || data.acc || '').toString().toUpperCase();
+                if (rawShift === '1') rawShift = 'A';
+                else if (rawShift === '2') rawShift = 'B';
+                else if (rawShift === '3') rawShift = 'C';
+                if (['A', 'B', 'C'].indexOf(rawShift) !== -1 && !$('#shift-txt').val()) {
+                    $('#shift-txt').val(rawShift);
+                }
+
+                if (data.empid) $('#empid-txt').val(data.empid);
+                if (data.groupid && !$('#group-txt').val()) $('#group-txt').val(data.groupid);
+                if (data.name && (!$('#name-txt').val() || $('#name-txt').val() === '-')) $('#name-txt').val(data.name);
+
+                var posVal = data.positionid || data.position || data.positionname || '';
+                if (posVal) {
+                    $('#position-txt').val(posVal);
+                }
+
+                if (element) {
+                    element.classList.remove("visible");
+                    element.classList.add("invisible");
+                }
+            },
+            error: function()
+            {
+                const element = document.getElementById("empid-lbl");
+                if (element) {
+                    element.classList.remove("invisible");
+                    element.classList.add("visible");
+                }
+            },
+        });
     }
 }
 

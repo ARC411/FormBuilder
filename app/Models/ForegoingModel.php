@@ -49,9 +49,11 @@ class ForegoingModel extends Model
                 'supervisor'    => "ALTER TABLE `foregoing` ADD COLUMN `supervisor` VARCHAR(100) NULL DEFAULT NULL AFTER `leader`",
                 'edit_status'   => "ALTER TABLE `foregoing` ADD COLUMN `edit_status` TINYINT(1) NOT NULL DEFAULT 0 AFTER `supervisor`",
                 'unlocked_by'   => "ALTER TABLE `foregoing` ADD COLUMN `unlocked_by` VARCHAR(100) NULL DEFAULT NULL AFTER `edit_status`",
-                'reject_reason' => "ALTER TABLE `foregoing` ADD COLUMN `reject_reason` TEXT NULL AFTER `unlocked_by`",
-                'reject_by'     => "ALTER TABLE `foregoing` ADD COLUMN `reject_by` VARCHAR(100) NULL AFTER `reject_reason`",
-                'reject_date'   => "ALTER TABLE `foregoing` ADD COLUMN `reject_date` DATETIME NULL AFTER `reject_by`",
+                'reject_reason'  => "ALTER TABLE `foregoing` ADD COLUMN `reject_reason` TEXT NULL AFTER `unlocked_by`",
+                'reject_by'      => "ALTER TABLE `foregoing` ADD COLUMN `reject_by` VARCHAR(100) NULL AFTER `reject_reason`",
+                'reject_date'    => "ALTER TABLE `foregoing` ADD COLUMN `reject_date` DATETIME NULL AFTER `reject_by`",
+                'preset_variant' => "ALTER TABLE `foregoing` ADD COLUMN `preset_variant` VARCHAR(150) NULL DEFAULT NULL AFTER `model`",
+                'extra_params'   => "ALTER TABLE `foregoing` ADD COLUMN `extra_params` LONGTEXT NULL DEFAULT NULL AFTER `par042`",
             ];
             foreach ($colsToCheck as $col => $sql) {
                 if (!$db->fieldExists($col, 'foregoing')) {
@@ -148,13 +150,13 @@ class ForegoingModel extends Model
             $sessLevel = (int) ($session->get('level') ?? 99);
             $sessEmpId = trim((string) ($session->get('empid') ?? ''));
             $sessName  = trim((string) ($session->get('name') ?? ''));
+            $sessPos   = trim((string) ($session->get('positionid') ?? ''));
+            $isAdmin   = !empty($session->get('isadmin')) || strtolower($sessEmpId) === 'admin';
 
             $isApproverOrAdmin = (
+                $isAdmin ||
                 in_array($sessRole, ['admin', 'foreman', 'leader', 'supervisor'], true) ||
-                strtolower($sessEmpId) === 'admin' ||
-                $sessLevel === 14 ||
-                $sessLevel === 10 ||
-                ($sessLevel > 0 && $sessLevel <= 7)
+                \App\Models\EmpModel::canApproveDaily($sessLevel, $isAdmin, $sessPos)
             );
 
             if (!$isApproverOrAdmin) {

@@ -34,16 +34,15 @@ class LotHistory extends BaseController
         //     print_r($_SESSION);
         // }
 
-        // ✅ KODE ASLI TETAP
-        $device = "asdfqwedasqweasd";
-        
-        if($this->session->get('role') == 'sl'){
+        $role    = strtolower((string)($this->session->get('role') ?? ''));
+        $isAdmin = (bool)($this->session->get('isadmin') ?? false);
+
+        if (!$isAdmin && $role === 'sl') {
             $device = "sl";
-        }
-        else if($this->session->get('role') == 'fl'){
+        } elseif (!$isAdmin && $role === 'fl') {
             $device = "fl";
-        }
-        else if($this->session->get('role') == 'all'){
+        } else {
+            // Admin, all, qc, bebas, atau pengunjung publik melihat seluruh device
             $device = "";
         }
         

@@ -126,7 +126,14 @@
                   </div>
                   <div class="input-group mb-1">
                     <span class="input-group-text">Position:</span>
-                    <input type="text" class="form-control" id="position-txt" name="position-txt" value="<?= esc($session->get('positionid') ?? 'Operator') ?>" readonly>
+                    <?php
+                      $docEmpId = trim((string)($alldata[0]['empid'] ?? ''));
+                      $sesEmpId = trim((string)$session->get('empid'));
+                      $initPos  = ($docEmpId !== '' && strcasecmp($docEmpId, $sesEmpId) === 0)
+                        ? (string)($session->get('positionid') ?? '')
+                        : '';
+                    ?>
+                    <input type="text" class="form-control" id="position-txt" name="position-txt" value="<?= esc($initPos) ?>" readonly>
                   </div>
                   <div class="input-group mb-1 border rounded" style="border-color: #dc3545 !important; border-width: 2px !important;">
                     <span class="input-group-text text-danger font-weight-bold" style="background-color: #fff5f5;">Shift----:</span>
@@ -176,6 +183,19 @@
             updateMachineList();
         }
 
+        var curEmp = $.trim($('#empid-txt').val());
+        if (curEmp !== '') {
+            $.getJSON("<?= base_url('home/ajaxAutofill'); ?>", { 'empid-txt': curEmp })
+                .done(function(d) {
+                    if (d && d.found) {
+                        var posVal = d.positionid || d.position || d.positionname || '';
+                        if (posVal) $('#position-txt').val(posVal);
+                        if (d.name && (!$('#name-txt').val() || $('#name-txt').val() === '-')) $('#name-txt').val(d.name);
+                        if (d.groupid && !$('#group-txt').val()) $('#group-txt').val(d.groupid);
+                    }
+                });
+        }
+
         var num = $('#number-edit').val();
         if (num) {
             $.ajax({
@@ -201,21 +221,23 @@
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             data: "empid-txt=" + encodeURIComponent(empid),
             success: function(data) {
-                if (data.found === false) {
+                if (!data || data.found === false) {
                     const el = document.getElementById(empIdlTag);
                     if (el) { el.classList.remove("invisible"); el.classList.add("visible"); }
                     return;
                 }
-                if (data.acc && !$(shiftTag).val()) {
-                    var sv = data.acc.toString();
+                var sv = (data.shift || data.acc || '').toString().toUpperCase();
+                if (sv && !$(shiftTag).val()) {
                     if (sv === '1') $(shiftTag).val('A');
                     else if (sv === '2') $(shiftTag).val('B');
                     else if (sv === '3') $(shiftTag).val('C');
-                    else $(shiftTag).val(sv);
+                    else if (['A', 'B', 'C'].indexOf(sv) !== -1) $(shiftTag).val(sv);
                 }
                 if (data.empid) $(empIdTag).val(data.empid);
                 if (data.groupid) $(groupTag).val(data.groupid);
                 if (data.name) $(nameTag).val(data.name);
+                var posVal = data.positionid || data.position || data.positionname || '';
+                if (posVal) $('#position-txt').val(posVal);
                 const el = document.getElementById(empIdlTag);
                 if (el) { el.classList.remove("visible"); el.classList.add("invisible"); }
             },

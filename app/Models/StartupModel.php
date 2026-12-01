@@ -67,6 +67,13 @@ class StartupModel extends Model
             if (!$db->fieldExists('par045', 'startup')) {
                 $db->query("ALTER TABLE `startup` ADD COLUMN `par045` VARCHAR(30) NULL AFTER `par044`, ADD COLUMN `par046` VARCHAR(30) NULL AFTER `par045`");
             }
+            if (!$db->fieldExists('preset_variant', 'startup')) {
+                $db->query("ALTER TABLE `startup` ADD COLUMN `preset_variant` VARCHAR(150) NULL DEFAULT NULL AFTER `model`");
+            }
+            if (!$db->fieldExists('extra_params', 'startup')) {
+                $afterCol = $db->fieldExists('par046', 'startup') ? ' AFTER `par046`' : '';
+                $db->query("ALTER TABLE `startup` ADD COLUMN `extra_params` LONGTEXT NULL DEFAULT NULL{$afterCol}");
+            }
         } catch (\Throwable $e) {
             // Abaikan jika kolom sudah ada
         }
@@ -204,7 +211,9 @@ class StartupModel extends Model
         $name,
         $level,
         $action = 'Approve',
-        $rejectReason = ''
+        $rejectReason = '',
+        bool $isAdmin = false,
+        string $positionid = ''
     ) {
         $data = $this->where(
             'number',
@@ -221,16 +230,23 @@ class StartupModel extends Model
             return false;
         }
 
+        $lvlInt = (int) $level;
+        $roleName = '';
+        if ($isAdmin || $lvlInt === 99 || \App\Models\EmpModel::isSupervisorOrAbove($lvlInt, $positionid)) {
+            $roleName = 'supervisor';
+        } elseif (\App\Models\EmpModel::isLeaderLevel($lvlInt, $positionid)) {
+            $roleName = 'leader';
+        } elseif (\App\Models\EmpModel::isForemanLevel($lvlInt, $positionid)) {
+            $roleName = 'foreman';
+        }
+
+        if ($roleName === '') {
+            return false;
+        }
+
         $updateData = [];
 
         if ($action === 'Reject') {
-            $roleName = 'foreman';
-            if ($level == 10) {
-                $roleName = 'leader';
-            } elseif ($level <= 7 && $level > 0) {
-                $roleName = 'supervisor';
-            }
-
             $updateData['status'] = 'Reject';
             $updateData['role'] = $roleName;
             $updateData['reject_reason'] = $rejectReason;
@@ -254,11 +270,11 @@ class StartupModel extends Model
         $updateData['reject_date'] = null;
         $updateData['edit_status'] = 0;
 
-        if ($level == 14) {
+        if ($roleName === 'foreman') {
             $updateData['status'] = "Approve by Foreman";
             $updateData['role'] = "foreman";
             $updateData['foreman'] = $name;
-        } elseif ($level == 10) {
+        } elseif ($roleName === 'leader') {
             $updateData['role'] = "leader";
             if (empty($data['foreman'])) {
                 $updateData['status'] = "Bypass Leader";
@@ -268,7 +284,7 @@ class StartupModel extends Model
                 $updateData['status'] = "Approve Leader";
                 $updateData['leader'] = $name;
             }
-        } elseif ($level <= 7 && $level > 0) {
+        } elseif ($roleName === 'supervisor') {
             $updateData['role'] = "supervisor";
             $updateData['supervisor'] = $name;
 

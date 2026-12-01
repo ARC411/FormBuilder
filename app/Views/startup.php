@@ -87,7 +87,7 @@
                                     <?php
                                         $userRole = strtolower((string)session()->get('role'));
                                         $isAdmin  = (bool)session()->get('isadmin');
-                                        if ($isAdmin || $userRole === 'all') {
+                                        if ($isAdmin || !in_array($userRole, ['fl', 'sl'], true)) {
                                             echo '
                                                 <option value="fl18">Frame Laser 1.8</option>
                                                 <option value="sl33">Single Laser 3.3</option>
