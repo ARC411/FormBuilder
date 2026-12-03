@@ -5,6 +5,20 @@
     <?= $this->include('layout/navbar'); ?>
 
     <div class="container-fluid px-4 pb-5">
+        <!-- Switcher Tabs -->
+        <ul class="nav nav-pills mb-3">
+            <li class="nav-item">
+                <a class="nav-link active" href="<?= base_url('sosialisasi') ?>">
+                    <i class="fas fa-list me-1"></i> Semua Form Sosialisasi
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('sosialisasi/my-forms') ?>">
+                    <i class="fas fa-user-check me-1"></i> Monitoring Form Saya (Originator)
+                </a>
+            </li>
+        </ul>
+
         <?php if (session()->getFlashdata('success')): ?>
             <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
                 <i class="fas fa-check-circle me-1"></i> <?= esc(session()->getFlashdata('success')) ?>
@@ -48,7 +62,7 @@
                                 <th>Originator / Trainer</th>
                                 <th>Effective Date</th>
                                 <th>Peserta (Stempel)</th>
-                                <th>Status</th>
+                                <th>Tahap / Status</th>
                                 <th style="width: 190px;">Aksi</th>
                             </tr>
                         </thead>
@@ -66,15 +80,16 @@
                                         $totalRec  = (int) ($f['total_recipients'] ?? 0);
                                         $signedRec = (int) ($f['signed_recipients'] ?? 0);
                                         $status    = strtoupper((string) ($f['status'] ?? 'OPEN'));
-                                        $badgeCls  = 'bg-warning text-dark';
-                                        $statusLbl = 'OPEN';
-                                        if ($status === 'CONFIRMED') {
-                                            $badgeCls  = 'bg-info text-dark';
-                                            $statusLbl = 'CONFIRMED (Sec. Head)';
-                                        } elseif ($status === 'RETURNED') {
-                                            $badgeCls  = 'bg-success';
-                                            $statusLbl = 'RETURNED (Doc Control)';
-                                        }
+
+                                        $statusMap = [
+                                            'OPEN'              => ['bg-warning text-dark', '1-2. Sosialisasi'],
+                                            'WAIT_EXEC_CONFIRM' => ['bg-primary', '3. Tunggu Sec.Head Objek'],
+                                            'EXEC_CONFIRMED'    => ['bg-info text-dark', '4. Tunggu Impl. Record'],
+                                            'WAIT_ORIG_CONFIRM' => ['bg-primary', '5. Tunggu Sec.Head Orig.'],
+                                            'CONFIRMED'         => ['bg-info text-dark', '6. Tunggu QA/QC Return'],
+                                            'RETURNED'          => ['bg-success', 'Selesai (QA/QC Returned)'],
+                                        ];
+                                        [$badgeCls, $statusLbl] = $statusMap[$status] ?? ['bg-secondary', $status];
                                     ?>
                                     <tr>
                                         <td class="text-center"><?= $idx + 1 ?></td>
@@ -111,8 +126,36 @@
                                             <span class="badge <?= $badgeCls ?>"><?= $statusLbl ?></span>
                                         </td>
                                         <td class="text-center text-nowrap">
-                                            <a href="<?= base_url('sosialisasi/detail/' . $f['id']) ?>" class="btn btn-sm btn-outline-primary" title="Lihat Detail & Stempel">
-                                                <i class="fas fa-eye"></i>
+                                            <?php
+                                                $primaryUrl   = base_url('sosialisasi/detail/' . $f['id']);
+                                                $primaryCls   = 'btn-primary';
+                                                $primaryIcon  = 'fa-folder-open';
+                                                $primaryLabel = 'Buka Form';
+
+                                                if (!empty($f['can_submit_exec']) && empty($f['exec_confirmed_at']) && $signedRec >= 1) {
+                                                    $primaryUrl   = base_url('sosialisasi/detail/' . $f['id'] . '?tab=seg2');
+                                                    $primaryCls   = 'btn-danger';
+                                                    $primaryIcon  = 'fa-stamp';
+                                                    $primaryLabel = 'Approve Sec.Head';
+                                                } elseif (!empty($f['can_submit_orig']) && empty($f['confirmed_at']) && !empty($f['impl_submitted_at'])) {
+                                                    $primaryUrl   = base_url('sosialisasi/detail/' . $f['id'] . '?tab=seg3');
+                                                    $primaryCls   = 'btn-danger';
+                                                    $primaryIcon  = 'fa-stamp';
+                                                    $primaryLabel = 'Approve Sec.Head';
+                                                } elseif (!empty($user['is_qa_qc']) && !empty($f['confirmed_at']) && empty($f['return_doc_control_at'])) {
+                                                    $primaryUrl   = base_url('sosialisasi/detail/' . $f['id'] . '?tab=seg4');
+                                                    $primaryCls   = 'btn-success';
+                                                    $primaryIcon  = 'fa-check-double';
+                                                    $primaryLabel = 'Return QA/QC';
+                                                } elseif (empty($f['user_has_signed']) && !$canManage) {
+                                                    $primaryUrl   = base_url('sosialisasi/detail/' . $f['id']);
+                                                    $primaryCls   = 'btn-success';
+                                                    $primaryIcon  = 'fa-stamp';
+                                                    $primaryLabel = 'Isi Sosialisasi / Sign';
+                                                }
+                                            ?>
+                                            <a href="<?= $primaryUrl ?>" class="btn btn-sm <?= $primaryCls ?> fw-semibold">
+                                                <i class="fas <?= $primaryIcon ?> me-1"></i><?= $primaryLabel ?>
                                             </a>
                                             <a href="<?= base_url('sosialisasi/print/' . $f['id']) ?>" target="_blank" class="btn btn-sm btn-outline-secondary" title="Print EC-EG-001">
                                                 <i class="fas fa-print"></i>

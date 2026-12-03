@@ -37,29 +37,86 @@
         border-color: #b71c1c;
         color: #b71c1c;
         background: rgba(183, 28, 28, 0.05);
-        min-width: 165px;
+        min-width: 170px;
         padding: 6px 12px;
     }
     .digital-stamp.stamp-confirmed .stamp-title {
         border-bottom-color: #b71c1c;
-        font-size: 12px;
+        font-size: 11px;
     }
     .digital-stamp.stamp-confirmed .stamp-name {
-        font-size: 12px;
+        font-size: 11.5px;
     }
     .digital-stamp.stamp-confirmed .stamp-date {
-        font-size: 10px;
+        font-size: 9.5px;
     }
     .digital-stamp.stamp-returned {
         border-color: #1b5e20;
         color: #1b5e20;
         background: rgba(27, 94, 32, 0.05);
-        min-width: 165px;
+        min-width: 170px;
         padding: 6px 12px;
     }
     .digital-stamp.stamp-returned .stamp-title {
         border-bottom-color: #1b5e20;
-        font-size: 12px;
+        font-size: 11px;
+    }
+
+    /* Segment Navbar Tabs */
+    .segment-nav {
+        background: #ffffff;
+        border-radius: 12px;
+        padding: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        border: 1px solid #e2e8f0;
+    }
+    .segment-nav .nav-link {
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 0.86rem;
+        color: #334155;
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+    }
+    .segment-nav .nav-link.active {
+        background: #0d6efd;
+        color: #ffffff;
+    }
+    .segment-nav .nav-link.locked {
+        opacity: 0.65;
+    }
+    .slot-empty-row td {
+        color: #adb5bd;
+        background: #fcfcfd;
+        font-size: 0.83rem;
+    }
+
+    /* CTA Card Stempel Sosialisasi yang Sangat Jelas & Mencolok */
+    .sign-cta-card {
+        border: 2px solid #198754 !important;
+        background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+        border-radius: 14px;
+        box-shadow: 0 6px 20px rgba(25, 135, 84, 0.14);
+    }
+    .btn-sign-prominent {
+        background: #198754;
+        color: #ffffff;
+        border: 2.5px solid #0f5132;
+        font-weight: 700;
+        font-size: 1rem;
+        padding: 11px 24px;
+        border-radius: 10px;
+        box-shadow: 0 0 0 4px rgba(25, 135, 84, 0.24), 0 6px 14px rgba(25, 135, 84, 0.28);
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn-sign-prominent:hover {
+        background: #157347;
+        color: #ffffff;
+        transform: translateY(-1px);
+        box-shadow: 0 0 0 5px rgba(25, 135, 84, 0.34), 0 8px 18px rgba(25, 135, 84, 0.35);
     }
 </style>
 
@@ -68,23 +125,42 @@
 
     <?php
         $status = strtoupper((string) ($form['status'] ?? 'OPEN'));
-        $badgeCls = 'bg-warning text-dark';
-        $statusLbl = 'OPEN';
-        if ($status === 'CONFIRMED') {
-            $badgeCls = 'bg-info text-dark';
-            $statusLbl = 'CONFIRMED (Section Head)';
-        } elseif ($status === 'RETURNED') {
-            $badgeCls = 'bg-success';
-            $statusLbl = 'RETURNED (Doc Control)';
-        }
+        $statusMap = [
+            'OPEN'              => ['bg-warning text-dark', 'Segment 1-2: Sosialisasi'],
+            'WAIT_EXEC_CONFIRM' => ['bg-primary', 'Tunggu Sec.Head Objek'],
+            'EXEC_CONFIRMED'    => ['bg-info text-dark', 'Segment 3: Isi Impl. Record'],
+            'WAIT_ORIG_CONFIRM' => ['bg-primary', 'Tunggu Sec.Head Orig.'],
+            'CONFIRMED'         => ['bg-info text-dark', 'Segment 4: Tunggu QA/QC'],
+            'RETURNED'          => ['bg-success', 'Selesai (QA/QC Returned)'],
+        ];
+        [$badgeCls, $statusLbl] = $statusMap[$status] ?? ['bg-secondary', $status];
 
         $alreadySigned = ($currentUserRecipient && (int) $currentUserRecipient['is_signed'] === 1);
-        $signedCount = 0;
+        $signedCount   = 0;
         foreach ($recipients as $r) {
             if ((int) $r['is_signed'] === 1) {
                 $signedCount++;
             }
         }
+
+        $hasMinOneSigned = ($signedCount >= 1);
+        $execDone        = !empty($form['exec_confirmed_at']);
+        $origDone        = !empty($form['confirmed_at']);
+        $qaDone          = !empty($form['return_doc_control_at']);
+
+        $visibleTabs = is_array($visibleTabs ?? null) ? $visibleTabs : ['seg1'];
+        $showSegNav  = count($visibleTabs) > 1;
+        $canSeeSeg2  = in_array('seg2', $visibleTabs, true);
+        $canSeeSeg3  = in_array('seg3', $visibleTabs, true);
+        $canSeeSeg4  = in_array('seg4', $visibleTabs, true);
+
+        $activeTab = $activeTab ?? 'seg1';
+        if (!in_array($activeTab, $visibleTabs, true)) {
+            $activeTab = 'seg1';
+        }
+
+        // Minimal 20 baris tampil di Segment 2 (bertambah otomatis jika peserta > 20)
+        $displaySlotCount = max(20, count($recipients));
     ?>
 
     <div class="container pb-5" style="max-width: 1140px;">
@@ -108,7 +184,7 @@
             </div>
         <?php endif; ?>
 
-        <!-- Top Action Bar -->
+        <!-- Top Header Bar -->
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
                 <h4 class="m-0 fw-bold">
@@ -119,366 +195,676 @@
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <a href="<?= base_url('sosialisasi') ?>" class="btn btn-outline-secondary btn-sm">
-                    <i class="fas fa-arrow-left me-1"></i> Daftar
-                </a>
-                <a href="<?= base_url('sosialisasi/print/' . $form['id']) ?>" target="_blank" class="btn btn-outline-dark btn-sm">
-                    <i class="fas fa-print me-1"></i> Print EC-EG-001
-                </a>
-                <a href="<?= base_url('sosialisasi/pdf/' . $form['id']) ?>" target="_blank" class="btn btn-danger btn-sm">
-                    <i class="fas fa-file-pdf me-1"></i> Export PDF
+                    <i class="fas fa-list me-1"></i> Semua Form
                 </a>
                 <?php if ($canManage): ?>
+                    <a href="<?= base_url('sosialisasi/my-forms') ?>" class="btn btn-outline-primary btn-sm">
+                        <i class="fas fa-user-check me-1"></i> Monitoring Saya
+                    </a>
                     <a href="<?= base_url('sosialisasi/edit/' . $form['id']) ?>" class="btn btn-warning btn-sm">
-                        <i class="fas fa-edit me-1"></i> Edit
+                        <i class="fas fa-edit me-1"></i> Edit Segment 1
                     </a>
                 <?php endif; ?>
+                <a href="<?= base_url('sosialisasi/print/' . $form['id']) ?>" target="_blank" class="btn btn-outline-dark btn-sm">
+                    <i class="fas fa-print me-1"></i> Print
+                </a>
+                <a href="<?= base_url('sosialisasi/pdf/' . $form['id']) ?>" target="_blank" class="btn btn-danger btn-sm">
+                    <i class="fas fa-file-pdf me-1"></i> PDF
+                </a>
             </div>
         </div>
 
-        <!-- SELF-SIGN STAMP CARD -->
-        <div class="card border-0 shadow-sm mb-4 <?= $alreadySigned ? 'border-start border-4 border-success' : 'border-start border-4 border-primary' ?>">
-            <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
-                <?php if ($alreadySigned): ?>
-                    <div>
-                        <h6 class="fw-bold text-success mb-1"><i class="fas fa-check-circle me-1"></i> Anda Sudah Menandatangani (Stempel) Sosialisasi Ini</h6>
-                        <small class="text-muted">
-                            Tercatat sebagai <strong><?= esc($currentUserRecipient['name']) ?></strong> (<?= esc($currentUserRecipient['emp_no']) ?>)
-                            pada <?= !empty($currentUserRecipient['signed_at']) ? date('d M Y H:i', strtotime($currentUserRecipient['signed_at'])) : '-' ?>.
-                        </small>
-                    </div>
-                    <div class="digital-stamp">
-                        <div class="stamp-title">SIGNED</div>
-                        <div class="stamp-name"><?= esc($currentUserRecipient['name']) ?></div>
-                        <div class="stamp-date"><?= !empty($currentUserRecipient['signed_at']) ? date('d/m/Y H:i', strtotime($currentUserRecipient['signed_at'])) : '' ?></div>
-                    </div>
-                <?php else: ?>
-                    <div>
-                        <h6 class="fw-bold text-primary mb-1"><i class="fas fa-stamp me-1"></i> Konfirmasi Penerimaan Sosialisasi (Stempel Digital)</h6>
-                        <small class="text-muted">
-                            Saya (<strong><?= esc($user['name']) ?></strong> / <?= esc($user['empid']) ?>) menyatakan telah menerima sosialisasi dan memahami isi dokumen ini.
-                        </small>
-                    </div>
-                    <form action="<?= base_url('sosialisasi/sign/' . $form['id']) ?>" method="POST" class="d-flex flex-wrap align-items-center gap-2">
-                        <?= csrf_field() ?>
-                        <input type="text" name="wg" class="form-control form-control-sm" style="width: 180px;" placeholder="WG (Working Group)" value="<?= esc($currentUserRecipient['wg'] ?? $user['deptid']) ?>">
-                        <button type="submit" class="btn btn-success btn-sm px-3">
-                            <i class="fas fa-stamp me-1"></i> Terima &amp; Beri Stempel Sign
-                        </button>
-                    </form>
-                <?php endif; ?>
-            </div>
-        </div>
-
-        <!-- BAGIAN I & II -->
-        <div class="card shadow-sm border-0 mb-4">
-            <div class="card-header bg-primary text-white fw-bold">
-                I. Information about Document &amp; II. Method of Socialization
-            </div>
-            <div class="card-body">
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <table class="table table-sm table-borderless mb-0">
-                            <tr>
-                                <th style="width: 170px;">Document Type</th>
-                                <td>:
-                                    <?php foreach ($docTypeOptions as $opt): ?>
-                                        <?php $isChecked = in_array($opt, $docTypesSelected, true); ?>
-                                        <span class="me-2 <?= $isChecked ? 'fw-bold text-primary' : 'text-muted' ?>">
-                                            <?= $isChecked ? '&#9745;' : '&#9744;' ?> <?= esc($opt) ?>
-                                        </span>
-                                    <?php endforeach; ?>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>1. Document No.</th>
-                                <td>: <strong><?= esc($form['document_no']) ?></strong></td>
-                            </tr>
-                            <tr>
-                                <th>2. Subject</th>
-                                <td>: <?= esc($form['subject']) ?></td>
-                            </tr>
-                            <tr>
-                                <th>3. Originator</th>
-                                <td>: <?= esc($form['originator']) ?></td>
-                            </tr>
-                            <tr>
-                                <th>4. Effective Date</th>
-                                <td>: <?= !empty($form['effective_date']) ? date('d F Y', strtotime($form['effective_date'])) : '-' ?></td>
-                            </tr>
-                            <tr>
-                                <th>5. DRF Date</th>
-                                <td>: <?= !empty($form['drf_date']) ? date('d F Y', strtotime($form['drf_date'])) : '-' ?></td>
-                            </tr>
-                        </table>
-                    </div>
-                    <div class="col-md-6">
-                        <table class="table table-sm table-borderless mb-0">
-                            <tr>
-                                <th style="width: 175px;">Affected Document</th>
-                                <td>:
-                                    <?php foreach ($affectedDocOptions as $opt): ?>
-                                        <?php $isChecked = in_array($opt, $affectedSelected, true); ?>
-                                        <span class="me-2 d-inline-block <?= $isChecked ? 'fw-bold text-primary' : 'text-muted' ?>">
-                                            <?= $isChecked ? '&#9745;' : '&#9744;' ?> <?= esc($opt) ?>
-                                        </span>
-                                    <?php endforeach; ?>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Method</th>
-                                <td>:
-                                    <strong><?= esc($form['method'] ?: '-') ?></strong>
-                                    <?php if ($form['method'] === 'Other' && !empty($form['method_other'])): ?>
-                                        (<?= esc($form['method_other']) ?>)
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Originator / Trainer</th>
-                                <td>: <?= esc($form['trainer_name'] ?: '-') ?></td>
-                            </tr>
-                            <tr>
-                                <th>Socialization Date</th>
-                                <td>: <?= !empty($form['socialization_date']) ? date('d F Y', strtotime($form['socialization_date'])) : '-' ?></td>
-                            </tr>
-                            <?php if (!empty($form['model_name']) || !empty($form['lot_number']) || !empty($form['remarks'])): ?>
-                                <tr>
-                                    <th>Model / Lot</th>
-                                    <td>: <?= esc($form['model_name'] ?: '-') ?> / <?= esc($form['lot_number'] ?: '-') ?></td>
-                                </tr>
-                                <tr>
-                                    <th>Remarks</th>
-                                    <td>: <?= esc($form['remarks'] ?: '-') ?></td>
-                                </tr>
-                            <?php endif; ?>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- TABEL RECIPIENTS -->
-        <div class="card shadow-sm border-0 mb-4">
-            <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <div>
-                    <span class="fw-bold"><i class="fas fa-users text-primary me-1"></i> The below recipients has received socialization and understood the contents of document</span>
-                    <span class="badge bg-primary ms-2"><?= $signedCount ?> / <?= count($recipients) ?> Stempel</span>
-                </div>
-                <?php if ($canManage): ?>
-                    <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAddRecipient">
-                        <i class="fas fa-user-plus me-1"></i> Tambah Peserta
-                    </button>
-                <?php endif; ?>
-            </div>
-
-            <?php if ($canManage): ?>
-            <div class="collapse border-bottom bg-light-subtle" id="collapseAddRecipient">
-                <div class="p-3">
-                    <form action="<?= base_url('sosialisasi/recipient/add/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end">
-                        <?= csrf_field() ?>
-                        <div class="col-md-3">
-                            <label class="form-label small fw-semibold mb-1">Empl. No <span class="text-danger">*</span></label>
-                            <div class="input-group input-group-sm">
-                                <input type="text" name="emp_no" id="addEmpNo" class="form-control" required placeholder="Ketik Empl. No">
-                                <button type="button" class="btn btn-outline-secondary" id="btnLookupAdd"><i class="fas fa-search"></i></button>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <label class="form-label small fw-semibold mb-1">Name <span class="text-danger">*</span></label>
-                            <input type="text" name="name" id="addName" class="form-control form-control-sm" required placeholder="Nama Karyawan">
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-semibold mb-1">WG</label>
-                            <input type="text" name="wg" id="addWg" class="form-control form-control-sm" placeholder="Working Group">
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="is_signed" value="1" id="addSigned">
-                                <label class="form-check-label small" for="addSigned">Langsung Stempel</label>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <button type="submit" class="btn btn-primary btn-sm w-100">
-                                <i class="fas fa-plus me-1"></i> Simpan
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
+        <!-- NAVBAR / TAB PER SEGMENT (HANYA MUNCUL UNTUK ORIGINATOR, ADMIN, SEC.HEAD YANG DITUNJUK, ATAU QA/QC) -->
+        <?php if ($showSegNav): ?>
+        <ul class="nav nav-pills nav-fill segment-nav mb-4" id="segmentTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link <?= $activeTab === 'seg1' ? 'active' : '' ?>" id="tab-seg1" data-bs-toggle="pill" data-bs-target="#pane-seg1" type="button" role="tab">
+                    <i class="fas fa-users"></i>
+                    <span>Segment 1 &amp; 2: Info &amp; Peserta</span>
+                    <span class="badge <?= $signedCount >= 1 ? 'bg-success' : 'bg-secondary' ?>"><?= $signedCount ?>/<?= $displaySlotCount ?></span>
+                </button>
+            </li>
+            <?php if ($canSeeSeg2): ?>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link <?= $activeTab === 'seg2' ? 'active' : '' ?> <?= !$hasMinOneSigned ? 'locked' : '' ?>" id="tab-seg2" data-bs-toggle="pill" data-bs-target="#pane-seg2" type="button" role="tab">
+                    <i class="fas <?= $execDone ? 'fa-check-circle text-success' : ($hasMinOneSigned ? 'fa-stamp' : 'fa-lock') ?>"></i>
+                    <span>Sec. Head Objek</span>
+                </button>
+            </li>
             <?php endif; ?>
+            <?php if ($canSeeSeg3): ?>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link <?= $activeTab === 'seg3' ? 'active' : '' ?> <?= !$hasMinOneSigned ? 'locked' : '' ?>" id="tab-seg3" data-bs-toggle="pill" data-bs-target="#pane-seg3" type="button" role="tab">
+                    <i class="fas <?= $origDone ? 'fa-check-circle text-success' : ($hasMinOneSigned ? 'fa-clipboard-list' : 'fa-lock') ?>"></i>
+                    <span>Segment 3: Impl. Record</span>
+                </button>
+            </li>
+            <?php endif; ?>
+            <?php if ($canSeeSeg4): ?>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link <?= $activeTab === 'seg4' ? 'active' : '' ?> <?= !$origDone ? 'locked' : '' ?>" id="tab-seg4" data-bs-toggle="pill" data-bs-target="#pane-seg4" type="button" role="tab">
+                    <i class="fas <?= $qaDone ? 'fa-check-circle text-success' : ($origDone ? 'fa-file-check' : 'fa-lock') ?>"></i>
+                    <span>Segment 4: QA/QC Return</span>
+                </button>
+            </li>
+            <?php endif; ?>
+        </ul>
+        <?php endif; ?>
 
-            <div class="card-body p-0">
-                <div class="table-responsive">
-                    <table class="table table-bordered table-hover align-middle mb-0">
-                        <thead class="table-light text-center">
-                            <tr>
-                                <th style="width: 55px;">No</th>
-                                <th>Name</th>
-                                <th style="width: 140px;">Empl. No</th>
-                                <th style="width: 180px;">WG</th>
-                                <th style="width: 180px;">Sign. (Stempel)</th>
-                                <?php if ($canManage): ?>
-                                    <th style="width: 110px;">Aksi</th>
-                                <?php endif; ?>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if (empty($recipients)): ?>
-                                <tr>
-                                    <td colspan="<?= $canManage ? 6 : 5 ?>" class="text-center text-muted py-4">
-                                        Belum ada peserta sosialisasi. Karyawan yang login dapat langsung klik tombol <strong>Terima &amp; Beri Stempel Sign</strong> di atas.
-                                    </td>
-                                </tr>
-                            <?php else: ?>
-                                <?php foreach ($recipients as $i => $r): ?>
-                                    <?php
-                                        $isRowSigned = ((int) $r['is_signed'] === 1);
-                                        $canStampRow = (!$isRowSigned && ($canManage || strcasecmp((string) $r['emp_no'], $user['empid']) === 0));
-                                    ?>
-                                    <tr>
-                                        <td class="text-center"><?= $i + 1 ?></td>
-                                        <td class="fw-semibold"><?= esc($r['name']) ?></td>
-                                        <td class="text-center"><?= esc($r['emp_no']) ?></td>
-                                        <td class="text-center"><?= esc($r['wg'] ?: '-') ?></td>
-                                        <td class="text-center py-2">
-                                            <?php if ($isRowSigned): ?>
-                                                <div class="digital-stamp">
-                                                    <div class="stamp-title">SIGNED</div>
-                                                    <div class="stamp-name"><?= esc($r['name']) ?></div>
-                                                    <div class="stamp-date"><?= !empty($r['signed_at']) ? date('d/m/Y H:i', strtotime($r['signed_at'])) : '' ?></div>
-                                                </div>
-                                            <?php elseif ($canStampRow): ?>
-                                                <form action="<?= base_url('sosialisasi/recipient/stamp/' . $form['id'] . '/' . $r['id']) ?>" method="POST" class="d-inline">
-                                                    <?= csrf_field() ?>
-                                                    <button type="submit" class="btn btn-sm btn-outline-success">
-                                                        <i class="fas fa-stamp me-1"></i> Beri Stempel
-                                                    </button>
-                                                </form>
-                                            <?php else: ?>
-                                                <span class="badge bg-light text-muted border">Menunggu Stempel</span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <?php if ($canManage): ?>
-                                            <td class="text-center">
-                                                <form action="<?= base_url('sosialisasi/recipient/delete/' . $form['id'] . '/' . $r['id']) ?>" method="POST" class="d-inline" onsubmit="return confirm('Hapus peserta <?= esc($r['name'], 'js') ?>?');">
-                                                    <?= csrf_field() ?>
-                                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus Peserta">
-                                                        <i class="fas fa-trash"></i>
-                                                    </button>
-                                                </form>
-                                            </td>
-                                        <?php endif; ?>
-                                    </tr>
-                                <?php endforeach; ?>
-                            <?php endif; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+        <div class="tab-content" id="segmentTabsContent">
 
-        <!-- BAGIAN III & IV -->
-        <div class="row g-4">
-            <!-- BAGIAN III: IMPLEMENTATION RECORD & SECTION HEAD CONFIRMATION -->
-            <div class="col-lg-7">
-                <div class="card shadow-sm border-0 h-100">
-                    <div class="card-header bg-dark text-white fw-bold">
-                        III. Implementation Record &amp; Konfirmasi Section Head
+            <!-- ================================================================== -->
+            <!-- TAB 1: SEGMENT 1 (READ-ONLY) & SEGMENT 2 (20 BARIS PESERTA)        -->
+            <!-- ================================================================== -->
+            <div class="tab-pane fade <?= $activeTab === 'seg1' ? 'show active' : '' ?>" id="pane-seg1" role="tabpanel">
+
+                <!-- SEGMENT 1: READ-ONLY VIEW (HANYA TAMPILKAN YANG DIPILIH ORIGINATOR) -->
+                <div class="card shadow-sm border-0 mb-4">
+                    <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+                        <span>Segment 1 &mdash; I. Information about Document &amp; II. Method of Socialization</span>
+                        <span class="badge bg-light text-primary"><i class="fas fa-eye me-1"></i> View Only</span>
                     </div>
                     <div class="card-body">
-                        <div class="mb-3">
-                            <label class="small text-muted fw-semibold">Implementation Record:</label>
-                            <div class="p-3 bg-light rounded border" style="min-height: 70px;">
-                                <?= !empty($form['implementation_record']) ? nl2br(esc($form['implementation_record'])) : '<span class="text-muted fst-italic">Belum ada catatan implementasi.</span>' ?>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <table class="table table-sm table-borderless mb-0">
+                                    <tr>
+                                        <th style="width: 165px;">Document Type</th>
+                                        <td>:
+                                            <?php if (!empty($docTypesSelected)): ?>
+                                                <?php foreach ($docTypesSelected as $dt): ?>
+                                                    <span class="badge bg-primary me-1">&#9745; <?= esc($dt) ?></span>
+                                                <?php endforeach; ?>
+                                            <?php else: ?>
+                                                <span class="text-muted">-</span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th>1. Document No.</th>
+                                        <td>: <strong><?= esc($form['document_no']) ?></strong></td>
+                                    </tr>
+                                    <tr>
+                                        <th>2. Subject</th>
+                                        <td>: <?= esc($form['subject']) ?></td>
+                                    </tr>
+                                    <tr>
+                                        <th>3. Originator</th>
+                                        <td>: <?= esc($form['originator']) ?></td>
+                                    </tr>
+                                    <tr>
+                                        <th>4. Effective Date</th>
+                                        <td>: <?= !empty($form['effective_date']) ? date('d F Y', strtotime($form['effective_date'])) : '-' ?></td>
+                                    </tr>
+                                    <tr>
+                                        <th>5. DRF Date</th>
+                                        <td>: <?= !empty($form['drf_date']) ? date('d F Y', strtotime($form['drf_date'])) : '-' ?></td>
+                                    </tr>
+                                </table>
+                            </div>
+                            <div class="col-md-6">
+                                <table class="table table-sm table-borderless mb-0">
+                                    <tr>
+                                        <th style="width: 170px;">Affected Document</th>
+                                        <td>:
+                                            <?php if (!empty($affectedSelected)): ?>
+                                                <?php foreach ($affectedSelected as $af): ?>
+                                                    <span class="badge bg-info text-dark me-1">&#9745; <?= esc($af) ?></span>
+                                                <?php endforeach; ?>
+                                            <?php else: ?>
+                                                <span class="text-muted">-</span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th>Method</th>
+                                        <td>:
+                                            <strong><?= esc($form['method'] ?: '-') ?></strong>
+                                            <?php if ($form['method'] === 'Other' && !empty($form['method_other'])): ?>
+                                                (<?= esc($form['method_other']) ?>)
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th>Originator / Trainer</th>
+                                        <td>: <?= esc($form['trainer_name'] ?: '-') ?></td>
+                                    </tr>
+                                    <tr>
+                                        <th>Socialization Date</th>
+                                        <td>: <?= !empty($form['socialization_date']) ? date('d F Y', strtotime($form['socialization_date'])) : '-' ?></td>
+                                    </tr>
+                                </table>
                             </div>
                         </div>
+                    </div>
+                </div>
 
-                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 border rounded mb-3">
+                <!-- SELF-SIGN STAMP BANNER (Jelas, Besar, Ber-outline Hijau agar User Langsung Fokus) -->
+                <?php if ($alreadySigned): ?>
+                    <div class="card border-0 shadow-sm mb-4 border-start border-4 border-success">
+                        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
                             <div>
-                                <div class="small text-muted">Date of Confirmation:</div>
-                                <div class="fw-bold"><?= !empty($form['confirmed_date']) ? date('d F Y', strtotime($form['confirmed_date'])) : '-' ?></div>
-                                <div class="small text-muted mt-1">Confirmed section is executor document</div>
+                                <h6 class="fw-bold text-success mb-1"><i class="fas fa-check-circle me-1"></i> Anda Sudah Menandatangani (Stempel) Sosialisasi Ini</h6>
+                                <small class="text-muted">
+                                    Tercatat sebagai <strong><?= esc($currentUserRecipient['name']) ?></strong> (<?= esc($currentUserRecipient['emp_no']) ?>)
+                                    pada <?= !empty($currentUserRecipient['signed_at']) ? date('d M Y H:i', strtotime($currentUserRecipient['signed_at'])) : '-' ?>.
+                                </small>
                             </div>
-                            <div class="text-center">
-                                <div class="small text-muted mb-1">Signature of confirmed section (Section Head)</div>
-                                <?php if (!empty($form['confirmed_at'])): ?>
-                                    <div class="digital-stamp stamp-confirmed">
-                                        <div class="stamp-title">CONFIRMED</div>
-                                        <div class="stamp-name"><?= esc($form['confirmed_by_name']) ?></div>
-                                        <div class="stamp-date"><?= date('d/m/Y H:i', strtotime($form['confirmed_at'])) ?></div>
-                                    </div>
-                                <?php else: ?>
-                                    <span class="badge bg-warning text-dark">Belum Dikonfirmasi</span>
-                                <?php endif; ?>
+                            <div class="digital-stamp">
+                                <div class="stamp-title">SIGNED</div>
+                                <div class="stamp-name"><?= esc($currentUserRecipient['name']) ?></div>
+                                <div class="stamp-date"><?= !empty($currentUserRecipient['signed_at']) ? date('d/m/Y H:i', strtotime($currentUserRecipient['signed_at'])) : '' ?></div>
                             </div>
                         </div>
-
-                        <?php if ($user['can_confirm_sec_head']): ?>
-                            <form action="<?= base_url('sosialisasi/confirm/' . $form['id']) ?>" method="POST" class="border-top pt-3">
-                                <?= csrf_field() ?>
-                                <div class="mb-2">
-                                    <label class="form-label small fw-semibold">Catatan Implementation Record</label>
-                                    <textarea name="implementation_record" rows="2" class="form-control form-control-sm" placeholder="Isi / perbarui catatan implementasi..."><?= esc($form['implementation_record'] ?? '') ?></textarea>
+                    </div>
+                <?php else: ?>
+                    <div class="card sign-cta-card mb-4">
+                        <div class="card-body p-4">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                                <div>
+                                    <span class="badge bg-success mb-2"><i class="fas fa-hand-pointer me-1"></i> AKSI PESERTA SOSIALISASI</span>
+                                    <h5 class="fw-bold text-success mb-1"><i class="fas fa-stamp me-1"></i> Konfirmasi Penerimaan Sosialisasi (Stempel Digital)</h5>
+                                    <p class="mb-0 text-dark small">
+                                        Saya (<strong><?= esc($user['name']) ?></strong> / Empl. ID: <strong><?= esc($user['empid']) ?></strong>) menyatakan telah menerima sosialisasi dan memahami isi dokumen di atas.
+                                        Silakan periksa WG Anda lalu klik tombol hijau di samping untuk memberi stempel.
+                                    </p>
                                 </div>
-                                <div class="row g-2 align-items-end">
-                                    <div class="col-sm-6">
-                                        <label class="form-label small fw-semibold">Date of Confirmation</label>
-                                        <input type="date" name="confirmed_date" class="form-control form-control-sm" value="<?= esc($form['confirmed_date'] ?: date('Y-m-d')) ?>">
+                                <form action="<?= base_url('sosialisasi/sign/' . $form['id']) ?>" method="POST" class="d-flex flex-wrap align-items-center gap-2">
+                                    <?= csrf_field() ?>
+                                    <div>
+                                        <label class="form-label small fw-bold text-success mb-1">WG (Working Group)</label>
+                                        <input type="text" name="wg" class="form-control border-success" style="min-width: 210px;" placeholder="WG (Working Group)" value="<?= esc($currentUserRecipient['wg'] ?? $user['deptid']) ?>">
                                     </div>
-                                    <div class="col-sm-6">
-                                        <button type="submit" class="btn btn-danger btn-sm w-100">
-                                            <i class="fas fa-stamp me-1"></i> <?= !empty($form['confirmed_at']) ? 'Update Konfirmasi Section Head' : 'Confirm &amp; Stempel Section Head' ?>
+                                    <div class="align-self-end">
+                                        <button type="submit" class="btn btn-sign-prominent">
+                                            <i class="fas fa-stamp me-2"></i>KLIK DI SINI &mdash; TERIMA &amp; STEMPEL SIGN
                                         </button>
                                     </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <!-- SEGMENT 2: TABEL 20 BARIS PESERTA SOSIALISASI (OTOMATIS LANJUT JIKA > 20) -->
+                <div class="card shadow-sm border-0 mb-4">
+                    <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <span class="fw-bold"><i class="fas fa-users text-primary me-1"></i> Daftar Penerima Sosialisasi (20 Baris Halaman 1<?= count($recipients) > 20 ? ' + Halaman Lanjutan' : '' ?>)</span>
+                            <span class="badge bg-primary ms-2"><?= $signedCount ?> Stempel Terisi</span>
+                        </div>
+                        <?php if ($canManage): ?>
+                            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAddRecipient">
+                                <i class="fas fa-user-plus me-1"></i> Tambah Peserta Manual
+                            </button>
+                        <?php endif; ?>
+                    </div>
+
+                    <?php if ($canManage): ?>
+                    <div class="collapse border-bottom bg-light-subtle" id="collapseAddRecipient">
+                        <div class="p-3">
+                            <form action="<?= base_url('sosialisasi/recipient/add/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end">
+                                <?= csrf_field() ?>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-semibold mb-1">Empl. No <span class="text-danger">*</span></label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" name="emp_no" id="addEmpNo" class="form-control" required placeholder="Ketik Empl. No">
+                                        <button type="button" class="btn btn-outline-secondary" id="btnLookupAdd"><i class="fas fa-search"></i></button>
+                                    </div>
                                 </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-semibold mb-1">Name <span class="text-danger">*</span></label>
+                                    <input type="text" name="name" id="addName" class="form-control form-control-sm" required placeholder="Nama Karyawan">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-semibold mb-1">WG</label>
+                                    <input type="text" name="wg" id="addWg" class="form-control form-control-sm" placeholder="Working Group">
+                                </div>
+                                <div class="col-md-2">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="is_signed" value="1" id="addSigned">
+                                        <label class="form-check-label small" for="addSigned">Langsung Stempel</label>
+                                    </div>
+                                </div>
+                                <div class="col-md-2">
+                                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                                        <i class="fas fa-plus me-1"></i> Simpan
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-hover align-middle mb-0">
+                                <thead class="table-light text-center">
+                                    <tr>
+                                        <th style="width: 55px;">No</th>
+                                        <th>Name</th>
+                                        <th style="width: 140px;">Empl. No</th>
+                                        <th style="width: 180px;">WG</th>
+                                        <th style="width: 180px;">Sign. (Stempel)</th>
+                                        <?php if ($canManage): ?>
+                                            <th style="width: 90px;">Aksi</th>
+                                        <?php endif; ?>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php for ($slot = 0; $slot < $displaySlotCount; $slot++): ?>
+                                        <?php $r = $recipients[$slot] ?? null; ?>
+                                        <?php if ($r): ?>
+                                            <?php
+                                                $isRowSigned = ((int) $r['is_signed'] === 1);
+                                                $canStampRow = (!$isRowSigned && ($canManage || strcasecmp((string) $r['emp_no'], $user['empid']) === 0));
+                                            ?>
+                                            <tr>
+                                                <td class="text-center fw-semibold"><?= $slot + 1 ?></td>
+                                                <td class="fw-semibold"><?= esc($r['name']) ?></td>
+                                                <td class="text-center"><?= esc($r['emp_no']) ?></td>
+                                                <td class="text-center"><?= esc($r['wg'] ?: '-') ?></td>
+                                                <td class="text-center py-2">
+                                                    <?php if ($isRowSigned): ?>
+                                                        <div class="digital-stamp">
+                                                            <div class="stamp-title">SIGNED</div>
+                                                            <div class="stamp-name"><?= esc($r['name']) ?></div>
+                                                            <div class="stamp-date"><?= !empty($r['signed_at']) ? date('d/m/Y H:i', strtotime($r['signed_at'])) : '' ?></div>
+                                                        </div>
+                                                    <?php elseif ($canStampRow): ?>
+                                                        <form action="<?= base_url('sosialisasi/recipient/stamp/' . $form['id'] . '/' . $r['id']) ?>" method="POST" class="d-inline">
+                                                            <?= csrf_field() ?>
+                                                            <button type="submit" class="btn btn-sm btn-outline-success">
+                                                                <i class="fas fa-stamp me-1"></i> Beri Stempel
+                                                            </button>
+                                                        </form>
+                                                    <?php else: ?>
+                                                        <span class="badge bg-light text-muted border">Menunggu Stempel</span>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <?php if ($canManage): ?>
+                                                    <td class="text-center">
+                                                        <form action="<?= base_url('sosialisasi/recipient/delete/' . $form['id'] . '/' . $r['id']) ?>" method="POST" class="d-inline" onsubmit="return confirm('Hapus peserta <?= esc($r['name'], 'js') ?>?');">
+                                                            <?= csrf_field() ?>
+                                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus Peserta">
+                                                                <i class="fas fa-trash"></i>
+                                                            </button>
+                                                        </form>
+                                                    </td>
+                                                <?php endif; ?>
+                                            </tr>
+                                        <?php else: ?>
+                                            <tr class="slot-empty-row">
+                                                <td class="text-center"><?= $slot + 1 ?></td>
+                                                <td colspan="<?= $canManage ? 5 : 4 ?>" class="fst-italic">Baris kosong &mdash; menunggu peserta login &amp; stempel</td>
+                                            </tr>
+                                        <?php endif; ?>
+                                    <?php endfor; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- PILIH EMP ID & EMAIL SECTION HEAD OBJEK (AKTIF JIKA >= 1 PESERTA SUDAH STEMPEL) -->
+                    <?php if ($canManage): ?>
+                    <div class="card-footer bg-light border-top">
+                        <?php if (!$hasMinOneSigned): ?>
+                            <div class="alert alert-warning mb-0 py-2 small">
+                                <i class="fas fa-lock me-1"></i>
+                                Pemilihan <strong>Section Head Objek Sosialisasi</strong> dan pengisian <strong>Segment 3 (Implementation Record)</strong> akan otomatis terbuka setelah <strong>minimal 1 peserta</strong> melakukan stempel sosialisasi di atas.
+                            </div>
+                        <?php else: ?>
+                            <form action="<?= base_url('sosialisasi/notify-exec/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end">
+                                <?= csrf_field() ?>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-semibold mb-1">Empl. No Sec. Head Objek <span class="text-danger">*</span></label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" name="exec_sec_head_empid" id="detail_exec_empid" class="form-control emp-email-lookup" data-target="#detail_exec_email" data-name-target="#detail_exec_name" required placeholder="Contoh: 002" value="<?= esc($form['exec_sec_head_empid'] ?? '') ?>">
+                                        <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_exec_email" data-name-target="#detail_exec_name"><i class="fas fa-search"></i></button>
+                                    </div>
+                                    <div class="small text-primary mt-1" id="detail_exec_name"></div>
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-semibold mb-1">Email Notifikasi Sec. Head Objek (Saran Notif)</label>
+                                    <input type="text" name="exec_sec_head_email" id="detail_exec_email" class="form-control form-control-sm" placeholder="email.sechead@company.com" value="<?= esc($form['exec_sec_head_email'] ?? '') ?>">
+                                </div>
+                                <div class="col-md-4">
+                                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                                        <i class="fas fa-paper-plane me-1"></i> Tunjuk &amp; Kirim Notif Sec. Head Objek
+                                    </button>
+                                </div>
+                                <?php if (!empty($form['exec_sec_head_empid'])): ?>
+                                    <div class="col-12">
+                                        <small class="text-success">
+                                            <i class="fas fa-check-circle me-1"></i>
+                                            Ditujukan ke akun Section Head Objek: <strong>Empl. ID <?= esc($form['exec_sec_head_empid']) ?></strong>
+                                            <?php if (!empty($form['exec_notified_at'])): ?>
+                                                &mdash; email terkirim pada <?= date('d M Y H:i', strtotime($form['exec_notified_at'])) ?> (<?= esc($form['exec_sec_head_email']) ?>)
+                                            <?php endif; ?>.
+                                        </small>
+                                    </div>
+                                <?php endif; ?>
                             </form>
                         <?php endif; ?>
                     </div>
+                    <?php endif; ?>
                 </div>
             </div>
 
-            <!-- BAGIAN IV: RETURN TO DOCUMENT CONTROL -->
-            <div class="col-lg-5">
-                <div class="card shadow-sm border-0 h-100">
-                    <div class="card-header bg-secondary text-white fw-bold">
-                        IV. Return to Document Control Section
+            <!-- ================================================================== -->
+            <!-- TAB 2: KONFIRMASI SECTION HEAD OBJEK SOSIALISASI (EXECUTOR DOC)    -->
+            <!-- ================================================================== -->
+            <?php if ($canSeeSeg2): ?>
+            <div class="tab-pane fade <?= $activeTab === 'seg2' ? 'show active' : '' ?>" id="pane-seg2" role="tabpanel">
+                <?php if (!$hasMinOneSigned): ?>
+                    <div class="alert alert-warning shadow-sm">
+                        <i class="fas fa-lock me-1"></i>
+                        <strong>Segment Terkunci:</strong> Minimal 1 peserta harus sudah mengisi &amp; stempel pada <strong>Segment 1 &amp; 2</strong> terlebih dahulu.
                     </div>
-                    <div class="card-body d-flex flex-column justify-content-between">
-                        <div class="text-center p-3 border rounded mb-3">
-                            <div class="small text-muted mb-1">Tanggal Pengembalian ke Document Control:</div>
-                            <h5 class="fw-bold mb-3">
+                <?php else: ?>
+                    <div class="card shadow-sm border-0">
+                        <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Konfirmasi Section Head Objek Sosialisasi (PROD / ENG / dll)</span>
+                            <span class="badge bg-light text-dark">Confirmed section is executor document</span>
+                        </div>
+                        <div class="card-body">
+                            <?php if (!empty($form['exec_sec_head_empid'])): ?>
+                                <div class="alert alert-light border py-2 small mb-3">
+                                    <i class="fas fa-user-tie text-primary me-1"></i>
+                                    Section Head Objek yang ditunjuk: <strong>Empl. ID <?= esc($form['exec_sec_head_empid']) ?></strong>
+                                    <?php if (!empty($form['exec_sec_head_email'])): ?>
+                                        (<?= esc($form['exec_sec_head_email']) ?>)
+                                    <?php endif; ?>
+                                </div>
+                            <?php endif; ?>
+
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 border rounded mb-3 bg-light-subtle">
+                                <div>
+                                    <div class="small text-muted">Date of Confirmation (Executor):</div>
+                                    <div class="fw-bold"><?= !empty($form['exec_confirmed_date']) ? date('d F Y', strtotime($form['exec_confirmed_date'])) : '-' ?></div>
+                                    <div class="small text-muted mt-1 fst-italic">Confirmed section is executor document</div>
+                                    <?php if (count($recipients) > 20): ?>
+                                        <div class="small text-primary mt-1"><i class="fas fa-copy me-1"></i> Stempel ini akan otomatis diterapkan juga pada Halaman 2+ saat Print/PDF.</div>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="text-center">
+                                    <div class="small text-muted mb-1">Signature of confirmed section (Section Head)</div>
+                                    <?php if ($execDone): ?>
+                                        <div class="digital-stamp stamp-confirmed">
+                                            <div class="stamp-title">CONFIRMED (EXECUTOR)</div>
+                                            <div class="stamp-name"><?= esc($form['exec_confirmed_by_name']) ?></div>
+                                            <div class="stamp-date"><?= date('d/m/Y H:i', strtotime($form['exec_confirmed_at'])) ?></div>
+                                        </div>
+                                    <?php else: ?>
+                                        <span class="badge bg-warning text-dark">Menunggu Konfirmasi Section Head Objek</span>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+
+                            <!-- TOMBOL SUBMIT HANYA MUNCUL DI AKUN SECTION HEAD OBJEK YANG DIPILIH (BUKAN DI AKUN ORIGINATOR) -->
+                            <?php if (!empty($canSubmitExec)): ?>
+                                <form action="<?= base_url('sosialisasi/confirm-exec/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end border-top pt-3">
+                                    <?= csrf_field() ?>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1">Date of Confirmation</label>
+                                        <input type="date" name="exec_confirmed_date" class="form-control form-control-sm" value="<?= esc($form['exec_confirmed_date'] ?: date('Y-m-d')) ?>">
+                                    </div>
+                                    <div class="col-md-5">
+                                        <button type="submit" class="btn btn-danger btn-sm w-100 fw-bold">
+                                            <i class="fas fa-stamp me-1"></i> <?= $execDone ? 'Update Stempel Sec. Head Objek (Executor)' : 'Confirm &amp; Stempel Sec. Head Objek (Executor)' ?>
+                                        </button>
+                                    </div>
+                                </form>
+                            <?php else: ?>
+                                <div class="small text-muted">
+                                    <i class="fas fa-info-circle me-1"></i>
+                                    Mode View Only &mdash; Tombol <strong>Confirm &amp; Stempel</strong> hanya tampil saat login menggunakan akun Section Head Objek yang ditunjuk
+                                    <?= !empty($form['exec_sec_head_empid']) ? '(<strong>Empl. ID ' . esc($form['exec_sec_head_empid']) . '</strong>)' : '(pilih Empl. No Section Head Objek di Tab Segment 1 &amp; 2)' ?>.
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
+
+            <!-- ================================================================== -->
+            <!-- TAB 3: SEGMENT 3 — III. IMPLEMENTATION RECORD & SEC.HEAD ORIGINATOR-->
+            <!-- ================================================================== -->
+            <?php if ($canSeeSeg3): ?>
+            <div class="tab-pane fade <?= $activeTab === 'seg3' ? 'show active' : '' ?>" id="pane-seg3" role="tabpanel">
+                <?php if (!$hasMinOneSigned): ?>
+                    <div class="alert alert-warning shadow-sm">
+                        <i class="fas fa-lock me-1"></i>
+                        <strong>Segment 3 Terkunci:</strong> Minimal 1 peserta harus mengisi &amp; stempel di <strong>Segment 2</strong> terlebih dahulu sebelum Originator dapat mengisi <strong>III. Implementation Record</strong>.
+                    </div>
+                <?php else: ?>
+                    <div class="card shadow-sm border-0">
+                        <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Segment 3 &mdash; III. Implementation Record &amp; Section Head Originator</span>
+                            <span class="badge bg-light text-dark">Confirmed section is originator document</span>
+                        </div>
+                        <div class="card-body">
+                            <!-- Tampilan Tabel III. Implementation Record -->
+                            <div class="mb-3">
+                                <label class="small text-muted fw-semibold mb-1">III. Implementation Record (DATE | MODEL NAME | LOT NUMBER | REMARKS):</label>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered align-middle mb-0">
+                                        <thead class="table-light text-center">
+                                            <tr>
+                                                <th style="width: 120px;">DATE</th>
+                                                <th>MODEL NAME</th>
+                                                <th>LOT NUMBER</th>
+                                                <th>REMARKS</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php if (empty($implRows)): ?>
+                                                <tr>
+                                                    <td colspan="4" class="text-center text-muted fst-italic py-2">Belum diisi oleh Originator.</td>
+                                                </tr>
+                                            <?php else: ?>
+                                                <?php foreach ($implRows as $ir): ?>
+                                                    <tr>
+                                                        <td class="text-center"><?= !empty($ir['date']) ? date('d/m/Y', strtotime($ir['date'])) : '-' ?></td>
+                                                        <td><?= esc($ir['model_name'] ?? '') ?></td>
+                                                        <td><?= esc($ir['lot_number'] ?? '') ?></td>
+                                                        <td><?= esc($ir['remarks'] ?? '') ?></td>
+                                                    </tr>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- FORM ORIGINATOR: HANYA PENGISIAN SEGMENT 3 + PILIH EMP ID & EMAIL SEC. HEAD ORIGINATOR -->
+                            <?php if ($canManage): ?>
+                                <?php
+                                    $editImplRows = !empty($implRows) ? $implRows : [
+                                        ['date' => date('Y-m-d'), 'model_name' => '', 'lot_number' => '', 'remarks' => ''],
+                                        ['date' => '', 'model_name' => '', 'lot_number' => '', 'remarks' => ''],
+                                    ];
+                                ?>
+                                <form action="<?= base_url('sosialisasi/save-impl/' . $form['id']) ?>" method="POST" class="p-3 border rounded bg-light-subtle mb-4">
+                                    <?= csrf_field() ?>
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <div class="fw-bold small text-primary"><i class="fas fa-pen-alt me-1"></i> Input Segment 3 oleh Originator &amp; Pilih Section Head Originator</div>
+                                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="btnAddImplRow"><i class="fas fa-plus"></i> Tambah Baris</button>
+                                    </div>
+                                    <div class="table-responsive mb-2">
+                                        <table class="table table-sm table-bordered align-middle mb-0" id="implEditTable">
+                                            <thead class="table-light text-center small">
+                                                <tr>
+                                                    <th style="width: 145px;">DATE</th>
+                                                    <th>MODEL NAME</th>
+                                                    <th>LOT NUMBER</th>
+                                                    <th>REMARKS</th>
+                                                    <th style="width: 38px;"></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="implEditBody">
+                                                <?php foreach ($editImplRows as $er): ?>
+                                                    <tr>
+                                                        <td><input type="date" name="impl_date[]" class="form-control form-control-sm" value="<?= esc($er['date'] ?? '') ?>"></td>
+                                                        <td><input type="text" name="impl_model_name[]" class="form-control form-control-sm" placeholder="Model Name" value="<?= esc($er['model_name'] ?? '') ?>"></td>
+                                                        <td><input type="text" name="impl_lot_number[]" class="form-control form-control-sm" placeholder="Lot Number" value="<?= esc($er['lot_number'] ?? '') ?>"></td>
+                                                        <td><input type="text" name="impl_remarks[]" class="form-control form-control-sm" placeholder="Remarks" value="<?= esc($er['remarks'] ?? '') ?>"></td>
+                                                        <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-del-impl"><i class="fas fa-times"></i></button></td>
+                                                    </tr>
+                                                <?php endforeach; ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div class="row g-2 align-items-end">
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1">Empl. No Sec. Head Originator <span class="text-danger">*</span></label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="text" name="orig_sec_head_empid" id="detail_orig_empid" class="form-control emp-email-lookup" data-target="#detail_orig_email" data-name-target="#detail_orig_name" required placeholder="Contoh: 001" value="<?= esc($form['orig_sec_head_empid'] ?? '') ?>">
+                                                <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_orig_email" data-name-target="#detail_orig_name"><i class="fas fa-search"></i></button>
+                                            </div>
+                                            <div class="small text-primary mt-1" id="detail_orig_name"></div>
+                                        </div>
+                                        <div class="col-md-5">
+                                            <label class="form-label small fw-semibold mb-1">Email Notifikasi Sec. Head Originator (Saran Notif)</label>
+                                            <input type="text" name="orig_sec_head_email" id="detail_orig_email" class="form-control form-control-sm" placeholder="email.orighead@company.com" value="<?= esc($form['orig_sec_head_email'] ?? '') ?>">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <button type="submit" class="btn btn-primary btn-sm w-100">
+                                                <i class="fas fa-paper-plane me-1"></i> Simpan &amp; Kirim Email Sec. Head Orig.
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <?php if (!empty($form['orig_sec_head_empid'])): ?>
+                                        <div class="small text-success mt-2">
+                                            <i class="fas fa-check-circle me-1"></i>
+                                            Ditujukan ke akun Section Head Originator: <strong>Empl. ID <?= esc($form['orig_sec_head_empid']) ?></strong>
+                                            <?php if (!empty($form['orig_notified_at'])): ?>
+                                                &mdash; email terkirim pada <?= date('d M Y H:i', strtotime($form['orig_notified_at'])) ?> (<?= esc($form['orig_sec_head_email']) ?>)
+                                            <?php endif; ?>.
+                                        </div>
+                                    <?php endif; ?>
+                                </form>
+                            <?php endif; ?>
+
+                            <!-- Status Konfirmasi Section Head Originator (Read-Only untuk Originator) -->
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 border rounded mb-3">
+                                <div>
+                                    <div class="small text-muted">Date of Confirmation (Originator):</div>
+                                    <div class="fw-bold"><?= !empty($form['confirmed_date']) ? date('d F Y', strtotime($form['confirmed_date'])) : '-' ?></div>
+                                    <div class="small text-muted mt-1 fst-italic">Confirmed section is originator document</div>
+                                    <?php if (!empty($form['orig_sec_head_empid'])): ?>
+                                        <div class="small text-primary mt-1">Ditujukan kepada: <strong>Empl. ID <?= esc($form['orig_sec_head_empid']) ?></strong></div>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="text-center">
+                                    <div class="small text-muted mb-1">Signature of confirmed section (Section Head)</div>
+                                    <?php if ($origDone): ?>
+                                        <div class="digital-stamp stamp-confirmed">
+                                            <div class="stamp-title">CONFIRMED (ORIGINATOR)</div>
+                                            <div class="stamp-name"><?= esc($form['confirmed_by_name']) ?></div>
+                                            <div class="stamp-date"><?= date('d/m/Y H:i', strtotime($form['confirmed_at'])) ?></div>
+                                        </div>
+                                    <?php else: ?>
+                                        <span class="badge bg-warning text-dark">Menunggu Konfirmasi Sec. Head Originator</span>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+
+                            <!-- TOMBOL APPROVE / SIGN HANYA MUNCUL DI AKUN SECTION HEAD ORIGINATOR YANG DIPILIH (BUKAN DI AKUN ORIGINATOR) -->
+                            <?php if (!empty($canSubmitOrig)): ?>
+                                <form action="<?= base_url('sosialisasi/confirm/' . $form['id']) ?>" method="POST" class="border-top pt-3">
+                                    <?= csrf_field() ?>
+                                    <div class="fw-bold small text-danger mb-2">
+                                        <i class="fas fa-stamp me-1"></i> Konfirmasi Section Head Originator (Otomatis Kirim Email ke Segment 4 QA/QC)
+                                    </div>
+                                    <div class="row g-2 align-items-end">
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1">Date of Confirmation</label>
+                                            <input type="date" name="confirmed_date" class="form-control form-control-sm" value="<?= esc($form['confirmed_date'] ?: date('Y-m-d')) ?>">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1">Cari Empl. QA/QC (Opsional)</label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="text" class="form-control emp-email-lookup" data-target="#detail_qa_email" placeholder="Empl. No">
+                                                <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_qa_email"><i class="fas fa-search"></i></button>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold mb-1">Email QA/QC (kosongkan = otomatis kirim ke QA/QC)</label>
+                                            <input type="text" name="qa_email" id="detail_qa_email" class="form-control form-control-sm" placeholder="Otomatis dari database QA/QC jika kosong" value="<?= esc($form['qa_email'] ?? '') ?>">
+                                        </div>
+                                        <div class="col-12 mt-2">
+                                            <button type="submit" class="btn btn-danger btn-sm w-100 fw-bold">
+                                                <i class="fas fa-stamp me-1"></i> <?= $origDone ? 'Update Stempel Sec. Head Originator &amp; Kirim Email QA/QC' : 'Approve &amp; Stempel Sec. Head Originator (Otomatis Email QA/QC)' ?>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <?php if (!empty($form['qa_notified_at'])): ?>
+                                        <div class="small text-success mt-2"><i class="fas fa-check-circle me-1"></i> Email otomatis ke QA/QC telah dikirim pada <?= date('d M Y H:i', strtotime($form['qa_notified_at'])) ?> ke <strong><?= esc($form['qa_email']) ?></strong>.</div>
+                                    <?php endif; ?>
+                                </form>
+                            <?php else: ?>
+                                <div class="small text-muted">
+                                    <i class="fas fa-info-circle me-1"></i>
+                                    Tombol <strong>Approve &amp; Stempel Section Head Originator</strong> hanya akan muncul saat login di akun Section Head yang dipilih di atas.
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
+
+            <!-- ================================================================== -->
+            <!-- TAB 4: SEGMENT 4 — IV. RETURN TO DOCUMENT CONTROL (QA/QC)          -->
+            <!-- ================================================================== -->
+            <?php if ($canSeeSeg4): ?>
+            <div class="tab-pane fade <?= $activeTab === 'seg4' ? 'show active' : '' ?>" id="pane-seg4" role="tabpanel">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-secondary text-white fw-bold">
+                        Segment 4 &mdash; IV. Return to Document Control Section (Member QA/QC)
+                    </div>
+                    <div class="card-body">
+                        <div class="text-center p-4 border rounded mb-3 bg-light-subtle">
+                            <div class="small text-muted mb-1">Tanggal / Bulan / Tahun Pengembalian ke Document Control:</div>
+                            <h4 class="fw-bold mb-3">
                                 <?= !empty($form['return_doc_control_date']) ? date('d F Y', strtotime($form['return_doc_control_date'])) : '-' ?>
-                            </h5>
-                            <?php if (!empty($form['return_doc_control_at'])): ?>
+                            </h4>
+                            <?php if ($qaDone): ?>
                                 <div class="digital-stamp stamp-returned">
-                                    <div class="stamp-title">RETURNED / DOC CONTROL</div>
+                                    <div class="stamp-title">RETURNED / QA-QC</div>
                                     <div class="stamp-name"><?= esc($form['return_doc_control_by_name']) ?></div>
                                     <div class="stamp-date"><?= date('d/m/Y H:i', strtotime($form['return_doc_control_at'])) ?></div>
                                 </div>
                             <?php else: ?>
-                                <span class="badge bg-light text-muted border">Belum Dikembalikan ke Document Control</span>
+                                <span class="badge bg-warning text-dark">Menunggu Pengisian Tanggal / Bulan / Tahun oleh Member QA/QC</span>
                             <?php endif; ?>
                         </div>
 
-                        <?php if ($user['is_admin']): ?>
-                            <form action="<?= base_url('sosialisasi/return-doc/' . $form['id']) ?>" method="POST" class="border-top pt-3">
+                        <?php if ($user['is_qa_qc']): ?>
+                            <form action="<?= base_url('sosialisasi/return-doc/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end justify-content-center border-top pt-3">
                                 <?= csrf_field() ?>
-                                <div class="mb-2">
-                                    <label class="form-label small fw-semibold">Return Date (Document Control)</label>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-semibold mb-1">Tanggal / Bulan / Tahun (Return to Document Control)</label>
                                     <input type="date" name="return_doc_control_date" class="form-control form-control-sm" value="<?= esc($form['return_doc_control_date'] ?: date('Y-m-d')) ?>">
                                 </div>
-                                <button type="submit" class="btn btn-success btn-sm w-100">
-                                    <i class="fas fa-check-double me-1"></i> <?= !empty($form['return_doc_control_at']) ? 'Update Return Date' : 'Catat Return &amp; Stempel Doc Control' ?>
-                                </button>
+                                <div class="col-md-4">
+                                    <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">
+                                        <i class="fas fa-check-double me-1"></i> <?= $qaDone ? 'Update Tanggal Return (QA/QC)' : 'Catat Return &amp; Stempel QA/QC' ?>
+                                    </button>
+                                </div>
                             </form>
                         <?php else: ?>
                             <div class="small text-muted text-center">
-                                <i class="fas fa-lock me-1"></i> Pengisian Bagian IV khusus Admin / Document Control Section.
+                                <i class="fas fa-lock me-1"></i> Pengisian Segment 4 (Bagian IV) khusus Member QA/QC atau Admin.
                             </div>
                         <?php endif; ?>
                     </div>
                 </div>
             </div>
+            <?php endif; ?>
+
         </div>
     </div>
 </main>
@@ -502,6 +888,53 @@
         $('#addEmpNo').on('blur', function () {
             if ($.trim($('#addName').val()) === '') {
                 lookupAddEmp();
+            }
+        });
+
+        function lookupTargetEmail($btn) {
+            var target     = $btn.data('target');
+            var nameTarget = $btn.data('name-target');
+            var empid      = $.trim($btn.closest('.input-group').find('.emp-email-lookup').val());
+            if (!empid) return;
+            $.getJSON('<?= base_url('sosialisasi/lookup-emp') ?>', { empid: empid }, function (res) {
+                if (res && res.found) {
+                    if (nameTarget) {
+                        $(nameTarget).text('Terdeteksi: ' + res.name);
+                    }
+                    if (res.email) {
+                        $(target).val(res.email);
+                    } else {
+                        alert('Karyawan ' + res.name + ' ditemukan, namun alamat email belum terdaftar di database. Silakan ketik email secara manual.');
+                    }
+                } else {
+                    if (nameTarget) {
+                        $(nameTarget).text('');
+                    }
+                    alert('Empl. No tidak ditemukan.');
+                }
+            });
+        }
+
+        $('.btn-emp-email').on('click', function () {
+            lookupTargetEmail($(this));
+        });
+
+        $('#btnAddImplRow').on('click', function () {
+            $('#implEditBody').append(`
+                <tr>
+                    <td><input type="date" name="impl_date[]" class="form-control form-control-sm"></td>
+                    <td><input type="text" name="impl_model_name[]" class="form-control form-control-sm" placeholder="Model Name"></td>
+                    <td><input type="text" name="impl_lot_number[]" class="form-control form-control-sm" placeholder="Lot Number"></td>
+                    <td><input type="text" name="impl_remarks[]" class="form-control form-control-sm" placeholder="Remarks"></td>
+                    <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-del-impl"><i class="fas fa-times"></i></button></td>
+                </tr>`);
+        });
+
+        $(document).on('click', '.btn-del-impl', function () {
+            if ($('#implEditBody tr').length > 1) {
+                $(this).closest('tr').remove();
+            } else {
+                $(this).closest('tr').find('input').val('');
             }
         });
     });
