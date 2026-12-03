@@ -721,42 +721,58 @@ class EmpModel extends Model
 
         return [];
     }
-<<<<<<< HEAD
-}
-=======
 
     /**
-     * Mengambil daftar alamat email aktif dari departemen QA/QC (tbempinfa)
+     * Mengambil daftar alamat email aktif dari departemen QA/QC (tbempinfa).
+     * Menggunakan querySecond() (auto-fallback driver hingga SqlSrvTdsClient) + fallback lokal bila .130 offline.
      */
     public function getQaQcEmails(): array
     {
+        $sql = "
+            SELECT
+                LTRIM(RTRIM(ISNULL(email, ''))) AS email
+            FROM tbempinfa
+            WHERE ISNULL(empstsid, '') <> '3,Not Active'
+              AND (
+                  deptid LIKE '%QA%'
+                  OR deptid LIKE '%QC%'
+                  OR deptid LIKE '%QUALITY%'
+              )
+        ";
+
+        $rows = $this->querySecond($sql);
+
+        // Fallback lokal hanya jika server .130 offline
+        if ($rows === null) {
+            $rows = [];
+            try {
+                $db = \Config\Database::connect('default');
+                if ($db->tableExists('tbempinfa')) {
+                    $rows = (array) $db->table('tbempinfa')
+                        ->where('empstsid <>', '3,Not Active')
+                        ->groupStart()
+                            ->like('deptid', 'QA')
+                            ->orLike('deptid', 'QC')
+                            ->orLike('deptid', 'QUALITY')
+                        ->groupEnd()
+                        ->get()
+                        ->getResultArray();
+                }
+            } catch (\Throwable $e) {
+                log_message('error', 'getQaQcEmails fallback error: ' . $e->getMessage());
+            }
+        }
+
         $emails = [];
-        try {
-            $db  = \Config\Database::connect('second');
-            $sql = "
-                SELECT *
-                FROM tbempinfa
-                WHERE empstsid <> '3,Not Active'
-                  AND (
-                      deptid LIKE '%QA%'
-                      OR deptid LIKE '%QC%'
-                      OR deptid LIKE '%QUALITY%'
-                  )
-            ";
-            $rows = (array) $db->query($sql)->getResultArray();
-            foreach ($rows as $row) {
-                foreach (['email', 'mail', 'email_address', 'user_email', 'work_email'] as $col) {
-                    if (!empty($row[$col]) && filter_var(trim((string) $row[$col]), FILTER_VALIDATE_EMAIL)) {
-                        $emails[] = strtolower(trim((string) $row[$col]));
-                        break;
-                    }
+        foreach ($rows as $row) {
+            foreach (['email', 'mail', 'email_address', 'user_email', 'work_email'] as $col) {
+                if (!empty($row[$col]) && filter_var(trim((string) $row[$col]), FILTER_VALIDATE_EMAIL)) {
+                    $emails[] = strtolower(trim((string) $row[$col]));
+                    break;
                 }
             }
-        } catch (\Throwable $e) {
-            log_message('error', 'Gagal ambil email QA/QC: ' . $e->getMessage());
         }
 
         return array_values(array_unique($emails));
     }
 }
->>>>>>> bf14e46481a98ddae7781f18ca6fd6ff3158c381
