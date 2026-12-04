@@ -102,26 +102,27 @@
             echo '<li class="nav-item">
               <a class="nav-link" href="'.base_url().'log-activity"><i class="fas fa-clipboard-list"></i> Log Activity</a>
             </li>';
-            echo '<li class="nav-item">
-              <a class="nav-link" href="'.base_url().'process"><i class="fas fa-cogs"></i> Process</a>
+            echo '<li class="nav-item dropdown hover-dropdown">
+              <a class="nav-link dropdown-toggle" href="#" id="navbarDropdownMasterData" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="fas fa-database"></i> Master Data
+              </a>
+              <ul class="dropdown-menu shadow-sm border-0" aria-labelledby="navbarDropdownMasterData">
+                <li><a class="dropdown-item py-2" href="'.base_url().'device"><i class="fas fa-desktop text-primary me-2"></i> Device</a></li>
+                <li><a class="dropdown-item py-2" href="'.base_url().'process"><i class="fas fa-cogs text-success me-2"></i> Process</a></li>
+                <li><a class="dropdown-item py-2" href="'.base_url('machine').'"><i class="fas fa-server text-secondary me-2"></i> Machine</a></li>
+              </ul>
             </li>';
             echo '<li class="nav-item">
-              <a class="nav-link" href="'.base_url().'device"><i class="fas fa-desktop"></i> Device</a>
+              <a class="nav-link" href="'.base_url('form-builder').'"><i class="fas fa-hammer"></i> Form Builder</a>
             </li>';
             echo '<li class="nav-item">
-              <a class="nav-link" href="'.base_url('machine').'"><i class="fas fa-server"></i> Machine</a>
+              <a class="nav-link" href="'.base_url('documentation').'" target="_blank" rel="noopener noreferrer"><i class="fas fa-book-open"></i> Dokumentasi</a>
             </li>';
-            echo '<li class="nav-item">
-              <a class="nav-link text-primary" href="'.base_url('documentation').'" target="_blank" rel="noopener noreferrer"><i class="fas fa-book-open"></i> Dokumentasi</a>
-            </li>';
-            echo '<li class="nav-item">
-              <a class="nav-link text-warning" href="'.base_url('form-builder').'"><i class="fas fa-hammer"></i> Form Builder</a>
-            </li>';       
           }
 
           if($session->get('empid')){
-            echo '<li class="nav-item">
-              <a href="'.base_url().'logout" class="btn btn-danger">
+            echo '<li class="nav-item ms-lg-2">
+              <a href="'.base_url().'logout" class="btn btn-danger text-nowrap">
                 <i class="fas fa-sign-out-alt"></i> Log Out
               </a>
             </li>';
