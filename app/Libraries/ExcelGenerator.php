@@ -1598,8 +1598,6 @@ class ExcelGenerator
                     if (isset($cell['isHeader']) && $cell['isHeader']) {
                         $style->getFont()->setBold(true);
                         $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
-                    } else if ($cleanVal === '✗' || $cleanVal === '✖') {
-                        $style->getFont()->getColor()->setARGB(\PhpOffice\PhpSpreadsheet\Style\Color::COLOR_RED);
                     }
                     
                     $dataIndex += $actualColspan;
@@ -2097,7 +2095,8 @@ class ExcelGenerator
                             $colLet = Coordinate::stringFromColumnIndex($c++);
                             $cell   = $slot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false];
                             $sheet->setCellValue("{$colLet}{$rCurr}", $cell['text']);
-                            if (!empty($cell['is_ng'])) {
+                            $isCheckOrCross = in_array(trim((string)$cell['text']), ['✓', '✔', '✗', '✖'], true);
+                            if (!empty($cell['is_ng']) && !$isCheckOrCross) {
                                 $sheet->getStyle("{$colLet}{$rCurr}")->getFont()->setBold(true)->getColor()->setARGB('FFDC3545');
                                 $sheet->getStyle("{$colLet}{$rCurr}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFFF0F0');
                             }
@@ -2507,7 +2506,8 @@ class ExcelGenerator
                                 $colLet = Coordinate::stringFromColumnIndex($c++);
                                 $cell   = $sSlot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false];
                                 $sheet->setCellValue("{$colLet}{$rCurr}", $cell['text']);
-                                if (!empty($cell['is_ng'])) {
+                                $isCheckOrCross = in_array(trim((string)$cell['text']), ['✓', '✔', '✗', '✖'], true);
+                                if (!empty($cell['is_ng']) && !$isCheckOrCross) {
                                     $sheet->getStyle("{$colLet}{$rCurr}")->getFont()->setBold(true)->getColor()->setARGB('FFDC3545');
                                     $sheet->getStyle("{$colLet}{$rCurr}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFFF0F0');
                                 }

@@ -1121,9 +1121,6 @@ $histHandledSop = false;
                             ?>
                             <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '" class="fw-semibold"' : '' ?>>
                                 <?= esc($dtLblI) ?>
-                                <?php if (!$isExportMode && !empty($alldata[$i]['shift']) && $alldata[$i]['shift'] !== '-'): ?>
-                                    <div class="small fw-bold text-primary">Shift <?= esc($alldata[$i]['shift']) ?></div>
-                                <?php endif; ?>
                             </td>
                         <?php endfor; ?>
                     <?php else: ?>
