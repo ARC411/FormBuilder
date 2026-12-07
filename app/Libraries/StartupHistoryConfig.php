@@ -220,6 +220,24 @@ class StartupHistoryConfig
             ? $cfg['code_overrides']
             : [];
 
+        // Pertahankan konfigurasi Lipat / Tumpuk Tabel (stacked_tables) untuk Production / Foregoing / Startup Horizontal
+        $stackedClean = [];
+        if (isset($rawConfig['stacked_tables']) && is_array($rawConfig['stacked_tables'])) {
+            foreach ($rawConfig['stacked_tables'] as $tKey => $stRule) {
+                $tNum = (int)$tKey;
+                if ($tNum < 2 || !is_array($stRule)) {
+                    continue;
+                }
+                $pGroup = trim((string)($stRule['parent_group'] ?? ''));
+                if ($pGroup !== '') {
+                    $stackedClean[(string)$tNum] = ['parent_group' => $pGroup];
+                }
+            }
+        }
+        if (!empty($stackedClean)) {
+            $cfg['stacked_tables'] = $stackedClean;
+        }
+
         return $cfg;
     }
 

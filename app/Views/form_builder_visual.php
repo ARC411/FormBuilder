@@ -599,6 +599,26 @@ if (!function_exists('buildHorizontalHeaders')) {
             }
             ksort($tablesMap);
             $isMultiTable = (count($tablesMap) > 1);
+
+            // Baca konfigurasi Lipat / Tumpuk Tabel (stacked_tables) dari history_config JSON
+            $vbHistCfgRaw = $revision['history_config'] ?? null;
+            $vbHistCfgArr = is_string($vbHistCfgRaw) ? json_decode($vbHistCfgRaw, true) : (is_array($vbHistCfgRaw) ? $vbHistCfgRaw : []);
+            $vbStackedMap = (is_array($vbHistCfgArr) && isset($vbHistCfgArr['stacked_tables']) && is_array($vbHistCfgArr['stacked_tables']))
+                ? $vbHistCfgArr['stacked_tables']
+                : [];
+
+            // Daftar grup induk pada Tabel 1 yang dapat menjadi target lipatan untuk Tabel 2, 3, dst.
+            $vbTable1Groups = [];
+            foreach (($tablesMap[1] ?? []) as $t1Root) {
+                $rName = trim((string)($t1Root['nama_parameter'] ?? ''));
+                if ($rName !== '') {
+                    $vbTable1Groups[] = [
+                        'name'     => $rName,
+                        'leaf_cnt' => countLeaves($t1Root, true),
+                    ];
+                }
+            }
+            $vbTable1GroupsJson = htmlspecialchars(json_encode($vbTable1Groups, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
             ?>
 
             <?php foreach ($tablesMap as $tIdx => $currentTree): ?>
@@ -641,6 +661,7 @@ if (!function_exists('buildHorizontalHeaders')) {
                 $detectedColMode   = (!empty($gridRowNames) && !$hasSuffixGridCol) ? 'sequential' : 'suffix';
                 $gridRowsAttrJson  = htmlspecialchars(json_encode($gridRowNames), ENT_QUOTES, 'UTF-8');
                 $tblDisplayName    = $currentTree[0]['nama_parameter'] ?? ('Bagian ' . $tIdx);
+                $stackParentGroup  = trim((string)($vbStackedMap[(string)$tIdx]['parent_group'] ?? ''));
                 ?>
 
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 <?= ($isMultiTable && $tIdx > 1) ? 'mt-4 pt-3 border-top' : '' ?>">
@@ -657,6 +678,11 @@ if (!function_exists('buildHorizontalHeaders')) {
                                 <i class="fas fa-grip-horizontal"></i> Mendatar (1 Baris)
                             </span>
                         <?php endif; ?>
+                        <?php if ($tIdx >= 2 && $stackParentGroup !== ''): ?>
+                            <span class="badge bg-warning text-dark border border-warning" title="Di History Web, Export Excel, dan Export PDF, tabel ini dilipat menumpuk tepat di bawah grup <?= esc($stackParentGroup) ?> (Tabel 1)">
+                                <i class="fas fa-layer-group"></i> Dilipat di bawah: <?= esc($stackParentGroup) ?> (History/Excel)
+                            </span>
+                        <?php endif; ?>
                     </div>
                     <div class="d-flex gap-2 flex-wrap">
                         <button type="button"
@@ -668,8 +694,18 @@ if (!function_exists('buildHorizontalHeaders')) {
                                 data-grid-header="<?= esc($gridHeaderLabel) ?>"
                                 data-grid-rows="<?= $gridRowsAttrJson ?>"
                                 data-col-mode="<?= $detectedColMode ?>"
-                                title="Ubah tipe layout Tabel <?= $tIdx ?> tanpa membuat ulang parameter">
+                                data-stack-group="<?= esc($stackParentGroup) ?>"
+                                data-table1-groups="<?= $vbTable1GroupsJson ?>"
+                                title="Ubah tipe layout atau atur lipat/tumpuk Tabel <?= $tIdx ?> di History/Excel">
                             <i class="fas fa-exchange-alt"></i> Edit Tipe Tabel
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-dark btn-move-params-table py-0 px-2 fw-semibold"
+                                data-table-index="<?= $tIdx ?>"
+                                data-table-name="<?= esc($tblDisplayName) ?>"
+                                data-current-type="<?= $detectedTableType ?>"
+                                title="Pindahkan satu atau beberapa parameter dari Tabel <?= $tIdx ?> ke tabel lain atau ke tabel baru">
+                            <i class="fas fa-share-square"></i> Pindah Parameter
                         </button>
                         <?php if ($isMultiTable): ?>
                             <button type="button" class="btn btn-sm btn-outline-success btn-add-child py-0 px-2" data-id="" data-name="" data-table-index="<?= $tIdx ?>">

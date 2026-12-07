@@ -235,11 +235,21 @@
                         </div>
 
                         <div class="card card-body border-success mb-3 d-none" id="boxPindahInduk">
-                            <label class="form-label fw-bold text-success mb-1">
-                                <i class="fas fa-sitemap"></i> Posisi Induk Parameter Ini
-                            </label>
-                            <select class="form-select form-select-sm border-success" id="root_parent_id" name="root_parent_id"></select>
-                            <small class="text-muted mt-1">Ubah pilihan ini hanya jika Anda ingin memindahkan seluruh blok parameter ini ke bawah kelompok lain.</small>
+                            <div class="row g-2">
+                                <div class="col-md-5" id="colRootTableSelect">
+                                    <label for="root_table_index" class="form-label fw-bold text-success mb-1">
+                                        <i class="fas fa-table"></i> Lokasi Tabel (Bagian)
+                                    </label>
+                                    <select class="form-select form-select-sm border-success" id="root_table_index" name="root_table_index"></select>
+                                </div>
+                                <div class="col-md-7" id="colRootParentSelect">
+                                    <label for="root_parent_id" class="form-label fw-bold text-success mb-1">
+                                        <i class="fas fa-sitemap"></i> Posisi Induk Parameter Ini
+                                    </label>
+                                    <select class="form-select form-select-sm border-success" id="root_parent_id" name="root_parent_id"></select>
+                                </div>
+                            </div>
+                            <small class="text-muted mt-1">Ubah <b>Lokasi Tabel</b> untuk memindahkan parameter ini (beserta seluruh anak-anaknya) ke tabel lain atau ke tabel baru, atau ubah <b>Posisi Induk</b> untuk memindahkannya ke bawah grup lain.</small>
                         </div>
 
                         <div id="treeBuilderRoot"></div>
@@ -900,6 +910,22 @@
                         </div>
                     </div>
 
+                    <!-- OPSI LIPAT / TUMPUK TABEL DI HISTORY, EXCEL & PDF (KHUSUS TABEL 2, 3, DST.) -->
+                    <div id="boxEditStackOptions" class="card p-3 border border-warning mb-3 bg-white d-none">
+                        <h6 class="fw-bold text-dark mb-1">
+                            <i class="fas fa-layer-group text-warning me-1"></i> Lipat / Tumpuk di History, Excel &amp; PDF (Anti-Tabel Kepanjangan)
+                        </h6>
+                        <p class="small text-muted mb-2">
+                            Cocok untuk form QC berkolom banyak (seperti <b>Reject Item 50 kolom</b> pada <code>WBQC</code> / <code>VI</code>):
+                            di Form Input tetap tampil <b>terpisah</b> agar mudah diisi operator, namun di <b>History Web, Export Excel, dan Export PDF</b>
+                            kolom Tabel ini akan <b>dilipat menumpuk tepat di bawah grup Tabel 1</b> (1 lot = 2 sub-baris) sehingga lebar kertas tetap ringkas.
+                        </p>
+                        <label for="selEditStackParentGroup" class="form-label fw-bold small mb-1">Posisi Tabel Ini pada Output History / Excel / PDF:</label>
+                        <select class="form-select form-select-sm" id="selEditStackParentGroup">
+                            <option value="">-- Tidak Dilipat (Tampil Sejajar ke Samping Biasa) --</option>
+                        </select>
+                    </div>
+
                     <div id="boxEditTableImpactInfo" class="alert alert-info py-2 px-3 small mb-0">
                         <i class="fas fa-info-circle me-1"></i> Pilih tipe tujuan di atas untuk melihat ringkasan konversi.
                     </div>
@@ -908,6 +934,91 @@
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
                     <button type="submit" class="btn btn-primary fw-bold px-4" id="btnSubmitEditTableType">
                         <i class="fas fa-check-circle me-1"></i> Terapkan Tipe Tabel
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 6C: PINDAH PARAMETER ANTAR TABEL (SATUAN MAUPUN MASSAL + ADAPTASI OTOMATIS) -->
+    <div class="modal fade" id="modalMoveParamsTable" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <form id="formMoveParamsTable" class="modal-content">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="fas fa-share-square text-warning me-1"></i> Pindah Parameter Antar Tabel &mdash; <span id="lblMoveSourceTitle">Tabel 1</span>
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light" style="max-height: 75vh; overflow-y: auto;">
+                    <input type="hidden" id="moveSourceTableIndex" value="1">
+
+                    <div class="alert alert-light border d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 px-3 mb-3 small">
+                        <div>
+                            <i class="fas fa-table text-primary me-1"></i>
+                            <b>Tabel Asal:</b> <span id="lblMoveSourceName" class="text-dark fw-semibold">-</span>
+                        </div>
+                        <div>
+                            <b>Tipe Asal:</b> <span id="badgeMoveSourceType" class="badge bg-secondary">-</span>
+                        </div>
+                    </div>
+
+                    <!-- STEP 1: PILIH PARAMETER YANG INGIN DIPINDAHKAN -->
+                    <div class="card border mb-3 bg-white">
+                        <div class="card-header py-2 bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="fw-bold small text-dark">
+                                <i class="fas fa-check-square text-primary me-1"></i> 1. Pilih Parameter yang Ingin Dipindahkan
+                            </div>
+                            <div class="d-flex align-items-center gap-1 flex-wrap">
+                                <span id="badgeMoveSelectedCount" class="badge bg-primary">0 dipilih</span>
+                                <button type="button" class="btn btn-xs btn-outline-success py-0 px-2" id="btnMoveSelectAll">
+                                    <i class="fas fa-check-double"></i> Pilih Semua
+                                </button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="btnMoveClearAll">
+                                    <i class="fas fa-times"></i> Batal Pilih
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body p-2">
+                            <div class="input-group input-group-sm mb-2">
+                                <span class="input-group-text bg-light"><i class="fas fa-search text-muted"></i></span>
+                                <input type="text" class="form-control" id="inpFilterMoveParams" placeholder="Cari nama parameter atau kode kolom (misal: Others, Reject, par020)...">
+                            </div>
+                            <div id="listMoveParamsChecklist" class="border rounded bg-light p-2" style="max-height: 250px; overflow-y: auto;"></div>
+                            <small class="text-muted d-block mt-1">
+                                <i class="fas fa-lightbulb text-warning me-1"></i>
+                                Mencentang <b>Grup Induk</b> otomatis memindahkan seluruh sub-parameter di bawahnya. Tips: tahan <b>Shift + Klik</b> untuk memilih banyak item berurutan sekaligus.
+                            </small>
+                        </div>
+                    </div>
+
+                    <!-- STEP 2: PILIH TABEL & GRUP INDUK TUJUAN -->
+                    <div class="card border mb-3 bg-white p-3">
+                        <div class="fw-bold small text-dark mb-2">
+                            <i class="fas fa-bullseye text-success me-1"></i> 2. Pilih Lokasi Tujuan
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label for="selMoveTargetTable" class="form-label fw-bold small mb-1">Tabel Tujuan:</label>
+                                <select class="form-select form-select-sm" id="selMoveTargetTable" required></select>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="selMoveTargetParent" class="form-label fw-bold small mb-1">Masukkan ke Grup Induk (Opsional):</label>
+                                <select class="form-select form-select-sm" id="selMoveTargetParent">
+                                    <option value="">-- Jadikan Parameter Utama (Root) di Tabel Tujuan --</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="boxMoveParamsImpact" class="alert alert-info py-2 px-3 small mb-0">
+                        <i class="fas fa-info-circle me-1"></i> Centang minimal 1 parameter di atas dan pilih tabel tujuan untuk melihat ringkasan pemindahan.
+                    </div>
+                </div>
+                <div class="modal-footer bg-white">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-dark fw-bold px-4" id="btnSubmitMoveParams" disabled>
+                        <i class="fas fa-share-square me-1"></i> Pindahkan Parameter
                     </button>
                 </div>
             </form>
@@ -1525,30 +1636,155 @@ $(document).ready(function() {
         }
     }
 
-    function populateCleanParentDropdown(excludeIds, selectedParentId) {
+    function getExistingTablesSummary() {
+        let map = {};
+        let maxIdx = 0;
+
+        function collectGridRows(node, rowSet) {
+            if (!node) return;
+            if (node.posisi_grid) {
+                rowSet.add(String(node.posisi_grid));
+            }
+            if (node.children && node.children.length > 0 && !node.matrix_config) {
+                node.children.forEach(function(ch) { collectGridRows(ch, rowSet); });
+            }
+        }
+
+        function collectGroups(nodes, prefix, outArr) {
+            (nodes || []).forEach(function(n) {
+                if (n.posisi_grid || n.matrix_config) return;
+                let nonGridKids = (n.children || []).filter(function(c) { return !c.posisi_grid; });
+                let gridKids    = (n.children || []).filter(function(c) { return !!c.posisi_grid; });
+                let hasColDb    = !!(n.kolom_db && String(n.kolom_db).trim() !== '');
+                let fullPath    = prefix ? (prefix + ' -> ' + n.nama_parameter) : n.nama_parameter;
+                if (!hasColDb && gridKids.length === 0) {
+                    outArr.push({ id: parseInt(n.id, 10), name: n.nama_parameter, path: fullPath });
+                }
+                if (nonGridKids.length > 0) {
+                    collectGroups(nonGridKids, fullPath, outArr);
+                }
+            });
+        }
+
+        (window.currentTreeParams || []).forEach(function(rootNode) {
+            let tIdx = parseInt(rootNode.table_index, 10) || 1;
+            if (tIdx > maxIdx) maxIdx = tIdx;
+            if (!map[tIdx]) {
+                map[tIdx] = {
+                    tableIndex: tIdx,
+                    name: rootNode.nama_parameter || ('Bagian ' + tIdx),
+                    roots: [],
+                    gridRowsSet: new Set()
+                };
+            }
+            map[tIdx].roots.push(rootNode);
+            collectGridRows(rootNode, map[tIdx].gridRowsSet);
+        });
+
+        let tables = Object.keys(map).map(function(k) { return parseInt(k, 10); }).sort(function(a, b) { return a - b; }).map(function(tIdx) {
+            let entry = map[tIdx];
+            let gridRows = Array.from(entry.gridRowsSet);
+            let groups = [];
+            collectGroups(entry.roots, '', groups);
+            return {
+                tableIndex: tIdx,
+                name: entry.name,
+                type: gridRows.length > 0 ? 'matrix' : 'horizontal',
+                gridRows: gridRows,
+                roots: entry.roots,
+                groups: groups
+            };
+        });
+
+        return {
+            tables: tables,
+            nextNewTableIndex: (maxIdx > 0 ? maxIdx : 1) + 1
+        };
+    }
+
+    function populateRootTableDropdown(selectedTableIndex) {
+        let sel = $('#root_table_index');
+        sel.empty();
+        let summary = getExistingTablesSummary();
+        let curKat  = (window.currentRevision && window.currentRevision.kategori_form) ? String(window.currentRevision.kategori_form).toLowerCase() : '';
+        let isStartupVert = (curKat === 'startup');
+
+        if (isStartupVert) {
+            $('#colRootTableSelect').addClass('d-none');
+            $('#colRootParentSelect').removeClass('col-md-7').addClass('col-md-12');
+            sel.append('<option value="1" selected>Tabel 1</option>');
+            return;
+        }
+
+        $('#colRootTableSelect').removeClass('d-none');
+        $('#colRootParentSelect').removeClass('col-md-12').addClass('col-md-7');
+
+        let selInt = parseInt(selectedTableIndex, 10) || 1;
+        let foundCurrent = false;
+        summary.tables.forEach(function(t) {
+            let typeTag = (t.type === 'matrix') ? ('Matriks ' + t.gridRows.length + ' Baris') : 'Mendatar';
+            let opt = $('<option>').val(String(t.tableIndex)).text('Tabel ' + t.tableIndex + ': ' + t.name + ' (' + typeTag + ')');
+            if (t.tableIndex === selInt) {
+                opt.prop('selected', true);
+                foundCurrent = true;
+            }
+            sel.append(opt);
+        });
+        if (!foundCurrent) {
+            sel.append($('<option>').val(String(selInt)).text('Tabel ' + selInt).prop('selected', true));
+        }
+        sel.append($('<option>').val('__NEW__').text('+ Buat Tabel Baru (Tabel ' + summary.nextNewTableIndex + ')'));
+    }
+
+    let currentEditExcludeIds = [];
+
+    function populateCleanParentDropdown(excludeIds, selectedParentId, filterTableIndex) {
         excludeIds = excludeIds || [];
         selectedParentId = selectedParentId || '';
         let dropdown = $('#root_parent_id');
         dropdown.empty();
-        dropdown.append('<option value="">-- Jadikan Parameter Utama (Paling Atas / Kiri) --</option>');
 
-        function walkTree(nodes, prefix) {
+        let isNewTbl = (String(filterTableIndex || '') === '__NEW__');
+        let filterTblNum = (!isNewTbl && filterTableIndex) ? parseInt(filterTableIndex, 10) : 0;
+        let rootLbl = isNewTbl
+            ? '-- Jadikan Parameter Utama (Root) di Tabel Baru --'
+            : (filterTblNum > 0
+                ? '-- Jadikan Parameter Utama (Root) di Tabel ' + filterTblNum + ' --'
+                : '-- Jadikan Parameter Utama (Paling Atas / Kiri) --');
+        dropdown.append('<option value="">' + rootLbl + '</option>');
+
+        if (isNewTbl) {
+            return;
+        }
+
+        function walkTree(nodes, prefix, rootTblIdx) {
             prefix = prefix || '';
             nodes.forEach(function(n) {
                 if (n.posisi_grid) return;
-                if (excludeIds.includes(parseInt(n.id))) return;
+                if (excludeIds.includes(parseInt(n.id, 10))) return;
+
+                let nTbl = rootTblIdx || parseInt(n.table_index, 10) || 1;
+                if (filterTblNum > 0 && nTbl !== filterTblNum) return;
 
                 let fullPath = prefix ? (prefix + ' -> ' + n.nama_parameter) : n.nama_parameter;
-                let isSelected = (String(n.id) === String(selectedParentId)) ? 'selected' : '';
-                dropdown.append('<option value="' + n.id + '" ' + isSelected + '>' + fullPath + '</option>');
+                let opt = $('<option>').val(String(n.id)).text(fullPath);
+                if (String(n.id) === String(selectedParentId)) {
+                    opt.prop('selected', true);
+                }
+                dropdown.append(opt);
 
                 if (n.children && n.children.length > 0 && !n.children[0].posisi_grid) {
-                    walkTree(n.children, fullPath);
+                    walkTree(n.children, fullPath, nTbl);
                 }
             });
         }
-        walkTree(window.currentTreeParams || [], '');
+        walkTree(window.currentTreeParams || [], '', 0);
     }
+
+    $('#root_table_index').on('change', function() {
+        let chosenTbl = $(this).val() || '1';
+        populateCleanParentDropdown(currentEditExcludeIds, '', chosenTbl);
+    });
 
     function createUnitRowHtml(unit, min, max) {
         unit = unit || '';
@@ -2716,7 +2952,9 @@ $(document).ready(function() {
 
     $('#btnAddUtama').click(function() {
         $('#revisionId').val(currentRevisionId);
-        populateCleanParentDropdown([], '');
+        currentEditExcludeIds = [];
+        populateRootTableDropdown(1);
+        populateCleanParentDropdown([], '', 1);
         $('#boxPindahInduk').addClass('d-none');
         $('#infoIndukBox').addClass('d-none');
 
@@ -2733,7 +2971,9 @@ $(document).ready(function() {
         let tableIndex = parseInt($(this).data('table-index')) || 1;
 
         $('#revisionId').val(currentRevisionId);
-        populateCleanParentDropdown([], parentId);
+        currentEditExcludeIds = [];
+        populateRootTableDropdown(tableIndex);
+        populateCleanParentDropdown([], parentId, tableIndex);
         $('#boxPindahInduk').addClass('d-none');
 
         $('#lblNamaInduk').text(parentName);
@@ -2755,7 +2995,12 @@ $(document).ready(function() {
 
         let excludeIds = [];
         collectSubtreeIds(treeData, excludeIds);
-        populateCleanParentDropdown(excludeIds, treeData.parent_id || '');
+        currentEditExcludeIds = excludeIds;
+
+        let curTblIdx = parseInt(treeData.table_index, 10) || 1;
+        let curKat    = (window.currentRevision && window.currentRevision.kategori_form) ? String(window.currentRevision.kategori_form).toLowerCase() : '';
+        populateRootTableDropdown(curTblIdx);
+        populateCleanParentDropdown(excludeIds, treeData.parent_id || '', (curKat === 'startup') ? 0 : curTblIdx);
 
         $('#boxPindahInduk').removeClass('d-none');
         $('#infoIndukBox').addClass('d-none');
@@ -2772,6 +3017,7 @@ $(document).ready(function() {
         if (rootCard.length === 0) return;
 
         let treePayload = serializeNodeCard(rootCard);
+        let chosenTableVal = $('#boxPindahInduk').hasClass('d-none') ? '' : ($('#root_table_index').val() || '');
         let btn = $('#btnSimpanParam');
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Menyimpan...');
 
@@ -2781,6 +3027,7 @@ $(document).ready(function() {
             data: {
                 revision_id: $('#revisionId').val(),
                 root_parent_id: $('#root_parent_id').val(),
+                root_table_index: chosenTableVal,
                 tree_json: JSON.stringify(treePayload)
             },
             dataType: "json",
@@ -4188,14 +4435,22 @@ $(document).ready(function() {
     function updateEditTableTypeUI() {
         let curType    = $('#editTableCurrentType').val() || 'horizontal';
         let targetType = $('#editTableTargetType').val() || 'horizontal';
-        let tIdx       = $('#editTableIndex').val() || '1';
+        let tIdx       = parseInt($('#editTableIndex').val() || '1', 10);
         let rowsText   = ($('#inpEditMatrixRows').val() || '').trim();
         let rowCount   = rowsText ? rowsText.split(',').map(s => s.trim()).filter(Boolean).length : 0;
+        let stackGroup = ($('#selEditStackParentGroup').val() || '').trim();
 
         if (targetType === 'matrix') {
             $('#boxEditMatrixOptions').removeClass('d-none');
         } else {
             $('#boxEditMatrixOptions').addClass('d-none');
+        }
+
+        // Opsi Lipat Tabel hanya relevan untuk Tabel 2, 3, dst. pada mode Mendatar (non-Vertikal)
+        if (tIdx >= 2 && targetType === 'horizontal') {
+            $('#boxEditStackOptions').removeClass('d-none');
+        } else {
+            $('#boxEditStackOptions').addClass('d-none');
         }
 
         let infoBox = $('#boxEditTableImpactInfo');
@@ -4215,19 +4470,27 @@ $(document).ready(function() {
                 );
             }
         } else if (targetType === 'horizontal') {
+            let stackNote = (tIdx >= 2 && stackGroup !== '')
+                ? ' Di <b>History Web, Excel, &amp; PDF</b>, tabel ini akan <b>dilipat menumpuk di bawah grup "' + $('<div>').text(stackGroup).html() + '" (Tabel 1)</b> agar lebar halaman tetap ringkas!'
+                : '';
             if (curType === 'matrix') {
                 infoBox.addClass('alert-warning').html(
                     '<i class="fas fa-compress-arrows-alt me-1"></i> <b>Konversi Matriks 2D &rarr; Mendatar 1 Baris (Tabel ' + tIdx + '):</b> ' +
-                    'Seluruh kolom header tetap utuh dan diringkas menjadi <b>1 baris input</b> (mengambil tipe input &amp; batas Min/Max dari baris sampel pertama). Baris sampel ke-2 dst. akan dihapus dari struktur tabel ini.'
+                    'Seluruh kolom header tetap utuh dan diringkas menjadi <b>1 baris input</b> (mengambil tipe input &amp; batas Min/Max dari baris sampel pertama).' + stackNote
                 );
             } else if (curType === 'vertical') {
                 infoBox.addClass('alert-success').html(
                     '<i class="fas fa-arrows-alt-h me-1"></i> <b>Ubah Arah Startup Menurun &rarr; Mendatar (1 Baris):</b> ' +
                     'Seluruh parameter akan tetap utuh dan langsung tampil sebagai tabel horizontal mendatar.'
                 );
+            } else if (tIdx >= 2 && stackGroup !== '') {
+                infoBox.addClass('alert-success').html(
+                    '<i class="fas fa-layer-group me-1"></i> <b>Mode Lipat / Tumpuk Aktif (Tabel ' + tIdx + '):</b>' + stackNote
+                );
             } else {
                 infoBox.addClass('alert-info').html(
-                    '<i class="fas fa-info-circle me-1"></i> Tabel ' + tIdx + ' saat ini sudah bertipe <b>Mendatar (1 Baris)</b>. Pilih <b>Matriks Grid 2D</b> jika ingin mengubahnya menjadi multi-baris sampel.'
+                    '<i class="fas fa-info-circle me-1"></i> Tabel ' + tIdx + ' bertipe <b>Mendatar (1 Baris)</b>' +
+                    (tIdx >= 2 ? ' (tampil sejajar biasa di History/Excel). Pilih grup target di atas jika ingin melipatnya ke bawah Tabel 1.' : '. Pilih <b>Matriks Grid 2D</b> jika ingin mengubahnya menjadi multi-baris sampel.')
                 );
             }
         } else if (targetType === 'vertical') {
@@ -4249,16 +4512,20 @@ $(document).ready(function() {
             alert('Pilih dan muat form terlebih dahulu!');
             return;
         }
-        let btn       = $(this);
-        let tIdx      = btn.data('table-index') || 1;
-        let tName     = btn.data('table-name') || ('Tabel ' + tIdx);
-        let curType   = (btn.data('current-type') || 'horizontal').toString();
-        let kategori  = (btn.data('kategori') || '').toString().toLowerCase();
-        let gridHdr   = btn.data('grid-header') || (kategori === 'foregoing' ? 'Pos' : 'Sample / Label');
-        let colMode   = btn.data('col-mode') || 'suffix';
-        let gridRows  = btn.attr('data-grid-rows') || '[]';
+        let btn        = $(this);
+        let tIdx       = parseInt(btn.data('table-index') || '1', 10);
+        let tName      = btn.data('table-name') || ('Tabel ' + tIdx);
+        let curType    = (btn.data('current-type') || 'horizontal').toString();
+        let kategori   = (btn.data('kategori') || '').toString().toLowerCase();
+        let gridHdr    = btn.data('grid-header') || (kategori === 'foregoing' ? 'Pos' : 'Sample / Label');
+        let colMode    = btn.data('col-mode') || 'suffix';
+        let stackGroup = (btn.attr('data-stack-group') || '').trim();
+        let gridRows   = btn.attr('data-grid-rows') || '[]';
+        let t1GroupsRaw = btn.attr('data-table1-groups') || '[]';
         let parsedRows = [];
+        let t1Groups   = [];
         try { parsedRows = JSON.parse(gridRows); } catch (e) { parsedRows = []; }
+        try { t1Groups   = JSON.parse(t1GroupsRaw); } catch (e) { t1Groups = []; }
 
         let isStartup = (kategori === 'startup' || kategori === 'startup_horizontal');
         $('#editTableIndex').val(tIdx);
@@ -4283,6 +4550,18 @@ $(document).ready(function() {
             $('#optEditTableVertical').addClass('d-none').prop('disabled', true);
         }
 
+        // Isi dropdown grup target Tabel 1 untuk opsi Lipat / Tumpuk Tabel
+        let selStack = $('#selEditStackParentGroup');
+        selStack.empty().append('<option value="">-- Tidak Dilipat (Tampil Sejajar ke Samping Biasa) --</option>');
+        t1Groups.forEach(function(g) {
+            let gName = (g && g.name) ? String(g.name) : '';
+            let lCnt  = (g && g.leaf_cnt) ? parseInt(g.leaf_cnt, 10) : 1;
+            if (!gName) return;
+            let optTxt = 'Lipat di bawah grup "' + gName + '" (Tabel 1 — ' + lCnt + ' kolom)';
+            selStack.append($('<option>').val(gName).text(optTxt));
+        });
+        selStack.val(stackGroup);
+
         // Pre-fill konfigurasi matriks yang paling masuk akal
         let defaultRows = parsedRows.length > 0
             ? parsedRows.join(', ')
@@ -4292,8 +4571,10 @@ $(document).ready(function() {
         $('#inpEditGridHeader').val(gridHdr);
         $('#selEditColCodeMode').val(colMode);
 
-        // Default arah tujuan otomatis ke tipe lawan agar langsung siap klik
-        let suggestedTarget = (curType === 'matrix') ? 'horizontal' : (curType === 'vertical' ? 'horizontal' : 'matrix');
+        // Pada Tabel 2+ yang bertipe Mendatar, pertahankan 'horizontal' agar user bisa langsung atur lipat tanpa tak sengaja berubah ke Matriks
+        let suggestedTarget = (tIdx >= 2 && curType === 'horizontal')
+            ? 'horizontal'
+            : ((curType === 'matrix') ? 'horizontal' : (curType === 'vertical' ? 'horizontal' : 'matrix'));
         $('#editTableTargetType').val(suggestedTarget);
 
         updateEditTableTypeUI();
@@ -4301,6 +4582,7 @@ $(document).ready(function() {
     });
 
     $('#editTableTargetType').on('change', updateEditTableTypeUI);
+    $('#selEditStackParentGroup').on('change', updateEditTableTypeUI);
     $('#inpEditMatrixRows').on('input', updateEditTableTypeUI);
 
     $('#selEditMatrixTemplate').on('change', function() {
@@ -4347,6 +4629,12 @@ $(document).ready(function() {
             target_type: targetType
         };
 
+        if (parseInt(tIdx, 10) >= 2) {
+            payload.stack_parent_group = (targetType === 'horizontal')
+                ? ($('#selEditStackParentGroup').val() || '').trim()
+                : '';
+        }
+
         if (targetType === 'matrix') {
             payload.matrix_rows       = $('#inpEditMatrixRows').val().trim();
             payload.grid_header_label = $('#inpEditGridHeader').val().trim() || 'Sample / Label';
@@ -4368,6 +4656,7 @@ $(document).ready(function() {
                     if (window.currentRevision) {
                         if (res.new_kategori) window.currentRevision.kategori_form = res.new_kategori;
                         if (res.new_layout_mode) window.currentRevision.layout_mode = res.new_layout_mode;
+                        if (res.history_config !== undefined) window.currentRevision.history_config = res.history_config;
                     }
                     if (res.new_kategori === 'startup' || res.new_kategori === 'startup_horizontal') {
                         $('#fbStartupLayoutSelect').val(res.new_kategori);
@@ -4382,6 +4671,374 @@ $(document).ready(function() {
                 btn.prop('disabled', false).html('<i class="fas fa-check-circle me-1"></i> Terapkan Tipe Tabel');
                 console.error("Edit table type error:", xhr.responseText);
                 alert('Gagal mengubah tipe tabel! Cek Console.');
+            }
+        });
+    });
+
+    // ==========================================================
+    // FITUR PINDAH PARAMETER ANTAR TABEL (SATUAN / MASSAL)
+    // ==========================================================
+
+    let moveModalTablesCache = [];
+    let moveModalSourceTbl   = null;
+    let moveLastCheckedIdx   = null;
+
+    function getMoveTopSelectedIds() {
+        let ids = [];
+        $('#listMoveParamsChecklist .chk-move-param:checked:not(:disabled)').each(function() {
+            let v = parseInt($(this).val(), 10);
+            if (v > 0) ids.push(v);
+        });
+        return ids;
+    }
+
+    function getMoveAllAffectedIds() {
+        let set = new Set();
+        $('#listMoveParamsChecklist .chk-move-param:checked').each(function() {
+            let v = parseInt($(this).val(), 10);
+            if (v > 0) set.add(v);
+        });
+        return set;
+    }
+
+    function syncMoveCheckboxCascade() {
+        let items = $('#listMoveParamsChecklist .move-param-item');
+        // Reset status auto-cascade terlebih dahulu
+        items.each(function() {
+            let row = $(this);
+            let chk = row.find('.chk-move-param');
+            if (chk.data('auto-locked')) {
+                chk.prop('disabled', false).prop('checked', false).data('auto-locked', false);
+                row.removeClass('opacity-75 bg-info bg-opacity-10');
+                row.find('.badge-move-auto').addClass('d-none');
+            }
+        });
+
+        // Kunci keturunan dari setiap induk yang dicentang manual
+        let manualCheckedIds = new Set();
+        $('#listMoveParamsChecklist .chk-move-param:checked').each(function() {
+            manualCheckedIds.add(String($(this).val()));
+        });
+
+        items.each(function() {
+            let row = $(this);
+            let ancestors = String(row.attr('data-ancestors') || '').split(',').filter(Boolean);
+            let hasCheckedAnc = ancestors.some(function(aId) { return manualCheckedIds.has(aId); });
+            if (hasCheckedAnc) {
+                let chk = row.find('.chk-move-param');
+                chk.prop('checked', true).prop('disabled', true).data('auto-locked', true);
+                row.addClass('opacity-75 bg-info bg-opacity-10');
+                row.find('.badge-move-auto').removeClass('d-none');
+            }
+        });
+
+        let topIds = getMoveTopSelectedIds();
+        let allSet = getMoveAllAffectedIds();
+        let countLabel = topIds.length + ' dipilih' + (allSet.size > topIds.length ? (' (' + allSet.size + ' total item)') : '');
+        $('#badgeMoveSelectedCount').text(countLabel);
+        $('#btnSubmitMoveParams').prop('disabled', topIds.length === 0);
+
+        populateMoveTargetParents();
+        updateMoveParamsImpactInfo();
+    }
+
+    function populateMoveTargetParents() {
+        let targetVal = $('#selMoveTargetTable').val() || '';
+        let selParent = $('#selMoveTargetParent');
+        let prevVal   = selParent.val() || '';
+        selParent.empty();
+
+        if (targetVal === '__NEW__') {
+            selParent.append('<option value="">-- Jadikan Parameter Utama (Root) di Tabel Baru --</option>');
+            selParent.prop('disabled', true);
+            return;
+        }
+
+        selParent.prop('disabled', false);
+        let tNum = parseInt(targetVal, 10) || 1;
+        selParent.append('<option value="">-- Jadikan Parameter Utama (Root) di Tabel ' + tNum + ' --</option>');
+
+        let affectedSet = getMoveAllAffectedIds();
+        let tblObj = moveModalTablesCache.find(function(t) { return t.tableIndex === tNum; });
+        if (tblObj && tblObj.groups && tblObj.groups.length > 0) {
+            tblObj.groups.forEach(function(g) {
+                if (affectedSet.has(g.id)) return;
+                selParent.append($('<option>').val(String(g.id)).text('Di bawah grup: ' + g.path));
+            });
+        }
+
+        if (prevVal && selParent.find('option[value="' + prevVal + '"]').length > 0) {
+            selParent.val(prevVal);
+        }
+    }
+
+    function updateMoveParamsImpactInfo() {
+        let infoBox    = $('#boxMoveParamsImpact');
+        let topIds     = getMoveTopSelectedIds();
+        let allSet     = getMoveAllAffectedIds();
+        let targetVal  = $('#selMoveTargetTable').val() || '';
+        let targetPar  = $('#selMoveTargetParent').val() || '';
+        let srcTbl     = moveModalSourceTbl;
+
+        infoBox.removeClass('alert-info alert-warning alert-success alert-secondary');
+
+        if (topIds.length === 0) {
+            infoBox.addClass('alert-info').html(
+                '<i class="fas fa-info-circle me-1"></i> Centang minimal <b>1 parameter</b> di atas dan pilih tabel tujuan untuk melihat ringkasan pemindahan.'
+            );
+            return;
+        }
+
+        let isNew     = (targetVal === '__NEW__');
+        let targetObj = !isNew ? moveModalTablesCache.find(function(t) { return String(t.tableIndex) === String(targetVal); }) : null;
+        let srcType   = srcTbl ? srcTbl.type : 'horizontal';
+        let dstType   = targetObj ? targetObj.type : srcType;
+        let dstLabel  = isNew
+            ? ('<b>Tabel Baru (' + ($('#selMoveTargetTable option:selected').text() || 'Tabel Baru') + ')</b>')
+            : ('<b>Tabel ' + targetVal + (targetObj ? (': ' + $('<div>').text(targetObj.name).html()) : '') + '</b>');
+        let parNote   = targetPar
+            ? (' di dalam grup <b>' + $('<div>').text($('#selMoveTargetParent option:selected').text().replace(/^Di bawah grup:\s*/, '')).html() + '</b>')
+            : ' sebagai parameter utama (Root)';
+
+        let extraNotes = [];
+        let alertCls   = 'alert-success';
+
+        if (!isNew && targetObj && srcType !== dstType) {
+            if (dstType === 'matrix') {
+                extraNotes.push('Karena Tabel ' + targetVal + ' bertipe <b>Matriks 2D (' + targetObj.gridRows.length + ' baris)</b>, parameter yang dipindahkan akan otomatis disesuaikan menjadi baris matriks (' + $('<div>').text(targetObj.gridRows.join(', ')).html() + ').');
+                alertCls = 'alert-warning';
+            } else {
+                extraNotes.push('Karena Tabel ' + targetVal + ' bertipe <b>Mendatar (1 Baris)</b>, parameter Matriks yang dipindahkan akan otomatis diringkas menjadi 1 baris per kolom.');
+                alertCls = 'alert-warning';
+            }
+        } else if (isNew) {
+            extraNotes.push('Tipe, kode kolom DB (<code>parXXX</code>), batas Min/Max, dan struktur sub-parameter akan dipertahankan utuh 100% di tabel baru.');
+        } else {
+            extraNotes.push('Seluruh kode kolom DB (<code>parXXX</code>), rumus, dan batas Min/Max tetap dipertahankan utuh.');
+        }
+
+        // Cek apakah seluruh root di tabel asal terpilih semua
+        if (srcTbl && srcTbl.roots && srcTbl.roots.length > 0) {
+            let allSrcRootsMoved = srcTbl.roots.every(function(r) { return allSet.has(parseInt(r.id, 10)); });
+            if (allSrcRootsMoved && String(targetVal) !== String(srcTbl.tableIndex)) {
+                extraNotes.push('<b>Catatan:</b> Seluruh parameter di Tabel ' + srcTbl.tableIndex + ' ikut dipindahkan sehingga Tabel ' + srcTbl.tableIndex + ' akan kosong secara otomatis.');
+            }
+        }
+
+        let countText = '<b>' + topIds.length + ' blok parameter</b>' + (allSet.size > topIds.length ? (' (total <b>' + allSet.size + ' item</b> termasuk sub-parameter)') : '');
+        infoBox.addClass(alertCls).html(
+            '<i class="fas fa-share-square me-1"></i> Memindahkan ' + countText + ' ke ' + dstLabel + parNote + '. ' + extraNotes.join(' ')
+        );
+    }
+
+    $(document).on('click', '.btn-move-params-table', function() {
+        if (!currentRevisionId) {
+            alert('Pilih dan muat form terlebih dahulu!');
+            return;
+        }
+        let curKat = (window.currentRevision && window.currentRevision.kategori_form) ? String(window.currentRevision.kategori_form).toLowerCase() : '';
+        if (curKat === 'startup') {
+            alert('Form Startup Menurun (Vertikal) hanya mendukung 1 tabel. Ubah dulu tipe tabel ke Mendatar jika ingin membagi parameter ke beberapa tabel.');
+            return;
+        }
+
+        let btn     = $(this);
+        let srcIdx  = parseInt(btn.data('table-index') || '1', 10);
+        let summary = getExistingTablesSummary();
+        moveModalTablesCache = summary.tables;
+        moveModalSourceTbl   = summary.tables.find(function(t) { return t.tableIndex === srcIdx; }) || null;
+        moveLastCheckedIdx   = null;
+
+        if (!moveModalSourceTbl || !moveModalSourceTbl.roots || moveModalSourceTbl.roots.length === 0) {
+            alert('Tidak ada parameter pada Tabel ' + srcIdx + ' untuk dipindahkan.');
+            return;
+        }
+
+        $('#moveSourceTableIndex').val(srcIdx);
+        $('#lblMoveSourceTitle').text('Tabel ' + srcIdx);
+        $('#lblMoveSourceName').text('Tabel ' + srcIdx + ': ' + moveModalSourceTbl.name);
+        if (moveModalSourceTbl.type === 'matrix') {
+            $('#badgeMoveSourceType').attr('class', 'badge bg-info text-dark').text('Matriks 2D (' + moveModalSourceTbl.gridRows.length + ' Baris)');
+        } else {
+            $('#badgeMoveSourceType').attr('class', 'badge bg-secondary').text('Mendatar (1 Baris)');
+        }
+
+        // Bangun daftar checklist pohon parameter pada Tabel asal
+        let container = $('#listMoveParamsChecklist');
+        container.empty();
+        $('#inpFilterMoveParams').val('');
+
+        function countNonGridDescendants(node) {
+            let cnt = 0;
+            (node.children || []).forEach(function(ch) {
+                if (ch.posisi_grid) return;
+                cnt += 1 + countNonGridDescendants(ch);
+            });
+            return cnt;
+        }
+
+        function renderChecklistNodes(nodes, depth, ancestors) {
+            (nodes || []).forEach(function(n) {
+                if (n.posisi_grid) return;
+                let nid        = parseInt(n.id, 10);
+                let nonGridCh  = (n.children || []).filter(function(c) { return !c.posisi_grid; });
+                let descCount  = countNonGridDescendants(n);
+                let isGroup    = (nonGridCh.length > 0 && !n.matrix_config);
+                let colBadge   = '';
+                if (isGroup) {
+                    colBadge = '<span class="badge bg-secondary bg-opacity-75 ms-1" style="font-size:10px;">Grup &bull; ' + descCount + ' sub-item</span>';
+                } else if (n.kolom_db) {
+                    colBadge = '<span class="badge bg-light text-primary border ms-1 font-monospace" style="font-size:10px;">' + $('<div>').text(n.kolom_db).html() + '</span>';
+                } else if ((n.children || []).some(function(c) { return !!c.posisi_grid; })) {
+                    colBadge = '<span class="badge bg-info bg-opacity-25 text-dark border ms-1" style="font-size:10px;">Kolom Matriks</span>';
+                }
+
+                let padLeft = depth * 22;
+                let treePrefix = depth > 0 ? '<span class="text-muted me-1" style="font-size:11px;">&lfloor;</span>' : '';
+                let searchText = (String(n.nama_parameter || '') + ' ' + String(n.kolom_db || '')).toLowerCase();
+
+                let itemEl = $(
+                    '<div class="move-param-item d-flex align-items-center justify-content-between py-1 px-2 border-bottom bg-white rounded mb-1" ' +
+                    'data-id="' + nid + '" data-ancestors="' + ancestors.join(',') + '" data-search="' + $('<div>').text(searchText).html() + '" style="margin-left:' + padLeft + 'px;">' +
+                        '<div class="d-flex align-items-center flex-grow-1" style="min-width:0;">' +
+                            treePrefix +
+                            '<input class="form-check-input mt-0 me-2 chk-move-param" type="checkbox" value="' + nid + '" id="chkMoveParam_' + nid + '">' +
+                            '<label class="mb-0 small ' + (isGroup ? 'fw-bold text-dark' : 'text-dark') + ' text-truncate" for="chkMoveParam_' + nid + '" style="cursor:pointer;">' +
+                                $('<div>').text(n.nama_parameter || 'Parameter').html() +
+                            '</label>' +
+                            colBadge +
+                        '</div>' +
+                        '<span class="badge bg-info text-dark badge-move-auto d-none ms-2" style="font-size:10px;">ikut pindah otomatis</span>' +
+                    '</div>'
+                );
+                container.append(itemEl);
+
+                if (isGroup) {
+                    renderChecklistNodes(nonGridCh, depth + 1, ancestors.concat([String(nid)]));
+                }
+            });
+        }
+        renderChecklistNodes(moveModalSourceTbl.roots, 0, []);
+
+        // Bangun dropdown Tabel Tujuan (Tabel lain lebih dulu -> + Buat Tabel Baru -> Tabel asal sendiri di paling bawah)
+        let selTarget = $('#selMoveTargetTable');
+        selTarget.empty();
+        let otherTables = summary.tables.filter(function(t) { return t.tableIndex !== srcIdx; });
+        otherTables.forEach(function(t) {
+            let typeTag = (t.type === 'matrix') ? ('Matriks ' + t.gridRows.length + ' Baris') : 'Mendatar';
+            selTarget.append($('<option>').val(String(t.tableIndex)).text('Tabel ' + t.tableIndex + ': ' + t.name + ' (' + typeTag + ')'));
+        });
+        selTarget.append($('<option>').val('__NEW__').text('+ Buat Tabel Baru (Tabel ' + summary.nextNewTableIndex + ')'));
+        selTarget.append($('<option>').val(String(srcIdx)).text('Tetap di Tabel ' + srcIdx + ': ' + moveModalSourceTbl.name + ' (ubah grup induk)'));
+
+        // Default pilihan cerdas: pilih tabel lain pertama jika sudah multi-tabel, atau "+ Buat Tabel Baru" jika baru ada 1 tabel
+        if (otherTables.length > 0) {
+            selTarget.val(String(otherTables[0].tableIndex));
+        } else {
+            selTarget.val('__NEW__');
+        }
+
+        syncMoveCheckboxCascade();
+        $('#modalMoveParamsTable').modal('show');
+    });
+
+    $(document).on('click', '#listMoveParamsChecklist .chk-move-param', function(e) {
+        let enabledChks = $('#listMoveParamsChecklist .move-param-item:visible .chk-move-param:not(:disabled)');
+        let curIdx = enabledChks.index(this);
+        if (e.shiftKey && moveLastCheckedIdx !== null && moveLastCheckedIdx !== curIdx && curIdx >= 0) {
+            let start = Math.min(moveLastCheckedIdx, curIdx);
+            let end   = Math.max(moveLastCheckedIdx, curIdx);
+            let state = $(this).is(':checked');
+            enabledChks.slice(start, end + 1).prop('checked', state);
+        }
+        moveLastCheckedIdx = curIdx;
+        syncMoveCheckboxCascade();
+    });
+
+    $('#inpFilterMoveParams').on('input', function() {
+        let q = ($(this).val() || '').trim().toLowerCase();
+        $('#listMoveParamsChecklist .move-param-item').each(function() {
+            let txt = String($(this).attr('data-search') || '');
+            $(this).toggleClass('d-none', q !== '' && txt.indexOf(q) === -1);
+        });
+    });
+
+    $('#btnMoveSelectAll').on('click', function() {
+        $('#listMoveParamsChecklist .move-param-item:visible').each(function() {
+            let anc = String($(this).attr('data-ancestors') || '');
+            if (anc === '') {
+                $(this).find('.chk-move-param:not(:disabled)').prop('checked', true);
+            }
+        });
+        // Jika filter aktif sehingga hanya sub-item yang terlihat, centang item terlihat yang belum terkunci
+        if ($('#listMoveParamsChecklist .chk-move-param:checked').length === 0) {
+            $('#listMoveParamsChecklist .move-param-item:visible .chk-move-param:not(:disabled)').prop('checked', true);
+        }
+        syncMoveCheckboxCascade();
+    });
+
+    $('#btnMoveClearAll').on('click', function() {
+        $('#listMoveParamsChecklist .chk-move-param').prop('checked', false).prop('disabled', false).data('auto-locked', false);
+        moveLastCheckedIdx = null;
+        syncMoveCheckboxCascade();
+    });
+
+    $('#selMoveTargetTable').on('change', function() {
+        populateMoveTargetParents();
+        updateMoveParamsImpactInfo();
+    });
+
+    $('#selMoveTargetParent').on('change', function() {
+        updateMoveParamsImpactInfo();
+    });
+
+    $('#formMoveParamsTable').on('submit', function(e) {
+        e.preventDefault();
+        let topIds = getMoveTopSelectedIds();
+        if (topIds.length === 0) {
+            alert('Pilih minimal 1 parameter yang ingin dipindahkan!');
+            return;
+        }
+
+        let targetTbl = $('#selMoveTargetTable').val() || '';
+        let targetPar = $('#selMoveTargetParent').val() || '';
+        if (!targetTbl) {
+            alert('Pilih tabel tujuan terlebih dahulu!');
+            return;
+        }
+
+        let btn = $('#btnSubmitMoveParams');
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Memindahkan...');
+
+        $.ajax({
+            url: "<?= base_url('form-builder/move-params-table') ?>",
+            type: "POST",
+            data: {
+                revision_id: currentRevisionId,
+                source_table_index: $('#moveSourceTableIndex').val(),
+                param_ids: JSON.stringify(topIds),
+                target_table_index: targetTbl,
+                target_parent_id: targetPar
+            },
+            dataType: "json",
+            success: function(res) {
+                btn.prop('disabled', false).html('<i class="fas fa-share-square me-1"></i> Pindahkan Parameter');
+                if (res && res.status === 'success') {
+                    $('#modalMoveParamsTable').modal('hide');
+                    if (window.currentRevision) {
+                        if (res.new_layout_mode) window.currentRevision.layout_mode = res.new_layout_mode;
+                        if (res.history_config !== undefined) window.currentRevision.history_config = res.history_config;
+                    }
+                    alert(res.message);
+                    loadTableData(false, currentRevisionId);
+                } else {
+                    alert((res && res.message) ? res.message : 'Gagal memindahkan parameter.');
+                }
+            },
+            error: function(xhr) {
+                btn.prop('disabled', false).html('<i class="fas fa-share-square me-1"></i> Pindahkan Parameter');
+                console.error('Move params table error:', xhr.responseText);
+                alert('Gagal memindahkan parameter! Cek Console.');
             }
         });
     });

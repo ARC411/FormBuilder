@@ -341,9 +341,11 @@ class FormBuilder extends BaseController
     // 4. AJAX Save Tree (Simpan Rekursif Tanpa Batas Tingkat: Bapak -> Anak -> Cucu -> dst.)
     public function saveTreeParameter()
     {
-        $revisionId = (int)$this->request->getPost('revision_id');
-        $rootParent = $this->request->getPost('root_parent_id') ?: null;
-        $treeJson   = $this->request->getPost('tree_json');
+        $revisionId      = (int)$this->request->getPost('revision_id');
+        $rootParentRaw   = $this->request->getPost('root_parent_id');
+        $rootParent      = ($rootParentRaw !== null && $rootParentRaw !== '') ? (int)$rootParentRaw : null;
+        $rootTableIdxRaw = trim((string)($this->request->getPost('root_table_index') ?? ''));
+        $treeJson        = $this->request->getPost('tree_json');
 
         if (!$revisionId || empty($treeJson)) {
             return $this->response->setJSON(['status' => 'error', 'message' => 'Data parameter tidak lengkap!']);
@@ -359,56 +361,116 @@ class FormBuilder extends BaseController
             return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
         }
 
-        // Ambil daftar baris matriks KHUSUS untuk table_index yang sedang diedit (agar Tabel 1 Mendatar tidak ketularan baris matriks Tabel 2!)
+        // Ambil daftar seluruh parameter pada revisi ini untuk pemetaan table_index & deteksi matriks per tabel
         $allExisting   = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
         $katForm       = strtolower(trim((string)($revRow['kategori_form'] ?? 'production')));
-        $targetTblIdx  = !empty($treeData['table_index']) ? (int)$treeData['table_index'] : 0;
-        if ($targetTblIdx <= 0 && !empty($treeData['id'])) {
-            foreach ($allExisting as $exFind) {
-                if ((int)$exFind['id'] === (int)$treeData['id']) {
-                    $targetTblIdx = !empty($exFind['table_index']) ? (int)$exFind['table_index'] : 1;
-                    break;
+        $existingById  = [];
+        $maxTblIdx     = 1;
+        foreach ($allExisting as $exRow) {
+            $existingById[(int)$exRow['id']] = $exRow;
+            $tEx = !empty($exRow['table_index']) ? (int)$exRow['table_index'] : 1;
+            if ($tEx > $maxTblIdx) {
+                $maxTblIdx = $tEx;
+            }
+        }
+
+        // Jika ini adalah Edit pada node yang sudah ada, kumpulkan seluruh ID lama di bawah subtree (termasuk sel posisi_grid)
+        $editingNodeId        = !empty($treeData['id']) ? (int)$treeData['id'] : 0;
+        $oldTblIdx            = 0;
+        $oldSubtreeAllIds     = [];
+        $oldSubtreeGridRows   = [];
+        $oldSubtreeGridHeader = '';
+        $oldSubtreeHasSuffix  = false;
+        if ($editingNodeId > 0 && isset($existingById[$editingNodeId])) {
+            $oldTblIdx = !empty($existingById[$editingNodeId]['table_index']) ? (int)$existingById[$editingNodeId]['table_index'] : 1;
+            $this->collectSubtreeNonGridIds($editingNodeId, $allExisting, $oldSubtreeAllIds, true);
+            foreach ($oldSubtreeAllIds as $oldId) {
+                $exItem = $existingById[$oldId] ?? null;
+                if ($exItem && !empty($exItem['posisi_grid'])) {
+                    if (!in_array($exItem['posisi_grid'], $oldSubtreeGridRows, true)) {
+                        $oldSubtreeGridRows[] = $exItem['posisi_grid'];
+                    }
+                    if ($oldSubtreeGridHeader === '' && !empty($exItem['standar_nilai'])) {
+                        $oldSubtreeGridHeader = trim((string)$exItem['standar_nilai']);
+                    }
+                    if (!empty($exItem['kolom_db']) && preg_match('/^par\d+[a-z]$/i', (string)$exItem['kolom_db'])) {
+                        $oldSubtreeHasSuffix = true;
+                    }
                 }
             }
         }
-        if ($targetTblIdx <= 0 && !empty($rootParent)) {
-            foreach ($allExisting as $exFind) {
-                if ((int)$exFind['id'] === (int)$rootParent) {
-                    $targetTblIdx = !empty($exFind['table_index']) ? (int)$exFind['table_index'] : 1;
-                    break;
-                }
-            }
+
+        // Proteksi anti-siklus: jangan biarkan induk baru adalah node ini sendiri atau keturunannya
+        if ($rootParent && $editingNodeId > 0 && in_array($rootParent, $oldSubtreeAllIds, true)) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Induk tujuan tidak valid karena merupakan bagian dari parameter ini sendiri!'
+            ]);
         }
-        if ($targetTblIdx <= 0) {
+
+        // Tentukan table_index tujuan (Prioritas: induk baru -> dropdown lokasi tabel -> payload tree -> table_index lama -> 1)
+        $isCreatingNewTable = false;
+        $targetTblIdx       = 0;
+        if ($rootParent && isset($existingById[$rootParent])) {
+            $targetTblIdx = !empty($existingById[$rootParent]['table_index']) ? (int)$existingById[$rootParent]['table_index'] : 1;
+        } elseif ($rootTableIdxRaw === '__NEW__' && $katForm !== 'startup') {
+            $targetTblIdx       = $maxTblIdx + 1;
+            $isCreatingNewTable = true;
+        } elseif ($rootTableIdxRaw !== '' && is_numeric($rootTableIdxRaw) && (int)$rootTableIdxRaw > 0 && $katForm !== 'startup') {
+            $targetTblIdx = (int)$rootTableIdxRaw;
+        } elseif (!empty($treeData['table_index'])) {
+            $targetTblIdx = (int)$treeData['table_index'];
+        } elseif ($oldTblIdx > 0) {
+            $targetTblIdx = $oldTblIdx;
+        }
+        if ($targetTblIdx <= 0 || $katForm === 'startup') {
             $targetTblIdx = 1;
         }
 
-        $gridRows      = [];
-        $hasSuffixMode = false;
+        // Ambil daftar baris matriks KHUSUS untuk table_index tujuan
+        $gridRows        = [];
+        $gridHeaderLabel = '';
+        $hasSuffixMode   = false;
         if ($katForm !== 'startup') {
-            foreach ($allExisting as $ex) {
-                $exTblIdx = !empty($ex['table_index']) ? (int)$ex['table_index'] : 1;
-                if ($exTblIdx !== $targetTblIdx) {
-                    continue;
-                }
-                if (!empty($ex['posisi_grid'])) {
-                    if (!in_array($ex['posisi_grid'], $gridRows)) {
-                        $gridRows[] = $ex['posisi_grid'];
+            if ($isCreatingNewTable) {
+                // Jika memindahkan parameter ke tabel baru, pertahankan struktur matriks miliknya sendiri jika ada
+                $gridRows        = $oldSubtreeGridRows;
+                $gridHeaderLabel = $oldSubtreeGridHeader;
+                $hasSuffixMode   = $oldSubtreeHasSuffix;
+            } else {
+                $isMovingAcrossTable = ($editingNodeId > 0 && $oldTblIdx > 0 && $oldTblIdx !== $targetTblIdx);
+                foreach ($allExisting as $ex) {
+                    $exId     = (int)$ex['id'];
+                    $exTblIdx = !empty($ex['table_index']) ? (int)$ex['table_index'] : 1;
+                    if ($exTblIdx !== $targetTblIdx) {
+                        continue;
                     }
-                    if (!empty($ex['kolom_db']) && preg_match('/^par\d+[a-z]$/i', $ex['kolom_db'])) {
-                        $hasSuffixMode = true;
+                    if ($isMovingAcrossTable && in_array($exId, $oldSubtreeAllIds, true)) {
+                        continue;
+                    }
+                    if (!empty($ex['posisi_grid'])) {
+                        if (!in_array($ex['posisi_grid'], $gridRows, true)) {
+                            $gridRows[] = $ex['posisi_grid'];
+                        }
+                        if ($gridHeaderLabel === '' && !empty($ex['standar_nilai'])) {
+                            $gridHeaderLabel = trim((string)$ex['standar_nilai']);
+                        }
+                        if (!empty($ex['kolom_db']) && preg_match('/^par\d+[a-z]$/i', (string)$ex['kolom_db'])) {
+                            $hasSuffixMode = true;
+                        }
                     }
                 }
             }
         }
 
-        // Jika ini adalah Edit pada node yang sudah ada, kumpulkan semua ID lama di bawah subtree tersebut
-        // (untuk Sub-Matriks Startup, sertakan juga sel posisi_grid agar baris/kolom yang dihapus ikut bersih dari DB)
-        $keptIds = [];
+        // Jika ini adalah Edit pada node yang sudah ada, kumpulkan ID lama yang harus dibersihkan bila dihapus/dikonversi
+        // (termasuk sel posisi_grid jika Sub-Matriks Startup atau jika pindah dari tabel Matriks 2D ke tabel Mendatar 1 Baris)
+        $keptIds       = [];
         $oldSubtreeIds = [];
-        if (!empty($treeData['id'])) {
-            $includeGridChildren = ($katForm === 'startup' || !empty($treeData['matrix_config']));
-            $this->collectSubtreeNonGridIds((int)$treeData['id'], $allExisting, $oldSubtreeIds, $includeGridChildren);
+        $movedMatrixToHorizontal = ($editingNodeId > 0 && !empty($oldSubtreeGridRows) && empty($gridRows));
+        if ($editingNodeId > 0) {
+            $includeGridChildren = ($katForm === 'startup' || !empty($treeData['matrix_config']) || $movedMatrixToHorizontal);
+            $this->collectSubtreeNonGridIds($editingNodeId, $allExisting, $oldSubtreeIds, $includeGridChildren);
         }
 
         // Validasi anti-bentrok & proteksi kolom sistem kolom_db sebelum menyentuh database
@@ -441,16 +503,22 @@ class FormBuilder extends BaseController
         $seedUsed($treeData);
 
         try {
-            // Jalankan penyimpanan rekursif
-            $this->saveNodeRecursive($treeData, $revisionId, $rootParent, $keptIds, $gridRows, $hasSuffixMode);
+            // Jalankan penyimpanan rekursif dengan memaksakan table_index tujuan ke seluruh cabang subtree
+            $this->saveNodeRecursive($treeData, $revisionId, $rootParent, $keptIds, $gridRows, $hasSuffixMode, null, $targetTblIdx, $gridHeaderLabel);
         } catch (\RuntimeException $e) {
             return $this->response->setJSON(['status' => 'error', 'message' => $e->getMessage()]);
         }
 
-        // Hapus node yang dibuang oleh Admin saat di dalam modal
+        // Hapus node yang dibuang oleh Admin saat di dalam modal (atau sel grid lama jika pindah ke tabel Mendatar)
         $toDelete = array_diff($oldSubtreeIds, $keptIds);
         if (!empty($toDelete)) {
             $this->formParamModel->whereIn('id', $toDelete)->delete();
+        }
+
+        // Jika berpindah antar tabel, rapikan layout_mode dan konfigurasi stacked_tables untuk tabel asal jika jadi kosong
+        $movedAcrossTable = ($editingNodeId > 0 && $oldTblIdx > 0 && $oldTblIdx !== $targetTblIdx);
+        if ($movedAcrossTable) {
+            $this->refreshRevisionAfterTableChange($revisionId, $revRow, [$oldTblIdx]);
         }
 
         $procCode  = $revRow['process_code'] ?? '';
@@ -458,16 +526,20 @@ class FormBuilder extends BaseController
         $namaUtama = $treeData['nama_parameter'] ?? 'Parameter';
         $jmlAnak   = isset($treeData['children']) && is_array($treeData['children']) ? count($treeData['children']) : 0;
         $jenisAksi = !empty($treeData['id']) ? 'EDIT PARAMETER' : 'TAMBAH PARAMETER';
+        $moveNote  = $movedAcrossTable ? " (dipindah dari Tabel {$oldTblIdx} ke Tabel {$targetTblIdx})" : "";
 
         $this->catatLog(
             $jenisAksi,
-            "Menyimpan parameter '{$namaUtama}'" . ($jmlAnak > 0 ? " beserta {$jmlAnak} sub-parameter" : "") . " pada Revisi {$revNum}",
+            "Menyimpan parameter '{$namaUtama}'" . ($jmlAnak > 0 ? " beserta {$jmlAnak} sub-parameter" : "") . "{$moveNote} pada Revisi {$revNum}",
             $procCode
         );
 
         return $this->response->setJSON([
-            'status'  => 'success',
-            'message' => 'Struktur parameter berhasil disimpan!'
+            'status'             => 'success',
+            'target_table_index' => $targetTblIdx,
+            'message'            => $movedAcrossTable
+                ? "Parameter '{$namaUtama}' berhasil disimpan & dipindahkan ke Tabel {$targetTblIdx}!"
+                : 'Struktur parameter berhasil disimpan!'
         ]);
     }
 
@@ -619,7 +691,7 @@ class FormBuilder extends BaseController
         );
     }
 
-    private function saveNodeRecursive(array $node, int $revisionId, $parentId, array &$keptIds, array $gridRows, bool $hasSuffixMode, ?string $inheritedShiftRule = null)
+    private function saveNodeRecursive(array $node, int $revisionId, $parentId, array &$keptIds, array $gridRows, bool $hasSuffixMode, ?string $inheritedShiftRule = null, ?int $forcedTableIndex = null, string $gridHeaderLabel = '')
     {
         $nodeId      = !empty($node['id']) ? (int)$node['id'] : null;
         $children    = (!empty($node['children']) && is_array($node['children'])) ? $node['children'] : [];
@@ -628,7 +700,7 @@ class FormBuilder extends BaseController
         // Cek apakah node ini adalah Blok Sub-Matriks Menyamping (Multi-Kolom pada Startup Menurun)
         $subMatrixCfg = \App\Libraries\SubMatrixHelper::parseConfig($node);
         if ($subMatrixCfg !== null) {
-            $this->saveSubMatrixNode($node, $subMatrixCfg, $revisionId, $parentId, $keptIds, $inheritedShiftRule);
+            $this->saveSubMatrixNode($node, $subMatrixCfg, $revisionId, $parentId, $keptIds, $inheritedShiftRule, $forcedTableIndex);
             return;
         }
 
@@ -688,11 +760,15 @@ class FormBuilder extends BaseController
             $urutan = $last ? ((int)$last['urutan'] + 1) : 1;
         }
 
-        $tableIndex = !empty($node['table_index']) ? (int)$node['table_index'] : 1;
-        if ($parentId && empty($node['table_index'])) {
-            $parentRow = $this->formParamModel->find($parentId);
-            if ($parentRow && !empty($parentRow['table_index'])) {
-                $tableIndex = (int)$parentRow['table_index'];
+        if ($forcedTableIndex !== null && $forcedTableIndex > 0) {
+            $tableIndex = $forcedTableIndex;
+        } else {
+            $tableIndex = !empty($node['table_index']) ? (int)$node['table_index'] : 1;
+            if ($parentId && empty($node['table_index'])) {
+                $parentRow = $this->formParamModel->find($parentId);
+                if ($parentRow && !empty($parentRow['table_index'])) {
+                    $tableIndex = (int)$parentRow['table_index'];
+                }
             }
         }
 
@@ -745,7 +821,7 @@ class FormBuilder extends BaseController
 
         // Jika ini adalah kolom daun pada tabel Matriks Foregoing, sinkronkan pengaturan inputnya ke semua baris (X, Y, Z, θ)
         if ($isForegoingLeafColumn) {
-            $this->syncForegoingColumnCells($savedId, $revisionId, $node, $gridRows, $hasSuffixMode);
+            $this->syncForegoingColumnCells($savedId, $revisionId, $node, $gridRows, $hasSuffixMode, $gridHeaderLabel);
         }
 
         // Simpan anak-anak di bawahnya secara rekursif (Level 2 -> Level 3 -> Level 4 -> dst.)
@@ -753,7 +829,7 @@ class FormBuilder extends BaseController
             if (empty($childNode['urutan'])) {
                 $childNode['urutan'] = $idx + 1;
             }
-            $this->saveNodeRecursive($childNode, $revisionId, $savedId, $keptIds, $gridRows, $hasSuffixMode, $shiftRule);
+            $this->saveNodeRecursive($childNode, $revisionId, $savedId, $keptIds, $gridRows, $hasSuffixMode, $shiftRule, $tableIndex, $gridHeaderLabel);
         }
     }
 
@@ -761,7 +837,7 @@ class FormBuilder extends BaseController
      * Simpan Blok Sub-Matriks Menyamping (Induk dengan matrix_config -> Baris Sub-Item -> Sel per Kolom).
      * Otomatis mempertahankan ID & kolom_db lama saat mengedit agar histori operator tidak terputus.
      */
-    private function saveSubMatrixNode(array $node, array $cfg, int $revisionId, $parentId, array &$keptIds, ?string $inheritedShiftRule = null): void
+    private function saveSubMatrixNode(array $node, array $cfg, int $revisionId, $parentId, array &$keptIds, ?string $inheritedShiftRule = null, ?int $forcedTableIndex = null): void
     {
         $nodeId = !empty($node['id']) ? (int)$node['id'] : null;
         $urutan = !empty($node['urutan']) ? (int)$node['urutan'] : 0;
@@ -770,7 +846,9 @@ class FormBuilder extends BaseController
             $urutan = $last ? ((int)$last['urutan'] + 1) : 1;
         }
 
-        $tableIndex = !empty($node['table_index']) ? (int)$node['table_index'] : 1;
+        $tableIndex = ($forcedTableIndex !== null && $forcedTableIndex > 0)
+            ? $forcedTableIndex
+            : (!empty($node['table_index']) ? (int)$node['table_index'] : 1);
         $shiftRule  = strtolower(trim((string)($node['shift_rule'] ?? ($inheritedShiftRule ?? 'all'))));
         if (!in_array($shiftRule, ['all', 'shift_a', 'shift_ab', 'shift_bc'], true)) {
             $shiftRule = 'all';
@@ -934,7 +1012,7 @@ class FormBuilder extends BaseController
     }
 
     // Sinkronisasi pengaturan kolom header ke seluruh sel baris matriks Foregoing (X, Y, Z, θ)
-    private function syncForegoingColumnCells(int $headerLeafId, int $revisionId, array $colConfig, array $gridRows, bool $hasSuffixMode)
+    private function syncForegoingColumnCells(int $headerLeafId, int $revisionId, array $colConfig, array $gridRows, bool $hasSuffixMode, string $gridHeaderLabel = '')
     {
         $existingCells = $this->formParamModel
             ->where('revision_id', $revisionId)
@@ -943,7 +1021,7 @@ class FormBuilder extends BaseController
             ->findAll();
 
         $parentHeaderRow = $this->formParamModel->find($headerLeafId);
-        $headerTableIdx  = $parentHeaderRow['table_index'] ?? 1;
+        $headerTableIdx  = !empty($parentHeaderRow['table_index']) ? (int)$parentHeaderRow['table_index'] : 1;
 
         $cellMap = [];
         $baseParPrefix = null;
@@ -973,10 +1051,12 @@ class FormBuilder extends BaseController
         }
         $isRequired = (!$isReadonly && !empty($colConfig['is_required'])) ? 1 : 0;
 
+        $keptCellIds = [];
         foreach ($gridRows as $rIdx => $rLabel) {
             $suffix = chr(97 + $rIdx); // a, b, c, d...
             if (isset($cellMap[$rLabel])) {
-                $this->formParamModel->protect(false)->update($cellMap[$rLabel]['id'], [
+                $updCell = [
+                    'table_index'    => $headerTableIdx,
                     'tipe_input'     => $tipeInput,
                     'batas_min'      => $batasMin,
                     'batas_max'      => $batasMax,
@@ -984,10 +1064,16 @@ class FormBuilder extends BaseController
                     'is_readonly'    => $isReadonly,
                     'is_required'    => $isRequired,
                     'rumus_otomatis' => $rumusOtomatis,
-                ]);
+                    'urutan'         => $rIdx + 1,
+                ];
+                if ($gridHeaderLabel !== '') {
+                    $updCell['standar_nilai'] = $gridHeaderLabel;
+                }
+                $this->formParamModel->protect(false)->update($cellMap[$rLabel]['id'], $updCell);
+                $keptCellIds[] = (int)$cellMap[$rLabel]['id'];
             } else {
                 $newColDb = $baseParPrefix ? ($baseParPrefix . $suffix) : $this->generateNextParCode($revisionId);
-                $this->formParamModel->protect(false)->insert([
+                $insCell = [
                     'revision_id'    => $revisionId,
                     'parent_id'      => $headerLeafId,
                     'table_index'    => $headerTableIdx,
@@ -1002,7 +1088,19 @@ class FormBuilder extends BaseController
                     'rumus_otomatis' => $rumusOtomatis,
                     'posisi_grid'    => $rLabel,
                     'urutan'         => $rIdx + 1
-                ]);
+                ];
+                if ($gridHeaderLabel !== '') {
+                    $insCell['standar_nilai'] = $gridHeaderLabel;
+                }
+                $this->formParamModel->protect(false)->insert($insCell);
+                $keptCellIds[] = (int)$this->formParamModel->getInsertID();
+            }
+        }
+
+        // Bersihkan sel posisi_grid lama yang tidak lagi sesuai dengan daftar baris matriks tabel tujuan
+        foreach ($existingCells as $exC) {
+            if (!empty($exC['posisi_grid']) && !in_array((int)$exC['id'], $keptCellIds, true)) {
+                $this->formParamModel->delete((int)$exC['id']);
             }
         }
     }
@@ -1115,9 +1213,18 @@ class FormBuilder extends BaseController
             $decoded = $parsed;
         }
 
+        // Pertahankan konfigurasi stacked_tables yang sudah ada jika payload tidak mengirimkannya
+        $existingHc = !empty($revRow['history_config'])
+            ? (is_string($revRow['history_config']) ? json_decode($revRow['history_config'], true) : $revRow['history_config'])
+            : [];
+        if (!isset($decoded['stacked_tables']) && is_array($existingHc) && !empty($existingHc['stacked_tables'])) {
+            $decoded['stacked_tables'] = $existingHc['stacked_tables'];
+        }
+
         $normalized = \App\Libraries\StartupHistoryConfig::normalize($decoded);
         $mode       = $normalized['template_mode'] ?? 'default';
-        $saveJson   = ($mode === 'default') ? null : json_encode($normalized, JSON_UNESCAPED_UNICODE);
+        $hasStacked = !empty($normalized['stacked_tables']);
+        $saveJson   = ($mode === 'default' && !$hasStacked) ? null : json_encode($normalized, JSON_UNESCAPED_UNICODE);
 
         $this->formRevModel->protect(false)->update($revisionId, [
             'history_config' => $saveJson,
@@ -1326,6 +1433,24 @@ class FormBuilder extends BaseController
             ->where('table_index', $tableIndex)
             ->delete();
 
+        // Bersihkan konfigurasi lipat tabel (stacked_tables) untuk table_index yang baru dihapus
+        if (!empty($revRow['history_config'])) {
+            $hcCur = is_string($revRow['history_config'])
+                ? json_decode($revRow['history_config'], true)
+                : $revRow['history_config'];
+            if (is_array($hcCur) && isset($hcCur['stacked_tables'][(string)$tableIndex])) {
+                unset($hcCur['stacked_tables'][(string)$tableIndex]);
+                if (empty($hcCur['stacked_tables'])) {
+                    unset($hcCur['stacked_tables']);
+                }
+                $hcMode = $hcCur['template_mode'] ?? 'default';
+                $hcNew  = ($hcMode === 'default' && empty($hcCur['stacked_tables']))
+                    ? null
+                    : json_encode($hcCur, JSON_UNESCAPED_UNICODE);
+                $this->formRevModel->protect(false)->update($revisionId, ['history_config' => $hcNew]);
+            }
+        }
+
         $this->catatLog(
             'HAPUS TABEL',
             "Menghapus seluruh Tabel {$tableIndex} ({$count} parameter) pada Revisi " . ($revRow['revisi'] ?? '-'),
@@ -1350,6 +1475,9 @@ class FormBuilder extends BaseController
         $matrixRowsRaw   = $this->request->getPost('matrix_rows');
         $gridHeaderLabel = trim((string)$this->request->getPost('grid_header_label'));
         $colCodeMode     = strtolower(trim((string)$this->request->getPost('col_code_mode'))) ?: 'suffix';
+        $rawStackGroup   = $this->request->getPost('stack_parent_group');
+        $hasStackParam   = ($rawStackGroup !== null);
+        $stackGroupClean = trim((string)$rawStackGroup);
 
         if (!$revisionId || !in_array($targetType, ['horizontal', 'matrix', 'vertical'], true)) {
             return $this->response->setJSON([
@@ -1541,6 +1669,12 @@ class FormBuilder extends BaseController
         try {
             $newKategori   = $katForm;
             $newLayoutMode = $revRow['layout_mode'] ?? 'standard';
+            $hcCurrent     = !empty($revRow['history_config'])
+                ? (is_string($revRow['history_config']) ? json_decode($revRow['history_config'], true) : $revRow['history_config'])
+                : [];
+            if (!is_array($hcCurrent)) {
+                $hcCurrent = [];
+            }
 
             // Helper meratakan baris matriks menjadi 1 baris tunggal (dipakai oleh target 'horizontal' dan 'vertical')
             $flattenLeavesToSingleRow = function (array $leaves) use ($revisionId, $gridKidsByParent, $occupiedColsOutside): int {
@@ -1786,6 +1920,38 @@ class FormBuilder extends BaseController
                 ]);
             }
 
+            // Simpan / perbarui konfigurasi Lipat / Tumpuk Tabel (stacked_tables) di history_config JSON
+            $updatedHistCfg = $hcCurrent;
+            $needSaveHc     = false;
+            if ($targetType === 'vertical') {
+                if (!empty($updatedHistCfg['stacked_tables'])) {
+                    unset($updatedHistCfg['stacked_tables']);
+                    $needSaveHc = true;
+                }
+            } elseif ($tableIndex >= 2 && $hasStackParam) {
+                if (!isset($updatedHistCfg['stacked_tables']) || !is_array($updatedHistCfg['stacked_tables'])) {
+                    $updatedHistCfg['stacked_tables'] = [];
+                }
+                if ($stackGroupClean !== '') {
+                    $updatedHistCfg['stacked_tables'][(string)$tableIndex] = ['parent_group' => $stackGroupClean];
+                } else {
+                    unset($updatedHistCfg['stacked_tables'][(string)$tableIndex]);
+                }
+                if (empty($updatedHistCfg['stacked_tables'])) {
+                    unset($updatedHistCfg['stacked_tables']);
+                }
+                $needSaveHc = true;
+            }
+            if ($needSaveHc) {
+                $hcMode = $updatedHistCfg['template_mode'] ?? 'default';
+                $hcJson = ($hcMode === 'default' && empty($updatedHistCfg['stacked_tables']))
+                    ? null
+                    : json_encode($updatedHistCfg, JSON_UNESCAPED_UNICODE);
+                $this->formRevModel->protect(false)->update($revisionId, [
+                    'history_config' => $hcJson,
+                ]);
+            }
+
             if ($db->transStatus() === false) {
                 $db->transRollback();
                 return $this->response->setJSON([
@@ -1810,9 +1976,16 @@ class FormBuilder extends BaseController
         $oldLbl = $typeLabels[$oldType] ?? strtoupper($oldType);
         $newLbl = $typeLabels[$targetType] ?? strtoupper($targetType);
 
+        $stackMsgSuffix = '';
+        if ($tableIndex >= 2 && $targetType !== 'vertical' && $hasStackParam) {
+            $stackMsgSuffix = ($stackGroupClean !== '')
+                ? " & dilipat di bawah grup '{$stackGroupClean}' pada History/Excel/PDF"
+                : " (tampil sejajar normal pada History/Excel/PDF)";
+        }
+
         $this->catatLog(
             'EDIT TIPE TABEL',
-            "Mengubah tipe Tabel {$tableIndex} dari {$oldLbl} menjadi {$newLbl} pada Revisi " . ($revRow['revisi'] ?? '-'),
+            "Mengubah tipe Tabel {$tableIndex} dari {$oldLbl} menjadi {$newLbl}{$stackMsgSuffix} pada Revisi " . ($revRow['revisi'] ?? '-'),
             $revRow['process_code'] ?? ''
         );
 
@@ -1820,7 +1993,637 @@ class FormBuilder extends BaseController
             'status'          => 'success',
             'new_kategori'    => $newKategori,
             'new_layout_mode' => $newLayoutMode,
-            'message'         => "Tipe Tabel {$tableIndex} berhasil diubah menjadi {$newLbl} tanpa menghilangkan struktur parameter!"
+            'history_config'  => !empty($updatedHistCfg) ? $updatedHistCfg : null,
+            'message'         => "Tipe Tabel {$tableIndex} berhasil diubah menjadi {$newLbl}{$stackMsgSuffix}!"
+        ]);
+    }
+
+    /**
+     * Sinkronisasi ulang layout_mode dan pembersihan stacked_tables jika ada tabel asal yang menjadi kosong
+     * setelah parameter dipindahkan ke tabel lain.
+     */
+    private function refreshRevisionAfterTableChange(int $revisionId, array $revRow, array $sourceTableIndexes): array
+    {
+        $remainingAll = $this->formParamModel->where('revision_id', $revisionId)->findAll();
+
+        // Identifikasi ID milik Sub-Matriks Startup (bukan Matriks 2D reguler)
+        $childrenMap  = [];
+        $byId         = [];
+        foreach ($remainingAll as $r) {
+            $id = (int)$r['id'];
+            $byId[$id] = $r;
+            $pid = !empty($r['parent_id']) ? (int)$r['parent_id'] : 0;
+            $childrenMap[$pid][] = $id;
+        }
+        $subMatrixIds = [];
+        $markSubMatrix = function (int $nid) use (&$markSubMatrix, &$subMatrixIds, $childrenMap): void {
+            $subMatrixIds[$nid] = true;
+            foreach ($childrenMap[$nid] ?? [] as $cid) {
+                $markSubMatrix($cid);
+            }
+        };
+        foreach ($remainingAll as $r) {
+            if (!empty($r['matrix_config'])) {
+                $markSubMatrix((int)$r['id']);
+            }
+        }
+
+        $stillHasMatrix    = false;
+        $populatedTables   = [];
+        foreach ($remainingAll as $r) {
+            $tIdx = !empty($r['table_index']) ? (int)$r['table_index'] : 1;
+            $populatedTables[$tIdx] = true;
+            if (trim((string)($r['posisi_grid'] ?? '')) !== '' && empty($subMatrixIds[(int)$r['id']])) {
+                $stillHasMatrix = true;
+            }
+        }
+
+        $newLayoutMode = $stillHasMatrix ? 'matrix_grid' : 'standard';
+        $updatePayload = ['layout_mode' => $newLayoutMode];
+
+        // Bersihkan stacked_tables apabila tabel asal >= 2 sudah tidak punya parameter tersisa
+        $hcRaw = $revRow['history_config'] ?? null;
+        $hcArr = is_string($hcRaw) ? json_decode($hcRaw, true) : (is_array($hcRaw) ? $hcRaw : null);
+        $hcChanged = false;
+        if (is_array($hcArr) && !empty($hcArr['stacked_tables']) && is_array($hcArr['stacked_tables'])) {
+            foreach ($sourceTableIndexes as $srcIdx) {
+                $srcKey = (string)((int)$srcIdx);
+                if ((int)$srcIdx >= 2 && empty($populatedTables[(int)$srcIdx]) && isset($hcArr['stacked_tables'][$srcKey])) {
+                    unset($hcArr['stacked_tables'][$srcKey]);
+                    $hcChanged = true;
+                }
+            }
+            if ($hcChanged) {
+                if (empty($hcArr['stacked_tables'])) {
+                    unset($hcArr['stacked_tables']);
+                }
+                $hcMode = $hcArr['template_mode'] ?? 'default';
+                $updatePayload['history_config'] = ($hcMode === 'default' && empty($hcArr['stacked_tables']))
+                    ? null
+                    : json_encode($hcArr, JSON_UNESCAPED_UNICODE);
+            }
+        }
+
+        $this->formRevModel->protect(false)->update($revisionId, $updatePayload);
+
+        return [
+            'layout_mode'    => $newLayoutMode,
+            'history_config' => $hcChanged
+                ? (isset($updatePayload['history_config']) ? json_decode((string)$updatePayload['history_config'], true) : null)
+                : (is_array($hcArr) ? $hcArr : null),
+        ];
+    }
+
+    /**
+     * Pindahkan satu atau beberapa parameter (beserta seluruh cabang sub-parameter di bawahnya)
+     * dari satu tabel (misal Tabel 1) ke tabel lainnya (Tabel 2, Tabel 3, atau "+ Buat Tabel Baru").
+     * Mendukung adaptasi cerdas lintas tipe tabel (Mendatar 1 Baris <-> Matriks Grid 2D) tanpa bentrok kolom_db.
+     */
+    public function moveParamsToTable()
+    {
+        $revisionId      = (int)$this->request->getPost('revision_id');
+        $rawParamIds     = $this->request->getPost('param_ids');
+        $targetTableRaw  = trim((string)($this->request->getPost('target_table_index') ?? ''));
+        $targetParentRaw = $this->request->getPost('target_parent_id');
+        $targetParentId  = ($targetParentRaw !== null && $targetParentRaw !== '') ? (int)$targetParentRaw : null;
+
+        if (!$revisionId) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Revision ID tidak valid!']);
+        }
+
+        $revRow = $this->formRevModel->find($revisionId);
+        if (!$revRow) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
+        }
+
+        $katForm = strtolower(trim((string)($revRow['kategori_form'] ?? 'production')));
+        if ($katForm === 'startup') {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Form Startup Menurun (Vertikal) hanya mendukung 1 tabel. Ubah dulu tipe tabel menjadi Mendatar jika ingin memisahkan ke beberapa tabel.'
+            ]);
+        }
+
+        // Parsing daftar param_ids (mendukung array, JSON string, atau comma-separated)
+        $parsedIds = [];
+        if (is_array($rawParamIds)) {
+            $parsedIds = $rawParamIds;
+        } elseif (is_string($rawParamIds) && trim($rawParamIds) !== '') {
+            $decoded = json_decode($rawParamIds, true);
+            $parsedIds = is_array($decoded) ? $decoded : explode(',', $rawParamIds);
+        }
+        $selectedIds = [];
+        foreach ($parsedIds as $pidVal) {
+            $idInt = (int)$pidVal;
+            if ($idInt > 0 && !in_array($idInt, $selectedIds, true)) {
+                $selectedIds[] = $idInt;
+            }
+        }
+        if (empty($selectedIds)) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Pilih minimal 1 parameter yang ingin dipindahkan!']);
+        }
+
+        $allParams = $this->formParamModel
+            ->where('revision_id', $revisionId)
+            ->orderBy('urutan', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->findAll();
+
+        if (empty($allParams)) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Belum ada parameter pada revisi ini!']);
+        }
+
+        // Bangun peta relasi pohon & identifikasi blok Sub-Matriks
+        $byId                    = [];
+        $allChildrenByParent     = [];
+        $nonGridChildrenByParent = [];
+        $gridKidsByParent        = [];
+        $maxTblIdx               = 1;
+
+        foreach ($allParams as $row) {
+            $id  = (int)$row['id'];
+            $pid = !empty($row['parent_id']) ? (int)$row['parent_id'] : 0;
+            $tEx = !empty($row['table_index']) ? (int)$row['table_index'] : 1;
+            if ($tEx > $maxTblIdx) {
+                $maxTblIdx = $tEx;
+            }
+            $byId[$id] = $row;
+            $allChildrenByParent[$pid][] = $row;
+            if (trim((string)($row['posisi_grid'] ?? '')) !== '') {
+                $gridKidsByParent[$pid][] = $row;
+            } else {
+                $nonGridChildrenByParent[$pid][] = $row;
+            }
+        }
+
+        $subMatrixIds = [];
+        $markSubMatrix = function (int $nid) use (&$markSubMatrix, &$subMatrixIds, $allChildrenByParent): void {
+            $subMatrixIds[$nid] = true;
+            foreach ($allChildrenByParent[$nid] ?? [] as $ch) {
+                $markSubMatrix((int)$ch['id']);
+            }
+        };
+        foreach ($allParams as $row) {
+            if (!empty($row['matrix_config'])) {
+                $markSubMatrix((int)$row['id']);
+            }
+        }
+
+        // Saring hanya ID valid non-grid pada revisi ini
+        $validSelected = [];
+        foreach ($selectedIds as $sid) {
+            if (!isset($byId[$sid])) {
+                continue;
+            }
+            if (trim((string)($byId[$sid]['posisi_grid'] ?? '')) !== '') {
+                continue;
+            }
+            $validSelected[] = $sid;
+        }
+        if (empty($validSelected)) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Parameter yang dipilih tidak ditemukan pada revisi ini!']);
+        }
+
+        // Deduplikasi ancestor/descendant: jika induk & anak sama-sama dicentang, cukup pindahkan induknya (anak ikut otomatis)
+        $validSelectedSet = array_flip($validSelected);
+        $topSelectedIds   = [];
+        foreach ($validSelected as $sid) {
+            $hasSelectedAncestor = false;
+            $cursor = !empty($byId[$sid]['parent_id']) ? (int)$byId[$sid]['parent_id'] : 0;
+            $guard  = 0;
+            while ($cursor > 0 && isset($byId[$cursor]) && $guard < 60) {
+                if (isset($validSelectedSet[$cursor])) {
+                    $hasSelectedAncestor = true;
+                    break;
+                }
+                $cursor = !empty($byId[$cursor]['parent_id']) ? (int)$byId[$cursor]['parent_id'] : 0;
+                $guard++;
+            }
+            if (!$hasSelectedAncestor) {
+                $topSelectedIds[] = $sid;
+            }
+        }
+
+        // Kumpulkan seluruh ID subtree (termasuk anak, cucu, dan sel posisi_grid)
+        $allMovedIds      = [];
+        $allMovedSet      = [];
+        $movedSourceTables = [];
+        $collectAll = function (int $nid) use (&$collectAll, &$allMovedIds, &$allMovedSet, &$movedSourceTables, $byId, $allChildrenByParent): void {
+            if (isset($allMovedSet[$nid])) {
+                return;
+            }
+            $allMovedSet[$nid] = true;
+            $allMovedIds[]     = $nid;
+            $tSrc = !empty($byId[$nid]['table_index']) ? (int)$byId[$nid]['table_index'] : 1;
+            $movedSourceTables[$tSrc] = true;
+            foreach ($allChildrenByParent[$nid] ?? [] as $ch) {
+                $collectAll((int)$ch['id']);
+            }
+        };
+        foreach ($topSelectedIds as $topId) {
+            $collectAll($topId);
+        }
+
+        // Tentukan tabel tujuan & validasi induk tujuan (jika dipilih)
+        $isBrandNewTable = false;
+        $targetTableIdx  = 0;
+        if ($targetParentId !== null && $targetParentId > 0) {
+            if (!isset($byId[$targetParentId]) || trim((string)($byId[$targetParentId]['posisi_grid'] ?? '')) !== '') {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Grup induk tujuan tidak ditemukan!']);
+            }
+            if (isset($allMovedSet[$targetParentId])) {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Induk tujuan tidak boleh berasal dari parameter yang sedang dipindahkan atau sub-parameternya!']);
+            }
+            if (!empty($subMatrixIds[$targetParentId])) {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Tidak dapat memindahkan parameter ke dalam blok Sub-Matriks!']);
+            }
+            $tpRow = $byId[$targetParentId];
+            $tpHasColDb = trim((string)($tpRow['kolom_db'] ?? '')) !== '';
+            $tpHasGrid  = !empty($gridKidsByParent[$targetParentId]);
+            if ($tpHasColDb || $tpHasGrid) {
+                return $this->response->setJSON([
+                    'status'  => 'error',
+                    'message' => "Parameter '{$tpRow['nama_parameter']}' adalah kolom input langsung, bukan Grup Header. Pilih Grup Header atau Root Tabel sebagai tujuan."
+                ]);
+            }
+            $targetTableIdx = !empty($tpRow['table_index']) ? (int)$tpRow['table_index'] : 1;
+        } else {
+            $targetParentId = null;
+            if ($targetTableRaw === '__NEW__') {
+                $isBrandNewTable = true;
+                $targetTableIdx  = $maxTblIdx + 1;
+            } elseif ($targetTableRaw !== '' && is_numeric($targetTableRaw) && (int)$targetTableRaw >= 1) {
+                $targetTableIdx = (int)$targetTableRaw;
+            } else {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Pilih tabel tujuan yang valid!']);
+            }
+        }
+
+        // Cegah no-op jika semua parameter terpilih sudah berada di tabel & induk tujuan yang sama
+        $allAlreadyAtTarget = true;
+        foreach ($topSelectedIds as $topId) {
+            $curT = !empty($byId[$topId]['table_index']) ? (int)$byId[$topId]['table_index'] : 1;
+            $curP = !empty($byId[$topId]['parent_id']) ? (int)$byId[$topId]['parent_id'] : null;
+            if ($curT !== $targetTableIdx || $curP !== $targetParentId) {
+                $allAlreadyAtTarget = false;
+                break;
+            }
+        }
+        if ($allAlreadyAtTarget) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Semua parameter yang dipilih sudah berada di tabel dan posisi induk tujuan tersebut.'
+            ]);
+        }
+
+        // Analisa tipe tabel tujuan (hanya dari parameter yang BUKAN sedang dipindahkan)
+        $targetExistingParams = [];
+        $targetGridRows       = [];
+        $targetGridHeader     = '';
+        $targetHasSuffixMode  = false;
+        $occupiedColsOutside  = [];
+        $occupiedBaseOutside  = [];
+
+        foreach ($allParams as $row) {
+            $id = (int)$row['id'];
+            if (isset($allMovedSet[$id])) {
+                continue;
+            }
+            $colNorm = $this->normalizeKolomDb((string)($row['kolom_db'] ?? ''));
+            if ($colNorm !== '') {
+                $occupiedColsOutside[$colNorm] = true;
+                if (preg_match('/^(par\d+)[a-z]?$/i', $colNorm, $mB)) {
+                    $occupiedBaseOutside[strtolower($mB[1])] = true;
+                }
+            }
+            $tEx = !empty($row['table_index']) ? (int)$row['table_index'] : 1;
+            if ($tEx === $targetTableIdx) {
+                $targetExistingParams[] = $row;
+                if (trim((string)($row['posisi_grid'] ?? '')) !== '' && empty($subMatrixIds[$id])) {
+                    $gLbl = trim((string)$row['posisi_grid']);
+                    if (!in_array($gLbl, $targetGridRows, true)) {
+                        $targetGridRows[] = $gLbl;
+                    }
+                    if ($targetGridHeader === '' && trim((string)($row['standar_nilai'] ?? '')) !== '') {
+                        $targetGridHeader = trim((string)$row['standar_nilai']);
+                    }
+                    if (!empty($row['kolom_db']) && preg_match('/^par\d+[a-z]$/i', trim((string)$row['kolom_db']))) {
+                        $targetHasSuffixMode = true;
+                    }
+                }
+            }
+        }
+        if ($targetGridHeader === '') {
+            $targetGridHeader = ($katForm === 'foregoing') ? 'Pos' : 'Sample / Label';
+        }
+
+        // Identifikasi kolom daun pada subtree yang dipindahkan (non-grid, non-submatrix, tanpa anak non-grid)
+        $movedHeaderLeaves = [];
+        $movedHasMatrix    = false;
+        $collectMovedLeaves = function (int $nid) use (&$collectMovedLeaves, &$movedHeaderLeaves, &$movedHasMatrix, $byId, $nonGridChildrenByParent, $gridKidsByParent, $subMatrixIds): void {
+            if (!isset($byId[$nid]) || !empty($subMatrixIds[$nid])) {
+                return;
+            }
+            $row = $byId[$nid];
+            if (trim((string)($row['posisi_grid'] ?? '')) !== '') {
+                return;
+            }
+            $kids = $nonGridChildrenByParent[$nid] ?? [];
+            if (!empty($kids)) {
+                foreach ($kids as $ch) {
+                    $collectMovedLeaves((int)$ch['id']);
+                }
+            } else {
+                $movedHeaderLeaves[] = $row;
+                if (!empty($gridKidsByParent[$nid])) {
+                    $movedHasMatrix = true;
+                }
+            }
+        };
+        foreach ($topSelectedIds as $topId) {
+            $collectMovedLeaves($topId);
+        }
+
+        // Tentukan urutan berikutnya pada lokasi tujuan
+        $maxUrutanAtTarget = 0;
+        foreach ($targetExistingParams as $te) {
+            $tePid = !empty($te['parent_id']) ? (int)$te['parent_id'] : null;
+            if ($tePid === $targetParentId && trim((string)($te['posisi_grid'] ?? '')) === '') {
+                $u = (int)($te['urutan'] ?? 0);
+                if ($u > $maxUrutanAtTarget) {
+                    $maxUrutanAtTarget = $u;
+                }
+            }
+        }
+
+        $this->allocatedParNums = [];
+        $adaptedMode = 'none';
+
+        $db = \Config\Database::connect();
+        $db->transBegin();
+        try {
+            // 1. Pindahkan node-node utama terpilih ke tabel & induk tujuan
+            $nextUrutan = $maxUrutanAtTarget + 1;
+            foreach ($topSelectedIds as $topId) {
+                $this->formParamModel->protect(false)->update($topId, [
+                    'parent_id'   => $targetParentId,
+                    'table_index' => $targetTableIdx,
+                    'urutan'      => $nextUrutan++,
+                ]);
+            }
+
+            // 2. Perbarui table_index seluruh keturunan (anak, cucu, sel grid) secara serentak
+            $descendantIds = array_values(array_diff($allMovedIds, $topSelectedIds));
+            if (!empty($descendantIds)) {
+                $this->formParamModel->protect(false)
+                    ->whereIn('id', $descendantIds)
+                    ->set(['table_index' => $targetTableIdx])
+                    ->update();
+            }
+
+            // 3. Adaptasi cerdas lintas tipe tabel (hanya jika pindah ke tabel eksisting yang sudah berisi parameter!)
+            if (!$isBrandNewTable && !empty($targetExistingParams) && !empty($movedHeaderLeaves)) {
+                if (!empty($targetGridRows)) {
+                    // Tujuan adalah Matriks Grid 2D -> selaraskan baris posisi_grid daun yang dipindahkan
+                    $colCodeMode   = $targetHasSuffixMode ? 'suffix' : 'sequential';
+                    $usedBasePars  = $occupiedBaseOutside;
+                    $usedExactCols = $occupiedColsOutside;
+                    $anyConverted  = false;
+
+                    foreach ($movedHeaderLeaves as $leafIdx => $leaf) {
+                        $leafId       = (int)$leaf['id'];
+                        $existingKids = $gridKidsByParent[$leafId] ?? [];
+                        $isPureStatic = (($leaf['tipe_input'] ?? '') === 'header_only' && trim((string)($leaf['kolom_db'] ?? '')) === '' && empty($existingKids));
+                        if ($isPureStatic) {
+                            continue;
+                        }
+
+                        // Cek apakah leaf ini sudah persis sama baris matriksnya dengan tabel tujuan
+                        $existingRowNames = array_map(static fn($ek) => trim((string)$ek['posisi_grid']), $existingKids);
+                        if (!empty($existingKids) && $existingRowNames === $targetGridRows) {
+                            foreach ($existingKids as $ek) {
+                                $this->formParamModel->protect(false)->update((int)$ek['id'], [
+                                    'table_index'   => $targetTableIdx,
+                                    'standar_nilai' => $targetGridHeader,
+                                ]);
+                                $ekCol = $this->normalizeKolomDb((string)($ek['kolom_db'] ?? ''));
+                                if ($ekCol !== '') {
+                                    $usedExactCols[$ekCol] = true;
+                                    if (preg_match('/^(par\d+)[a-z]?$/i', $ekCol, $mB)) {
+                                        $usedBasePars[strtolower($mB[1])] = true;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+
+                        $anyConverted  = true;
+                        $existingByKey = [];
+                        foreach ($existingKids as $ek) {
+                            $existingByKey[strtolower(trim((string)$ek['posisi_grid']))] = $ek;
+                        }
+                        $tpl = $existingKids[0] ?? $leaf;
+
+                        $basePar = '';
+                        if ($colCodeMode === 'suffix') {
+                            foreach ($existingKids as $ek) {
+                                if (!empty($ek['kolom_db']) && preg_match('/^(par\d+)[a-z]?$/i', trim((string)$ek['kolom_db']), $mBp)) {
+                                    $basePar = $this->normalizeKolomDb($mBp[1]);
+                                    break;
+                                }
+                            }
+                            if ($basePar === '' && !empty($leaf['kolom_db']) && preg_match('/^(par\d+)[a-z]?$/i', trim((string)$leaf['kolom_db']), $mBp)) {
+                                $basePar = $this->normalizeKolomDb($mBp[1]);
+                            }
+                            if ($basePar === '' || isset($usedBasePars[$basePar])) {
+                                $basePar = $this->generateNextParCode($revisionId);
+                            }
+                            $usedBasePars[$basePar] = true;
+                            if (preg_match('/^par(\d+)/i', $basePar, $mNum)) {
+                                $this->allocatedParNums[] = (int)$mNum[1];
+                            }
+                        }
+
+                        $keptKidIds = [];
+                        foreach ($targetGridRows as $rIdx => $rowName) {
+                            $rKey     = strtolower($rowName);
+                            $existRow = $existingByKey[$rKey] ?? null;
+
+                            if ($colCodeMode === 'suffix') {
+                                $cellColDb = $basePar . chr(97 + $rIdx);
+                            } else {
+                                $candSeq = '';
+                                if ($existRow && !empty($existRow['kolom_db']) && !preg_match('/^par\d+[a-z]$/i', trim((string)$existRow['kolom_db']))) {
+                                    $candSeq = $this->normalizeKolomDb((string)$existRow['kolom_db']);
+                                } elseif ($rIdx === 0 && !empty($leaf['kolom_db']) && !preg_match('/^par\d+[a-z]$/i', trim((string)$leaf['kolom_db']))) {
+                                    $candSeq = $this->normalizeKolomDb((string)$leaf['kolom_db']);
+                                }
+                                if ($candSeq === '' || isset($usedExactCols[$candSeq])) {
+                                    $candSeq = $this->generateNextParCode($revisionId);
+                                }
+                                $cellColDb = $candSeq;
+                            }
+                            $usedExactCols[strtolower($cellColDb)] = true;
+                            $urutanCell = 1000 + ($leafIdx * 100) + $rIdx;
+
+                            if ($existRow) {
+                                $this->formParamModel->protect(false)->update((int)$existRow['id'], [
+                                    'table_index'    => $targetTableIdx,
+                                    'nama_parameter' => $rowName,
+                                    'posisi_grid'    => $rowName,
+                                    'standar_nilai'  => $targetGridHeader,
+                                    'kolom_db'       => $cellColDb,
+                                    'urutan'         => $urutanCell,
+                                ]);
+                                $keptKidIds[] = (int)$existRow['id'];
+                            } else {
+                                $this->formParamModel->protect(false)->insert([
+                                    'revision_id'     => $revisionId,
+                                    'parent_id'       => $leafId,
+                                    'table_index'     => $targetTableIdx,
+                                    'nama_parameter'  => $rowName,
+                                    'posisi_grid'     => $rowName,
+                                    'standar_nilai'   => $targetGridHeader,
+                                    'kolom_db'        => $cellColDb,
+                                    'tipe_input'      => !empty($tpl['tipe_input']) && $tpl['tipe_input'] !== 'header_only' ? $tpl['tipe_input'] : 'number',
+                                    'batas_min'       => $tpl['batas_min'] ?? null,
+                                    'batas_max'       => $tpl['batas_max'] ?? null,
+                                    'satuan_opsi'     => $tpl['satuan_opsi'] ?? null,
+                                    'is_readonly'     => (int)($tpl['is_readonly'] ?? 0),
+                                    'is_required'     => (int)($tpl['is_required'] ?? 0),
+                                    'is_exclusive'    => (int)($tpl['is_exclusive'] ?? 0),
+                                    'rumus_otomatis'  => $tpl['rumus_otomatis'] ?? null,
+                                    'opsi_dropdown'   => $tpl['opsi_dropdown'] ?? null,
+                                    'step_value'      => !empty($tpl['step_value']) ? $tpl['step_value'] : 'any',
+                                    'rentang_ganda'   => $tpl['rentang_ganda'] ?? null,
+                                    'target_evaluasi' => $tpl['target_evaluasi'] ?? null,
+                                    'shift_rule'      => $tpl['shift_rule'] ?? null,
+                                    'urutan'          => $urutanCell,
+                                ]);
+                                $keptKidIds[] = (int)$this->formParamModel->getInsertID();
+                            }
+                        }
+
+                        foreach ($existingKids as $ek) {
+                            if (!in_array((int)$ek['id'], $keptKidIds, true)) {
+                                $this->formParamModel->delete((int)$ek['id']);
+                            }
+                        }
+
+                        $this->formParamModel->protect(false)->update($leafId, [
+                            'kolom_db'       => null,
+                            'tipe_input'     => null,
+                            'batas_min'      => null,
+                            'batas_max'      => null,
+                            'rumus_otomatis' => null,
+                            'is_readonly'    => 0,
+                            'is_required'    => 0,
+                        ]);
+                    }
+                    if ($anyConverted) {
+                        $adaptedMode = 'to_matrix';
+                    }
+                } elseif ($movedHasMatrix) {
+                    // Tujuan adalah Mendatar 1 Baris, sedangkan parameter yang dipindahkan berasal dari Matriks 2D -> ringkas ke 1 baris
+                    $usedColsNow = $occupiedColsOutside;
+                    foreach ($movedHeaderLeaves as $leaf) {
+                        $leafId   = (int)$leaf['id'];
+                        $gridKids = $gridKidsByParent[$leafId] ?? [];
+                        if (empty($gridKids)) {
+                            $existingCol = $this->normalizeKolomDb((string)($leaf['kolom_db'] ?? ''));
+                            if ($existingCol !== '') {
+                                $usedColsNow[$existingCol] = true;
+                            }
+                            continue;
+                        }
+
+                        $tpl = $gridKids[0];
+                        $candidateCol = trim((string)($tpl['kolom_db'] ?? ''));
+                        if (preg_match('/^(par\d+)[a-z]$/i', $candidateCol, $mClean)) {
+                            $candidateCol = $this->normalizeKolomDb($mClean[1]);
+                        } else {
+                            $candidateCol = $this->normalizeKolomDb($candidateCol);
+                        }
+                        if ($candidateCol === '' || isset($usedColsNow[$candidateCol])) {
+                            $candidateCol = $this->generateNextParCode($revisionId);
+                        }
+                        $usedColsNow[$candidateCol] = true;
+
+                        $this->formParamModel->protect(false)->update($leafId, [
+                            'kolom_db'        => $candidateCol,
+                            'tipe_input'      => !empty($tpl['tipe_input']) ? $tpl['tipe_input'] : 'number',
+                            'batas_min'       => $tpl['batas_min'] ?? null,
+                            'batas_max'       => $tpl['batas_max'] ?? null,
+                            'satuan_opsi'     => $tpl['satuan_opsi'] ?? null,
+                            'is_readonly'     => (int)($tpl['is_readonly'] ?? 0),
+                            'is_required'     => (int)($tpl['is_required'] ?? 0),
+                            'is_exclusive'    => (int)($tpl['is_exclusive'] ?? 0),
+                            'rumus_otomatis'  => $tpl['rumus_otomatis'] ?? null,
+                            'opsi_dropdown'   => $tpl['opsi_dropdown'] ?? null,
+                            'step_value'      => !empty($tpl['step_value']) ? $tpl['step_value'] : 'any',
+                            'rentang_ganda'   => $tpl['rentang_ganda'] ?? null,
+                            'target_evaluasi' => $tpl['target_evaluasi'] ?? null,
+                            'shift_rule'      => $tpl['shift_rule'] ?? null,
+                        ]);
+
+                        $kidIds = array_map(static fn($k) => (int)$k['id'], $gridKids);
+                        $this->formParamModel->whereIn('id', $kidIds)->delete();
+                    }
+                    $adaptedMode = 'to_horizontal';
+                }
+            }
+
+            // 4. Perbarui layout_mode & bersihkan stacked_tables untuk tabel asal yang kini kosong
+            $refreshInfo = $this->refreshRevisionAfterTableChange($revisionId, $revRow, array_keys($movedSourceTables));
+
+            if ($db->transStatus() === false) {
+                $db->transRollback();
+                return $this->response->setJSON([
+                    'status'  => 'error',
+                    'message' => 'Transaksi database gagal saat memindahkan parameter.'
+                ]);
+            }
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Gagal memindahkan parameter: ' . $e->getMessage()
+            ]);
+        }
+
+        $movedNames = array_map(static fn($id) => $byId[$id]['nama_parameter'] ?? ('ID ' . $id), $topSelectedIds);
+        $previewNames = implode(', ', array_slice($movedNames, 0, 5));
+        if (count($movedNames) > 5) {
+            $previewNames .= ' (+' . (count($movedNames) - 5) . ' lainnya)';
+        }
+
+        $targetDesc = "Tabel {$targetTableIdx}" . ($isBrandNewTable ? ' (Tabel Baru)' : '');
+        if ($targetParentId && isset($byId[$targetParentId])) {
+            $targetDesc .= " di bawah grup '{$byId[$targetParentId]['nama_parameter']}'";
+        }
+        $adaptNote = '';
+        if ($adaptedMode === 'to_matrix') {
+            $adaptNote = ' & otomatis disesuaikan menjadi Matriks 2D (' . count($targetGridRows) . ' baris)';
+        } elseif ($adaptedMode === 'to_horizontal') {
+            $adaptNote = ' & otomatis diringkas menjadi Mendatar (1 Baris)';
+        }
+
+        $this->catatLog(
+            'PINDAH PARAMETER ANTAR TABEL',
+            "Memindahkan " . count($topSelectedIds) . " parameter ({$previewNames}) ke {$targetDesc}{$adaptNote} pada Revisi " . ($revRow['revisi'] ?? '-'),
+            $revRow['process_code'] ?? ''
+        );
+
+        return $this->response->setJSON([
+            'status'             => 'success',
+            'moved_count'        => count($topSelectedIds),
+            'total_nodes_moved'  => count($allMovedIds),
+            'target_table_index' => $targetTableIdx,
+            'adapted_mode'       => $adaptedMode,
+            'new_layout_mode'    => $refreshInfo['layout_mode'] ?? ($revRow['layout_mode'] ?? 'standard'),
+            'history_config'     => $refreshInfo['history_config'] ?? null,
+            'message'            => count($topSelectedIds) . " parameter berhasil dipindahkan ke {$targetDesc}{$adaptNote}!"
         ]);
     }
 

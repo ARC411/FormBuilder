@@ -1419,6 +1419,450 @@ $histHandledSop = false;
         <!-- TABEL HISTORY 2 & 3: STARTUP MENDATAR, PRODUCTION, & FOREGOING            -->
         <!-- ========================================================================= -->
         <?php
+        // Cek apakah ada konfigurasi Lipat / Tumpuk Tabel (stacked_tables) di history_config JSON
+        $histRawCfg     = $revision['history_config'] ?? null;
+        $histCfgDecoded = is_string($histRawCfg) ? json_decode($histRawCfg, true) : (is_array($histRawCfg) ? $histRawCfg : []);
+        $stackedCfgMap  = (is_array($histCfgDecoded) && isset($histCfgDecoded['stacked_tables']) && is_array($histCfgDecoded['stacked_tables']))
+            ? $histCfgDecoded['stacked_tables']
+            : [];
+
+        $stackedByRootIdx = [];
+        $stackedTopNodes  = [];
+        if (!empty($stackedCfgMap)) {
+            $hTablesMap = [];
+            foreach ($preparedTree as $pNode) {
+                $ti = !empty($pNode['table_index']) ? (int)$pNode['table_index'] : 1;
+                $hTablesMap[$ti][] = $pNode;
+            }
+            ksort($hTablesMap);
+
+            $t1Nodes = $hTablesMap[1] ?? [];
+            $consumedTables = [1 => true];
+            foreach ($stackedCfgMap as $tKey => $stRule) {
+                $tNum = (int)$tKey;
+                $pGrp = strtolower(trim((string)($stRule['parent_group'] ?? '')));
+                if ($tNum < 2 || $pGrp === '' || empty($hTablesMap[$tNum])) {
+                    continue;
+                }
+                foreach ($t1Nodes as $rIdx => $rNode) {
+                    $rNm = strtolower(trim((string)($rNode['nama_parameter'] ?? '')));
+                    if ($rNm === $pGrp) {
+                        $stackedByRootIdx[$rIdx][] = $hTablesMap[$tNum];
+                        $consumedTables[$tNum] = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!empty($stackedByRootIdx)) {
+                $stackedTopNodes = $t1Nodes;
+                foreach ($hTablesMap as $ti => $tNodes) {
+                    if (empty($consumedTables[$ti])) {
+                        foreach ($tNodes as $tn) {
+                            $stackedTopNodes[] = $tn;
+                        }
+                    }
+                }
+            }
+        }
+        ?>
+
+        <?php if (!empty($stackedByRootIdx)): ?>
+            <!-- ========================================================================= -->
+            <!-- MODE LIPAT / TUMPUK TABEL (STACKED TABLE: 2+ LAPIS HEADER & SUB-BARIS)    -->
+            <!-- ========================================================================= -->
+            <?php
+            $blockSpecs    = [];
+            $maxTiers      = 1;
+            $hasTimeInTree = false;
+            $allPeerLeaves = [];
+
+            $collectLeavesForPeers = static function (array $leaves) use (&$hasTimeInTree, &$allPeerLeaves): void {
+                foreach ($leaves as $lf) {
+                    $cDb = strtolower(trim((string)($lf['kolom_db'] ?? '')));
+                    if (in_array($cDb, ['par008', 'par009'], true)) {
+                        $hasTimeInTree = true;
+                    }
+                    if ($cDb !== '' && ($lf['tipe_input'] ?? '') !== 'auto_judgment' && ($lf['tipe_input'] ?? '') !== 'header_only') {
+                        $allPeerLeaves[$cDb] = $lf;
+                    }
+                }
+            };
+
+            foreach ($stackedTopNodes as $bIdx => $rootNode) {
+                if (!empty($stackedByRootIdx[$bIdx])) {
+                    $hasBanner  = !empty($rootNode['children']);
+                    $tier0Nodes = $hasBanner ? $rootNode['children'] : [$rootNode];
+                    $rootNmLow  = strtolower(trim((string)($rootNode['nama_parameter'] ?? '')));
+
+                    $tiers = [];
+                    $t0Depth = 1;
+                    foreach ($tier0Nodes as $n0) {
+                        $d0 = histGetSubtreeDepth($n0, true);
+                        if ($d0 > $t0Depth) $t0Depth = $d0;
+                    }
+                    $t0Rows = []; $t0Leaves = [];
+                    histBuildHorizontalHeaders($tier0Nodes, 0, $t0Rows, $t0Leaves, $t0Depth);
+                    $collectLeavesForPeers($t0Leaves);
+                    $tiers[] = [
+                        'nodes'  => $tier0Nodes,
+                        'depth'  => $t0Depth,
+                        'leaves' => $t0Leaves,
+                        'width'  => count($t0Leaves),
+                    ];
+
+                    foreach ($stackedByRootIdx[$bIdx] as $sNodes) {
+                        // Jika Tabel 2 dibungkus 1 root duplikat bernama mirip induk (mis. "Reject Item (2)"), buka otomatis agar tidak dobel banner
+                        if (count($sNodes) === 1 && !empty($sNodes[0]['children'])) {
+                            $wrapNm = strtolower(trim((string)($sNodes[0]['nama_parameter'] ?? '')));
+                            if ($wrapNm === $rootNmLow || ($rootNmLow !== '' && str_starts_with($wrapNm, $rootNmLow))) {
+                                $sNodes = $sNodes[0]['children'];
+                            }
+                        }
+                        $tkDepth = 1;
+                        foreach ($sNodes as $nk) {
+                            $dk = histGetSubtreeDepth($nk, true);
+                            if ($dk > $tkDepth) $tkDepth = $dk;
+                        }
+                        $tkRows = []; $tkLeaves = [];
+                        histBuildHorizontalHeaders($sNodes, 0, $tkRows, $tkLeaves, $tkDepth);
+                        $collectLeavesForPeers($tkLeaves);
+                        $tiers[] = [
+                            'nodes'  => $sNodes,
+                            'depth'  => $tkDepth,
+                            'leaves' => $tkLeaves,
+                            'width'  => count($tkLeaves),
+                        ];
+                    }
+
+                    $blockWidth = 1;
+                    $sumTierDepth = 0;
+                    foreach ($tiers as $trItem) {
+                        if ($trItem['width'] > $blockWidth) $blockWidth = $trItem['width'];
+                        $sumTierDepth += $trItem['depth'];
+                    }
+                    $blockDepth = ($hasBanner ? 1 : 0) + $sumTierDepth;
+                    if (count($tiers) > $maxTiers) {
+                        $maxTiers = count($tiers);
+                    }
+
+                    $blockSpecs[] = [
+                        'is_stacked' => true,
+                        'banner'     => $hasBanner ? (string)($rootNode['nama_parameter'] ?? '') : '',
+                        'tiers'      => $tiers,
+                        'width'      => $blockWidth,
+                        'depth'      => $blockDepth,
+                    ];
+                } else {
+                    $w = histCountLeaves($rootNode, true);
+                    $d = histGetSubtreeDepth($rootNode, true);
+                    $uRows = []; $uLeaves = [];
+                    histBuildHorizontalHeaders([$rootNode], 0, $uRows, $uLeaves, max(1, $d));
+                    $collectLeavesForPeers($uLeaves);
+                    $blockSpecs[] = [
+                        'is_stacked' => false,
+                        'node'       => $rootNode,
+                        'leaves'     => $uLeaves,
+                        'width'      => max(1, $w),
+                        'depth'      => max(1, $d),
+                    ];
+                }
+            }
+
+            $headerMaxDepth = 1;
+            $paramColsTotal = 0;
+            foreach ($blockSpecs as $sp) {
+                if ($sp['depth'] > $headerMaxDepth) $headerMaxDepth = $sp['depth'];
+                $paramColsTotal += $sp['width'];
+            }
+
+            // Susun matriks baris <thead> bertumpuk yang 100% persegi panjang
+            $stackedHeaderRows = [];
+            for ($lvl = 0; $lvl < $headerMaxDepth; $lvl++) {
+                $stackedHeaderRows[$lvl] = [];
+            }
+
+            foreach ($blockSpecs as &$sp) {
+                if (!$sp['is_stacked']) {
+                    $tmpRows = []; $tmpLeaves = [];
+                    histBuildHorizontalHeaders([$sp['node']], 0, $tmpRows, $tmpLeaves, $headerMaxDepth);
+                    $sp['leaves'] = $tmpLeaves;
+                    for ($lvl = 0; $lvl < $headerMaxDepth; $lvl++) {
+                        foreach (($tmpRows[$lvl] ?? []) as $cell) {
+                            $stackedHeaderRows[$lvl][] = $cell;
+                        }
+                    }
+                } else {
+                    $curLvl = 0;
+                    if ($sp['banner'] !== '') {
+                        $stackedHeaderRows[0][] = [
+                            'name'    => $sp['banner'],
+                            'colspan' => $sp['width'],
+                            'rowspan' => 1,
+                        ];
+                        $curLvl = 1;
+                    }
+                    $tCnt = count($sp['tiers']);
+                    for ($ti = 0; $ti < $tCnt; $ti++) {
+                        $tierD      = $sp['tiers'][$ti]['depth'];
+                        $extraSlack = ($ti === $tCnt - 1) ? max(0, $headerMaxDepth - ($curLvl + $tierD)) : 0;
+                        $effDepth   = $tierD + $extraSlack;
+                        $tRows = []; $tLeaves = [];
+                        histBuildHorizontalHeaders($sp['tiers'][$ti]['nodes'], 0, $tRows, $tLeaves, $effDepth);
+                        $sp['tiers'][$ti]['leaves'] = $tLeaves;
+
+                        for ($sub = 0; $sub < $effDepth; $sub++) {
+                            foreach (($tRows[$sub] ?? []) as $cell) {
+                                $stackedHeaderRows[$curLvl + $sub][] = $cell;
+                            }
+                        }
+                        if (count($tLeaves) < $sp['width']) {
+                            $stackedHeaderRows[$curLvl][] = [
+                                'name'    => '',
+                                'colspan' => $sp['width'] - count($tLeaves),
+                                'rowspan' => $effDepth,
+                            ];
+                        }
+                        $curLvl += $effDepth;
+                    }
+                }
+            }
+            unset($sp);
+
+            $showAutoTimeCols = ($kategori_form === 'production' && !$hasTimeInTree);
+            $showFinishCols   = !empty($show_finish_cols) && ($kategori_form === 'production');
+            $metaColCount     = ($kategori_form === 'production') ? ($showFinishCols ? 9 : 7) : (($kategori_form === 'startup_horizontal') ? 6 : 7);
+            $extraTimeCols    = $showAutoTimeCols ? 2 : 0;
+            $totalTableCols   = $metaColCount + $extraTimeCols + $paramColsTotal;
+
+            // Deteksi apakah data DB lama tersimpan sebagai 2 baris per lot (cnt-proses=2 dengan number sama & suffix a/b)
+            $isLegacySplitDb = false;
+            if ($lenData >= $maxTiers && $maxTiers >= 2) {
+                $sameNum = isset($alldata[0]['number'], $alldata[1]['number'])
+                    && (string)$alldata[0]['number'] !== ''
+                    && (string)$alldata[0]['number'] === (string)$alldata[1]['number'];
+                if ($sameNum) {
+                    foreach ($blockSpecs as $spChk) {
+                        if (!empty($spChk['is_stacked']) && !empty($spChk['tiers'][1]['leaves'])) {
+                            $firstT1Col = (string)($spChk['tiers'][1]['leaves'][0]['kolom_db'] ?? '');
+                            if (preg_match('/^par\d+[a-z]$/i', $firstT1Col) && !array_key_exists($firstT1Col, $alldata[0])) {
+                                $isLegacySplitDb = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            $dataStep = $isLegacySplitDb ? $maxTiers : 1;
+            ?>
+            <table class="table table-bordered table-hover" id="table1" data-rows-per-entry="<?= $maxTiers ?>">
+                <thead align="center">
+                    <tr>
+                        <th colspan="<?= $totalTableCols ?>" scope="col">
+                            <?= strtoupper(esc($judul_proses ?? $process_code)) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
+                        </th>
+                    </tr>
+                    <?php for ($lvl = 0; $lvl < $headerMaxDepth; $lvl++): ?>
+                        <tr>
+                            <?php if ($lvl === 0): ?>
+                                <?php if ($kategori_form === 'production'): ?>
+                                    <th rowspan="<?= $headerMaxDepth ?>">No.</th>
+                                    <?php if ($showFinishCols): ?>
+                                        <th rowspan="<?= $headerMaxDepth ?>">Operator Start</th>
+                                        <th rowspan="<?= $headerMaxDepth ?>">Shift/Group</th>
+                                        <th rowspan="<?= $headerMaxDepth ?>">Operator Finish</th>
+                                        <th rowspan="<?= $headerMaxDepth ?>">Shift/Group</th>
+                                    <?php else: ?>
+                                        <th rowspan="<?= $headerMaxDepth ?>">Operator</th>
+                                        <th rowspan="<?= $headerMaxDepth ?>">Shift/Group</th>
+                                    <?php endif; ?>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Mch. No.</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Model</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Lot No.</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Date (dd/mm/yyyy)</th>
+                                    <?php if ($showAutoTimeCols): ?>
+                                        <th colspan="2" rowspan="<?= max(1, $headerMaxDepth - 1) ?>">Time</th>
+                                    <?php endif; ?>
+                                <?php elseif ($kategori_form === 'startup_horizontal'): ?>
+                                    <th rowspan="<?= $headerMaxDepth ?>">No.</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Date</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Mch. No.</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Shift/Group</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Operator</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Status Approval</th>
+                                <?php else: ?>
+                                    <th rowspan="<?= $headerMaxDepth ?>">No.</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Mch. No.</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Model</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Lot No.</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Operator</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Shift/Group</th>
+                                    <th rowspan="<?= $headerMaxDepth ?>">Date (dd/mm/yyyy)</th>
+                                <?php endif; ?>
+                            <?php elseif ($showAutoTimeCols && $lvl === $headerMaxDepth - 1): ?>
+                                <th>IN</th>
+                                <th>OUT</th>
+                            <?php endif; ?>
+
+                            <?php foreach (($stackedHeaderRows[$lvl] ?? []) as $hCell): ?>
+                                <th colspan="<?= (int)$hCell['colspan'] ?>" rowspan="<?= (int)$hCell['rowspan'] ?>">
+                                    <?= esc($hCell['name']) ?>
+                                </th>
+                            <?php endforeach; ?>
+                        </tr>
+                    <?php endfor; ?>
+                </thead>
+                <tbody>
+                    <?php if ($lenData === 0): ?>
+                        <?php for ($t = 0; $t < $maxTiers; $t++): ?>
+                            <tr>
+                                <?php if ($t === 0): ?>
+                                    <?php for ($mc = 0; $mc < ($metaColCount + $extraTimeCols); $mc++): ?>
+                                        <td rowspan="<?= $maxTiers ?>" align="center">-</td>
+                                    <?php endfor; ?>
+                                <?php endif; ?>
+                                <?php foreach ($blockSpecs as $sp): ?>
+                                    <?php if (!$sp['is_stacked']): ?>
+                                        <?php if ($t === 0): ?>
+                                            <?php for ($uc = 0; $uc < $sp['width']; $uc++): ?>
+                                                <td rowspan="<?= $maxTiers ?>" align="center">-</td>
+                                            <?php endfor; ?>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <?php $bTCnt = count($sp['tiers']); ?>
+                                        <?php if ($t < $bTCnt): ?>
+                                            <?php $rsA = ($t === $bTCnt - 1 && $bTCnt < $maxTiers) ? ' rowspan="' . ($maxTiers - $t) . '"' : ''; ?>
+                                            <?php for ($sc = 0; $sc < $sp['width']; $sc++): ?>
+                                                <td<?= $rsA ?> align="center">-</td>
+                                            <?php endfor; ?>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            </tr>
+                        <?php endfor; ?>
+                    <?php else: ?>
+                        <?php $noUrutStack = 1; ?>
+                        <?php for ($i = 0; $i < $lenData; $i += $dataStep): ?>
+                            <?php $baseRow = $alldata[$i]; ?>
+                            <?php for ($t = 0; $t < $maxTiers; $t++): ?>
+                                <?php $tierRow = ($isLegacySplitDb && isset($alldata[$i + $t])) ? $alldata[$i + $t] : $baseRow; ?>
+                                <tr>
+                                    <?php if ($t === 0): ?>
+                                        <td rowspan="<?= $maxTiers ?>" align="center"><?= $noUrutStack++ ?></td>
+                                        <?php if ($kategori_form === 'production'): ?>
+                                            <?php
+                                            $op1Raw = !empty($baseRow['empid']) ? $baseRow['empid'] : (!empty($baseRow['name']) ? $baseRow['name'] : ($baseRow['operator'] ?? '-'));
+                                            $op1Emp = histResolveEmpId($op1Raw);
+                                            $op2Raw = !empty($baseRow['empid2']) ? $baseRow['empid2'] : ($baseRow['name2'] ?? '');
+                                            $op2Emp = ($op2Raw !== '' && $op2Raw !== '-') ? histResolveEmpId($op2Raw) : '';
+                                            $hasOpFinish = ($op2Emp !== '' && $op2Emp !== '-');
+
+                                            $shiftVal = trim((string)($baseRow['shift'] ?? ''));
+                                            $groupVal = trim((string)($baseRow['group'] ?? ''));
+                                            $shiftGroupStartStr = ($shiftVal !== '' && $shiftVal !== '-')
+                                                ? ($shiftVal . ' / ' . ($groupVal !== '' ? $groupVal : '-'))
+                                                : ($groupVal !== '' ? $groupVal : '-');
+
+                                            $shift2Val = trim((string)($baseRow['shift2'] ?? ''));
+                                            $group2Val = trim((string)($baseRow['group2'] ?? ''));
+                                            if ($shift2Val === '1') $shift2Val = 'A';
+                                            elseif ($shift2Val === '2') $shift2Val = 'B';
+                                            elseif ($shift2Val === '3') $shift2Val = 'C';
+                                            $shiftGroupFinishStr = '-';
+                                            if ($hasOpFinish && (($shift2Val !== '' && $shift2Val !== '-') || ($group2Val !== '' && $group2Val !== '-'))) {
+                                                $shiftGroupFinishStr = ($shift2Val !== '' && $shift2Val !== '-')
+                                                    ? ($shift2Val . ($group2Val !== '' && $group2Val !== '-' ? ' / ' . $group2Val : ''))
+                                                    : $group2Val;
+                                            }
+
+                                            $createdRaw = trim((string)($baseRow['created_at'] ?? ''));
+                                            $tsCreated  = ($createdRaw !== '' && $createdRaw !== '-') ? strtotime($createdRaw) : false;
+                                            $dateStr    = $tsCreated ? date('d/m/Y', $tsCreated) : '-';
+                                            $timeInStr  = (!empty($baseRow['par008']) && $baseRow['par008'] !== '-') ? date('H:i', strtotime((string)$baseRow['par008'])) : '-';
+                                            $timeOutStr = ($hasOpFinish && !empty($baseRow['par009']) && $baseRow['par009'] !== '-') ? date('H:i', strtotime((string)$baseRow['par009'])) : '-';
+                                            ?>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc($op1Emp) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc($shiftGroupStartStr) ?></td>
+                                            <?php if ($showFinishCols): ?>
+                                                <td rowspan="<?= $maxTiers ?>" align="center"><?= esc($hasOpFinish ? $op2Emp : '-') ?></td>
+                                                <td rowspan="<?= $maxTiers ?>" align="center"><?= esc($shiftGroupFinishStr) ?></td>
+                                            <?php endif; ?>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['machno'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['model'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['lotno'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= $dateStr ?></td>
+                                            <?php if ($showAutoTimeCols): ?>
+                                                <td rowspan="<?= $maxTiers ?>" align="center"><?= $timeInStr ?></td>
+                                                <td rowspan="<?= $maxTiers ?>" align="center"><?= $timeOutStr ?></td>
+                                            <?php endif; ?>
+                                        <?php elseif ($kategori_form === 'startup_horizontal'): ?>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= (!empty($baseRow['created_at']) && $baseRow['created_at'] !== '-') ? date('d/m/Y', strtotime((string)$baseRow['created_at'])) : '-' ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['machno'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc(($baseRow['shift'] ?? '-') . ' / ' . ($baseRow['group'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>"><?= esc(histResolveEmpId($baseRow['empid'] ?? $baseRow['name'] ?? $baseRow['operator'] ?? $baseRow['nama'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['status'] ?? '-')) ?></td>
+                                        <?php else: ?>
+                                            <?php
+                                            $opRaw = !empty($baseRow['empid']) ? $baseRow['empid'] : (!empty($baseRow['name']) ? $baseRow['name'] : ($baseRow['operator'] ?? '-'));
+                                            $opEmp = histResolveEmpId($opRaw);
+                                            $shiftVal = trim((string)($baseRow['shift'] ?? ''));
+                                            $groupVal = trim((string)($baseRow['group'] ?? ''));
+                                            $shiftGroupStr = ($shiftVal !== '' && $shiftVal !== '-')
+                                                ? ($shiftVal . ' / ' . ($groupVal !== '' ? $groupVal : '-'))
+                                                : ($groupVal !== '' ? $groupVal : '-');
+                                            $createdRaw = trim((string)($baseRow['created_at'] ?? ''));
+                                            $tsCreated  = ($createdRaw !== '' && $createdRaw !== '-') ? strtotime($createdRaw) : false;
+                                            $dateStr    = $tsCreated ? date('d/m/Y', $tsCreated) : '-';
+                                            ?>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['machno'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['model'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc((string)($baseRow['lotno'] ?? '-')) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc($opEmp) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc($shiftGroupStr) ?></td>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= $dateStr ?></td>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+
+                                    <?php foreach ($blockSpecs as $sp): ?>
+                                        <?php if (!$sp['is_stacked']): ?>
+                                            <?php if ($t === 0): ?>
+                                                <?php foreach ($sp['leaves'] as $uLeaf): ?>
+                                                    <td rowspan="<?= $maxTiers ?>" align="center"><?= histFormatCellValue($baseRow, $uLeaf, $isExportMode, $allPeerLeaves) ?></td>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <?php $bTCnt = count($sp['tiers']); ?>
+                                            <?php if ($t < $bTCnt): ?>
+                                                <?php
+                                                $tLeaves = $sp['tiers'][$t]['leaves'];
+                                                $rsSpan  = ($t === $bTCnt - 1 && $bTCnt < $maxTiers) ? ($maxTiers - $t) : 1;
+                                                $rsAttr  = ($rsSpan > 1) ? ' rowspan="' . $rsSpan . '"' : '';
+                                                ?>
+                                                <?php foreach ($tLeaves as $tLeaf): ?>
+                                                    <?php
+                                                    $leafCopy = $tLeaf;
+                                                    $cKey     = (string)($leafCopy['kolom_db'] ?? '');
+                                                    if ($isLegacySplitDb && $cKey !== '' && !isset($tierRow[$cKey]) && preg_match('/^(par\d+)[a-z]$/i', $cKey, $mBase)) {
+                                                        $leafCopy['kolom_db'] = strtolower($mBase[1]);
+                                                    }
+                                                    ?>
+                                                    <td<?= $rsAttr ?> align="center"><?= histFormatCellValue($tierRow, $leafCopy, $isExportMode, $allPeerLeaves) ?></td>
+                                                <?php endforeach; ?>
+                                                <?php if (count($tLeaves) < $sp['width']): ?>
+                                                    <td<?= $rsAttr ?> colspan="<?= $sp['width'] - count($tLeaves) ?>" align="center">-</td>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
+                                    <?php endforeach; ?>
+                                </tr>
+                            <?php endfor; ?>
+                        <?php endfor; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+
+        <?php else: ?>
+        <?php
         $headerMaxDepth = 0;
         foreach ($preparedTree as $node) {
             $d = histGetSubtreeDepth($node, true);
@@ -1784,6 +2228,7 @@ $histHandledSop = false;
                 <?php endif; ?>
             </tbody>
         </table>
+        <?php endif; ?>
     <?php endif; ?>
 
     <?php if (!empty($revision['catatan_sop']) && empty($histHandledSop)): ?>

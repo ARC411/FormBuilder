@@ -174,6 +174,7 @@ $routes->post('form-builder/save-preset-config', 'FormBuilder::savePresetConfig'
 $routes->post('form-builder/save-history-config', 'FormBuilder::saveHistoryConfig');
 $routes->post('form-builder/add-table', 'FormBuilder::addTable');
 $routes->post('form-builder/edit-table-type', 'FormBuilder::editTableType');
+$routes->post('form-builder/move-params-table', 'FormBuilder::moveParamsToTable');
 $routes->post('form-builder/delete-table', 'FormBuilder::deleteTable');
 $routes->post('form-builder/parse-upload', 'FormBuilder::parseUpload');
 $routes->post('form-builder/apply-upload', 'FormBuilder::applyParsedUpload');

@@ -103,7 +103,10 @@ class PdfGenerator
                 $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
             }
         } else {
-            $perPageRows  = 20;
+            $rowsPerEntry = max(1, (int)($tableElement->getAttribute('data-rows-per-entry') ?: 1));
+            $perPageRows  = ($rowsPerEntry > 1)
+                ? max($rowsPerEntry, (int)floor(20 / $rowsPerEntry) * $rowsPerEntry)
+                : 20;
             $dataRowCount = max(0, $grid['totalRows'] - $headerRowCount);
             $totalPages   = max(1, (int) ceil($dataRowCount / $perPageRows));
 
@@ -117,7 +120,8 @@ class PdfGenerator
                     $startDataRow,
                     $endDataRow,
                     $perPageRows,
-                    $typeProcess
+                    $typeProcess,
+                    $rowsPerEntry
                 );
                 $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
             }
@@ -805,7 +809,8 @@ class PdfGenerator
         int $startDataRow,
         int $endDataRow,
         int $perPageRows,
-        string $typeProcess
+        string $typeProcess,
+        int $rowsPerEntry = 1
     ): string {
         $totalCols = $grid['totalCols'];
 
@@ -891,10 +896,11 @@ class PdfGenerator
             return round($sum, 2);
         };
 
-        $hdrRowHeightPt  = ($typeProcess === 'foregoing') ? 16.5 : 16.0;
-        $dataRowHeightPt = ($typeProcess === 'foregoing') ? 22.2 : 21.5;
+        $hdrRowHeightPt  = ($typeProcess === 'foregoing') ? 16.5 : (($rowsPerEntry > 1 || $headerRowCount >= 3) ? 15.0 : 16.0);
+        $dataRowHeightPt = ($typeProcess === 'foregoing') ? 22.2 : (($rowsPerEntry > 1) ? 18.0 : 21.5);
+        $compactStyle    = ($totalCols >= 28) ? ' style="font-size: 5.5pt;"' : '';
 
-        $html = '<table class="table-cs"><thead>';
+        $html = '<table class="table-cs"' . $compactStyle . '><thead>';
 
         // 1. Render Baris Header (1 .. $headerRowCount)
         for ($r = 1; $r <= $headerRowCount; $r++) {
@@ -970,6 +976,38 @@ class PdfGenerator
                         for ($c = 9; $c <= $totalCols; $c++) {
                             $wPct  = $sumSpanPct($c, 1);
                             $html .= "<td style='width: {$wPct}%;'>-</td>";
+                        }
+                        $html .= '</tr>';
+                    }
+                    $d += $blockSize;
+                }
+            } elseif ($rowsPerEntry > 1) {
+                $firstDataGridRow = $headerRowCount + 1;
+                $mergedColsForDummy = [];
+                for ($gc = 1; $gc <= $totalCols; $gc++) {
+                    if (isset($grid['origins'][$firstDataGridRow][$gc])) {
+                        $rsOrig = (int)($grid['origins'][$firstDataGridRow][$gc]['rowspan'] ?? 1);
+                        if ($rsOrig >= $rowsPerEntry) {
+                            $mergedColsForDummy[$gc] = true;
+                        }
+                    }
+                }
+                $d = 0;
+                while ($d < $dummyNeeded) {
+                    $blockSize = min($rowsPerEntry, $dummyNeeded - $d);
+                    for ($s = 0; $s < $blockSize; $s++) {
+                        $html .= '<tr style="height: ' . $dataRowHeightPt . 'pt;">';
+                        for ($c = 1; $c <= $totalCols; $c++) {
+                            if (isset($mergedColsForDummy[$c])) {
+                                if ($s === 0) {
+                                    $rsAttr = ($blockSize > 1) ? ' rowspan="' . $blockSize . '"' : '';
+                                    $wPct   = $sumSpanPct($c, 1);
+                                    $html  .= "<td{$rsAttr} style='width: {$wPct}%;'>-</td>";
+                                }
+                            } else {
+                                $wPct  = $sumSpanPct($c, 1);
+                                $html .= "<td style='width: {$wPct}%;'>-</td>";
+                            }
                         }
                         $html .= '</tr>';
                     }

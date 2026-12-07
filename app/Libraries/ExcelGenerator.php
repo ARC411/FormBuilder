@@ -86,6 +86,7 @@ class ExcelGenerator
         }
         $isMultiColStartup = ($typeProcess === 'startup' && $startupColsPerDay > 1);
 
+        $rowsPerEntry = max(1, (int)($tableElement->getAttribute('data-rows-per-entry') ?: 1));
         if ($typeProcess === 'startup') {
             if ($startupColsPerDay === 1) {
                 $PER_PAGE = 7;
@@ -97,7 +98,9 @@ class ExcelGenerator
                 $PER_PAGE = $daysPerPage * $startupColsPerDay;
             }
         } else {
-            $PER_PAGE = 20;
+            $PER_PAGE = ($rowsPerEntry > 1)
+                ? max($rowsPerEntry, (int)floor(20 / $rowsPerEntry) * $rowsPerEntry)
+                : 20;
         }
 
         $dataColsCount = $isMultiColStartup
@@ -265,6 +268,52 @@ class ExcelGenerator
                             for ($c = 2; $c <= 8; $c++) {
                                 $colLet = Coordinate::stringFromColumnIndex($c);
                                 $sheet->mergeCells($colLet . $blockStartRow . ":" . $colLet . $blockEndRow);
+                            }
+                        }
+
+                        $lastRow = $blockEndRow;
+                        $d += $blockSize;
+                    }
+                } elseif ($rowsPerEntry > 1) {
+                    // Mode Lipat / Tumpuk Tabel (Stacked Table): pad dummy rows per blok $rowsPerEntry sambil meniru merge kolom identitas
+                    $firstDataGridRow = $headerRowCount + 1;
+                    $mergedColsForDummy = [];
+                    for ($gc = 1; $gc <= $grid['totalCols']; $gc++) {
+                        if (isset($grid['origins'][$firstDataGridRow][$gc])) {
+                            $rsOrig = (int)($grid['origins'][$firstDataGridRow][$gc]['rowspan'] ?? 1);
+                            if ($rsOrig >= $rowsPerEntry) {
+                                $mergedColsForDummy[$gc + 1] = true; // +1 karena kolom A margin
+                            }
+                        }
+                    }
+
+                    $d = 0;
+                    while ($d < $dummyRowsNeeded) {
+                        $blockSize     = min($rowsPerEntry, $dummyRowsNeeded - $d);
+                        $blockStartRow = $lastRow + 1;
+                        $blockEndRow   = $blockStartRow + $blockSize - 1;
+
+                        for ($s = 0; $s < $blockSize; $s++) {
+                            $rCurr = $blockStartRow + $s;
+                            for ($c = 2; $c <= $lastColIndex; $c++) {
+                                if ($s > 0 && isset($mergedColsForDummy[$c])) {
+                                    continue;
+                                }
+                                $coord = Coordinate::stringFromColumnIndex($c) . $rCurr;
+                                $sheet->setCellValue($coord, '-');
+                                $sheet->getStyle($coord)
+                                    ->getAlignment()
+                                    ->setVertical(Alignment::VERTICAL_CENTER)
+                                    ->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                            }
+                        }
+
+                        if ($blockSize > 1) {
+                            foreach (array_keys($mergedColsForDummy) as $mergeColIdx) {
+                                if ($mergeColIdx >= 2 && $mergeColIdx <= $lastColIndex) {
+                                    $colLet = Coordinate::stringFromColumnIndex($mergeColIdx);
+                                    $sheet->mergeCells($colLet . $blockStartRow . ":" . $colLet . $blockEndRow);
+                                }
                             }
                         }
 
@@ -463,9 +512,10 @@ class ExcelGenerator
 
             $maxPageHeightPt = $totalProdWidth * 5.05;
             $kopHeightPt     = (4 * 22) + 56;
-            $headerRowPt     = 28;
+            $headerRowPt     = ($rowsPerEntry > 1 || $headerRowCount >= 3) ? 34 : 28;
             $headerTotalPt   = $headerRowCount * $headerRowPt;
-            $idealDataRowPt  = max(38, min(68, (int) floor(($maxPageHeightPt - $kopHeightPt - $headerTotalPt) / $PER_PAGE)));
+            $minDataPt       = ($rowsPerEntry > 1) ? 24 : 38;
+            $idealDataRowPt  = max($minDataPt, min(68, (int) floor(($maxPageHeightPt - $kopHeightPt - $headerTotalPt) / $PER_PAGE)));
 
             for ($r = $tableStartRow; $r <= $headerEndRow; $r++) {
                 $sheet->getRowDimension($r)->setRowHeight($headerRowPt);
