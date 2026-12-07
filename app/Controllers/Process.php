@@ -51,11 +51,13 @@ class Process extends BaseController
             if (!$process) {
                 return $this->response->setStatusCode(404)->setJSON(['status' => false, 'message' => 'Process not found']);
             }
-            $docno = $process['docno'] ?? '';
-            $revisi = '-';
-            if (!empty($docno)) {
-                $parts = explode('-', $docno);
-                if (count($parts) > 1) {
+            $docno  = $process['docno'] ?? '';
+            $revisi = (isset($process['revisi']) && trim((string) $process['revisi']) !== '')
+                ? trim((string) $process['revisi'])
+                : '-';
+            if ($revisi === '-' && !empty($docno)) {
+                $parts = explode('-', trim((string) $docno));
+                if (count($parts) >= 4 && ctype_digit(end($parts))) {
                     $revisi = end($parts);
                 }
             }

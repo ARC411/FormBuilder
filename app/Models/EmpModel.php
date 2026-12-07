@@ -432,26 +432,57 @@ class EmpModel extends Model
         if (strcasecmp($password, $empid) === 0) {
             $q = $this->getDataEmp($empid);
 
-            if (!$q) {
-                return false;
+            if ($q) {
+                $canonicalEmpId = trim((string)($q->empid ?? $empid));
+                $level          = self::parseLevel($q->positionid ?? '');
+                $department     = self::determineDepartmentCategory($q->deptid ?? '');
+                $role           = self::determineRole($q->deptid ?? '', $level, false);
+
+                return [
+                    'empid'      => $canonicalEmpId,
+                    'name'       => self::normalizeName($q->name ?? $canonicalEmpId),
+                    'positionid' => trim((string)($q->positionid ?? '')),
+                    'deptid'     => trim((string)($q->deptid ?? '')),
+                    'department' => $department,
+                    'groupid'    => trim((string)($q->groupid ?? '')),
+                    'role'       => $role,
+                    'level'      => $level,
+                    'isadmin'    => false,
+                ];
             }
+        }
 
-            $canonicalEmpId = trim((string)($q->empid ?? $empid));
-            $level          = self::parseLevel($q->positionid ?? '');
-            $department     = self::determineDepartmentCategory($q->deptid ?? '');
-            $role           = self::determineRole($q->deptid ?? '', $level, false);
+        // 3. Fallback: Validasi User Lokal dari tabel checksheet.users (termasuk dummy/admin lokal)
+        try {
+            $localDb = \Config\Database::connect('default');
+            if ($localDb->tableExists('users')) {
+                $u = $localDb->table('users')
+                    ->where('username', $empid)
+                    ->where("LOWER(state) NOT IN ('inactive', 'resign')", null, false)
+                    ->get()
+                    ->getRowArray();
 
-            return [
-                'empid'      => $canonicalEmpId,
-                'name'       => self::normalizeName($q->name ?? $canonicalEmpId),
-                'positionid' => trim((string)($q->positionid ?? '')),
-                'deptid'     => trim((string)($q->deptid ?? '')),
-                'department' => $department,
-                'groupid'    => trim((string)($q->groupid ?? '')),
-                'role'       => $role,
-                'level'      => $level,
-                'isadmin'    => false,
-            ];
+                if ($u && ($password === (string) ($u['password'] ?? '') || strcasecmp($password, $empid) === 0)) {
+                    $isLocalAdmin = (strtolower(trim((string) ($u['state'] ?? ''))) === 'admin');
+                    $section      = trim((string) ($u['section'] ?? ''));
+                    $department   = $isLocalAdmin ? 'ADMIN' : self::determineDepartmentCategory($section);
+                    $level        = $isLocalAdmin ? 99 : (int) ($u['level'] ?? 0);
+
+                    return [
+                        'empid'      => trim((string) $u['username']),
+                        'name'       => trim((string) ($u['name'] ?: $u['username'])),
+                        'positionid' => $isLocalAdmin ? 'admin' : trim((string) ($u['state'] ?? '')),
+                        'deptid'     => $section ?: ($isLocalAdmin ? 'ADMIN' : ''),
+                        'department' => $department,
+                        'groupid'    => $section ?: ($isLocalAdmin ? 'ADMIN' : ''),
+                        'role'       => $isLocalAdmin ? 'all' : self::determineRole($section, $level, false),
+                        'level'      => $level,
+                        'isadmin'    => $isLocalAdmin,
+                    ];
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'Fallback login tabel users gagal: ' . $e->getMessage());
         }
 
         return false;
@@ -647,24 +678,50 @@ class EmpModel extends Model
                     $result['email'] = strtolower($email);
                 }
             }
-            return $result;
+            if ($result['email'] !== '') {
+                return $result;
+            }
         }
 
         // Fallback lokal hanya jika server .130 offline
-        try {
-            $db = \Config\Database::connect('default');
-            if ($db->tableExists('tbempinfa')) {
-                $row = $db->table('tbempinfa')->where('empid', $empid)->get()->getRowArray();
-                if ($row) {
-                    $result['name'] = self::normalizeName(($row['firstname'] ?? '') . ' ' . ($row['midname'] ?? '') . ' ' . ($row['lastname'] ?? ''));
-                    if (!empty($row['email']) && filter_var(trim((string)$row['email']), FILTER_VALIDATE_EMAIL)) {
-                        $result['email'] = strtolower(trim((string)$row['email']));
+        if ($result['name'] === '') {
+            try {
+                $db = \Config\Database::connect('default');
+                if ($db->tableExists('tbempinfa')) {
+                    $row = $db->table('tbempinfa')->where('empid', $empid)->get()->getRowArray();
+                    if ($row) {
+                        $result['name'] = self::normalizeName(($row['firstname'] ?? '') . ' ' . ($row['midname'] ?? '') . ' ' . ($row['lastname'] ?? ''));
+                        if (!empty($row['email']) && filter_var(trim((string)$row['email']), FILTER_VALIDATE_EMAIL)) {
+                            $result['email'] = strtolower(trim((string)$row['email']));
+                        }
                     }
-                    return $result;
                 }
+            } catch (\Throwable $e) {
+                log_message('error', 'getOperatorContact fallback error: ' . $e->getMessage());
             }
-        } catch (\Throwable $e) {
-            log_message('error', 'getOperatorContact fallback error: ' . $e->getMessage());
+        }
+
+        // Enrich email dari tabel lokal checksheet.users (username = empid) jika masih kosong
+        if ($result['email'] === '') {
+            try {
+                $localDb = \Config\Database::connect('default');
+                if ($localDb->tableExists('users')) {
+                    $uRow = $localDb->table('users')
+                        ->select('name, email')
+                        ->where('username', $empid)
+                        ->where("LOWER(state) NOT IN ('inactive', 'resign')", null, false)
+                        ->get()
+                        ->getRowArray();
+                    if ($uRow && !empty($uRow['email']) && filter_var(trim((string) $uRow['email']), FILTER_VALIDATE_EMAIL)) {
+                        $result['email'] = strtolower(trim((string) $uRow['email']));
+                        if ($result['name'] === '' && !empty($uRow['name'])) {
+                            $result['name'] = trim((string) $uRow['name']);
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                log_message('error', 'getOperatorContact users email fallback error: ' . $e->getMessage());
+            }
         }
 
         return $result;
@@ -773,6 +830,208 @@ class EmpModel extends Model
             }
         }
 
+        // Gabungkan juga email aktif QA/QC dari tabel lokal checksheet.users
+        try {
+            $localDb = \Config\Database::connect('default');
+            if ($localDb->tableExists('users')) {
+                $uRows = $localDb->table('users')
+                    ->select('email')
+                    ->where("LOWER(state) NOT IN ('inactive', 'resign')", null, false)
+                    ->groupStart()
+                        ->like('section', 'QA')
+                        ->orLike('section', 'QC')
+                        ->orLike('section', 'QUALITY')
+                    ->groupEnd()
+                    ->get()
+                    ->getResultArray();
+                foreach ($uRows as $ur) {
+                    $em = strtolower(trim((string) ($ur['email'] ?? '')));
+                    if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                        $emails[] = $em;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'getQaQcEmails users fallback error: ' . $e->getMessage());
+        }
+
         return array_values(array_unique($emails));
+    }
+
+    /**
+     * Pencarian karyawan aktif berdasarkan Nama atau Empl. No untuk fitur autocomplete/suggestion.
+     */
+    public function searchEmployees(string $keyword, int $limit = 12): array
+    {
+        $keyword = trim($keyword);
+        if ($keyword === '') {
+            return [];
+        }
+
+        $results = [];
+        try {
+            $db    = \Config\Database::connect('second');
+            $like  = '%' . $keyword . '%';
+            $limit = max(1, min(30, $limit));
+
+            $sql = "
+                SELECT TOP {$limit}
+                    empid,
+                    firstname,
+                    midname,
+                    lastname,
+                    deptid,
+                    positionid,
+                    email
+                FROM tbempinfa
+                WHERE empstsid <> '3,Not Active'
+                  AND (
+                      empid LIKE ?
+                      OR firstname LIKE ?
+                      OR midname LIKE ?
+                      OR lastname LIKE ?
+                      OR (ISNULL(firstname, '') + ' ' + ISNULL(midname, '') + ' ' + ISNULL(lastname, '')) LIKE ?
+                  )
+                ORDER BY firstname ASC, empid ASC
+            ";
+
+            $rows = (array) $db->query($sql, [$like, $like, $like, $like, $like])->getResultArray();
+            foreach ($rows as $row) {
+                $fullName = preg_replace('/\s+/', ' ', trim(
+                    ($row['firstname'] ?? '') . ' ' . ($row['midname'] ?? '') . ' ' . ($row['lastname'] ?? '')
+                ));
+                $emailVal = '';
+                if (!empty($row['email']) && filter_var(trim((string) $row['email']), FILTER_VALIDATE_EMAIL)) {
+                    $emailVal = strtolower(trim((string) $row['email']));
+                }
+
+                $results[] = [
+                    'empid'      => (string) ($row['empid'] ?? ''),
+                    'name'       => $fullName,
+                    'wg'         => trim((string) ($row['deptid'] ?? '')),
+                    'positionid' => trim((string) ($row['positionid'] ?? '')),
+                    'email'      => $emailVal,
+                ];
+            }
+        } catch (\Throwable $e) {
+            // Fallback jika kolom 'email' tidak bernama persis 'email' pada beberapa tabel
+            try {
+                $db   = \Config\Database::connect('second');
+                $like = '%' . $keyword . '%';
+                $sql  = "
+                    SELECT TOP {$limit} *
+                    FROM tbempinfa
+                    WHERE empstsid <> '3,Not Active'
+                      AND (
+                          empid LIKE ?
+                          OR firstname LIKE ?
+                          OR midname LIKE ?
+                          OR lastname LIKE ?
+                          OR (ISNULL(firstname, '') + ' ' + ISNULL(midname, '') + ' ' + ISNULL(lastname, '')) LIKE ?
+                      )
+                    ORDER BY firstname ASC, empid ASC
+                ";
+                $rows = (array) $db->query($sql, [$like, $like, $like, $like, $like])->getResultArray();
+                foreach ($rows as $row) {
+                    $fullName = preg_replace('/\s+/', ' ', trim(
+                        ($row['firstname'] ?? '') . ' ' . ($row['midname'] ?? '') . ' ' . ($row['lastname'] ?? '')
+                    ));
+                    $emailVal = '';
+                    foreach (['email', 'mail', 'email_address', 'user_email', 'work_email'] as $col) {
+                        if (!empty($row[$col]) && filter_var(trim((string) $row[$col]), FILTER_VALIDATE_EMAIL)) {
+                            $emailVal = strtolower(trim((string) $row[$col]));
+                            break;
+                        }
+                    }
+                    $results[] = [
+                        'empid'      => (string) ($row['empid'] ?? ''),
+                        'name'       => $fullName,
+                        'wg'         => trim((string) ($row['deptid'] ?? '')),
+                        'positionid' => trim((string) ($row['positionid'] ?? '')),
+                        'email'      => $emailVal,
+                    ];
+                }
+            } catch (\Throwable $e2) {
+                log_message('error', 'searchEmployees gagal: ' . $e2->getMessage());
+            }
+        }
+
+        // Lengkapi email & gabungkan juga user aktif dari tabel lokal checksheet.users (username = empid)
+        try {
+            $localDb = \Config\Database::connect('default');
+            if ($localDb->tableExists('users')) {
+                // 1) Enrich email untuk hasil dari tbempinfa yang emailnya kosong
+                if (!empty($results)) {
+                    $empIds = array_values(array_unique(array_filter(array_column($results, 'empid'))));
+                    if (!empty($empIds)) {
+                        $localRows = $localDb->table('users')
+                            ->select('username, email')
+                            ->whereIn('username', $empIds)
+                            ->where("LOWER(state) NOT IN ('inactive', 'resign')", null, false)
+                            ->get()
+                            ->getResultArray();
+
+                        $emailMap = [];
+                        foreach ($localRows as $lr) {
+                            $em = strtolower(trim((string) ($lr['email'] ?? '')));
+                            if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                                $emailMap[strtolower(trim((string) $lr['username']))] = $em;
+                            }
+                        }
+
+                        foreach ($results as &$res) {
+                            $key = strtolower(trim((string) $res['empid']));
+                            if ($res['email'] === '' && isset($emailMap[$key])) {
+                                $res['email'] = $emailMap[$key];
+                            }
+                        }
+                        unset($res);
+                    }
+                }
+
+                // 2) Tambahkan user lokal (misal dummy/admin lokal di tabel users) yang cocok dengan keyword
+                $existingIds = [];
+                foreach ($results as $r) {
+                    $existingIds[strtolower(trim((string) $r['empid']))] = true;
+                }
+
+                $matchedLocal = $localDb->table('users')
+                    ->select('username, name, email, section, state')
+                    ->where("LOWER(state) NOT IN ('inactive', 'resign')", null, false)
+                    ->groupStart()
+                        ->like('username', $keyword)
+                        ->orLike('name', $keyword)
+                    ->groupEnd()
+                    ->limit($limit)
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($matchedLocal as $ml) {
+                    $uid = trim((string) ($ml['username'] ?? ''));
+                    if ($uid === '' || isset($existingIds[strtolower($uid)])) {
+                        continue;
+                    }
+                    $em = strtolower(trim((string) ($ml['email'] ?? '')));
+                    if ($em !== '' && !filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                        $em = '';
+                    }
+                    $results[] = [
+                        'empid'      => $uid,
+                        'name'       => trim((string) ($ml['name'] ?? $uid)),
+                        'wg'         => trim((string) ($ml['section'] ?? '')),
+                        'positionid' => trim((string) ($ml['state'] ?? '')),
+                        'email'      => $em,
+                    ];
+                    $existingIds[strtolower($uid)] = true;
+                    if (count($results) >= $limit) {
+                        break;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'Gagal enrich/search email lokal pada searchEmployees: ' . $e->getMessage());
+        }
+
+        return $results;
     }
 }

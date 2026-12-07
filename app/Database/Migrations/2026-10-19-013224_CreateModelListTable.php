@@ -41,6 +41,7 @@ class CreateModelListTable extends Migration
         $this->forge->addKey('id', true);
         $this->forge->addKey(['process_code', 'model_name']);
         $this->forge->createTable('model_list', true);
+        $this->db->resetDataCache();
 
         // Pre-seed 22 Model & Standar X, Y, Z, θ untuk fl18-f-fdb2 sesuai Excel FF-D2-003_rev15
         $seedModels = [
@@ -68,9 +69,19 @@ class CreateModelListTable extends Migration
             ['GH15230C8C07',2.42,2.48, null, null, 0.31, 0.39, -0.5, 0.5, 8.7],
         ];
 
+        $existingRows   = $this->db->table('model_list')
+            ->select('model_name')
+            ->where('process_code', 'fl18-f-fdb2')
+            ->get()
+            ->getResultArray();
+        $existingModels = array_flip(array_map('strtolower', array_column($existingRows, 'model_name')));
+
         $batch = [];
         $now = date('Y-m-d H:i:s');
         foreach ($seedModels as $m) {
+            if (isset($existingModels[strtolower($m[0])])) {
+                continue;
+            }
             $std = [
                 'X' => ['min' => $m[1], 'max' => $m[2], 'active' => 1],
                 'Y' => ['min' => $m[3], 'max' => $m[4], 'active' => ($m[3] !== null ? 1 : 0)],
@@ -85,11 +96,14 @@ class CreateModelListTable extends Migration
                 'updated_at'     => $now,
             ];
         }
-        $this->db->table('model_list')->insertBatch($batch);
+        if (! empty($batch)) {
+            $this->db->table('model_list')->insertBatch($batch);
+        }
     }
 
     public function down()
     {
         $this->forge->dropTable('model_list', true);
+        $this->db->resetDataCache();
     }
 }

@@ -8,18 +8,43 @@ class ModifyStartupColumnsCapacity extends Migration
 {
     public function up()
     {
+        $this->db->resetDataCache();
+
+        if (! $this->db->tableExists('startup')) {
+            return;
+        }
+
         // 1. Memperbesar kapasitas kolom dari VARCHAR(11) menjadi VARCHAR(30)
         // Tujuan: Agar cukup menampung angka beserta teks satuannya (Contoh: "0.005 kgf/cm^2")
-        $fields = [
-            'par015' => ['type' => 'VARCHAR', 'constraint' => 30],
-            'par016' => ['type' => 'VARCHAR', 'constraint' => 30],
-            'par018' => ['type' => 'VARCHAR', 'constraint' => 30],
-            'par019' => ['type' => 'VARCHAR', 'constraint' => 30],
-            'par020' => ['type' => 'VARCHAR', 'constraint' => 30],
-            'par021' => ['type' => 'VARCHAR', 'constraint' => 30],
-        ];
+        $targetCols = ['par015', 'par016', 'par018', 'par019', 'par020', 'par021'];
+        $fieldMeta  = [];
+        foreach ($this->db->getFieldData('startup') as $meta) {
+            $fieldMeta[strtolower($meta->name)] = $meta;
+        }
 
-        $this->forge->modifyColumn('startup', $fields);
+        $fields = [];
+        foreach ($targetCols as $col) {
+            if (! isset($fieldMeta[$col])) {
+                continue;
+            }
+            $type      = strtolower((string) ($fieldMeta[$col]->type ?? ''));
+            $maxLength = (int) ($fieldMeta[$col]->max_length ?? 0);
+
+            // Lewati jika sudah bertipe TEXT atau VARCHAR >= 30 agar tidak memotong data eksisting
+            if (in_array($type, ['text', 'mediumtext', 'longtext'], true)) {
+                continue;
+            }
+            if ($type === 'varchar' && $maxLength >= 30) {
+                continue;
+            }
+
+            $fields[$col] = ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true];
+        }
+
+        if (! empty($fields)) {
+            $this->forge->modifyColumn('startup', $fields);
+            $this->db->resetDataCache();
+        }
 
         // ==============================================================================
         // 2. CLEAN UP (OPSIONAL)
@@ -32,16 +57,24 @@ class ModifyStartupColumnsCapacity extends Migration
 
     public function down()
     {
-        // Kembalikan ke pengaturan awal jika sewaktu-waktu di-rollback (VARCHAR 11)
-        $fields = [
-            'par015' => ['type' => 'VARCHAR', 'constraint' => 11],
-            'par016' => ['type' => 'VARCHAR', 'constraint' => 11],
-            'par018' => ['type' => 'VARCHAR', 'constraint' => 11],
-            'par019' => ['type' => 'VARCHAR', 'constraint' => 11],
-            'par020' => ['type' => 'VARCHAR', 'constraint' => 11],
-            'par021' => ['type' => 'VARCHAR', 'constraint' => 11],
-        ];
+        $this->db->resetDataCache();
 
-        $this->forge->modifyColumn('startup', $fields);
+        if (! $this->db->tableExists('startup')) {
+            return;
+        }
+
+        // Kembalikan ke pengaturan awal jika sewaktu-waktu di-rollback (VARCHAR 11)
+        $existingCols = array_map('strtolower', $this->db->getFieldNames('startup') ?: []);
+        $fields       = [];
+        foreach (['par015', 'par016', 'par018', 'par019', 'par020', 'par021'] as $col) {
+            if (in_array($col, $existingCols, true)) {
+                $fields[$col] = ['type' => 'VARCHAR', 'constraint' => 11, 'null' => true];
+            }
+        }
+
+        if (! empty($fields)) {
+            $this->forge->modifyColumn('startup', $fields);
+            $this->db->resetDataCache();
+        }
     }
 }

@@ -212,5 +212,6 @@ $routes->post('/sosialisasi/save-impl/(:num)', 'Socialization::saveImplementatio
 $routes->post('/sosialisasi/confirm/(:num)', 'Socialization::confirmSectionHead/$1');
 $routes->post('/sosialisasi/return-doc/(:num)', 'Socialization::returnDocControl/$1');
 $routes->get('/sosialisasi/lookup-emp', 'Socialization::lookupEmp');
+$routes->get('/sosialisasi/search-emp', 'Socialization::searchEmp');
 $routes->get('/sosialisasi/print/(:num)', 'Socialization::printView/$1');
 $routes->get('/sosialisasi/pdf/(:num)', 'Socialization::exportPdf/$1');

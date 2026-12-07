@@ -209,11 +209,13 @@ class CreateSocializationTables extends Migration
         $this->forge->addKey('emp_no');
         $this->forge->addForeignKey('form_id', 'socialization_forms', 'id', 'CASCADE', 'CASCADE');
         $this->forge->createTable('socialization_recipients', true);
+        $this->db->resetDataCache();
     }
 
     public function down()
     {
         $this->forge->dropTable('socialization_recipients', true);
         $this->forge->dropTable('socialization_forms', true);
+        $this->db->resetDataCache();
     }
 }

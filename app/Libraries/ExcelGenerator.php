@@ -1153,10 +1153,12 @@ class ExcelGenerator
 
         $docNoClean = $noDok;
         $revisiClean = ($revisi !== '' && $revisi !== null) ? str_pad((string)$revisi, 2, '0', STR_PAD_LEFT) : '00';
-        if (preg_match('/^(.*?)-(\d+)$/', $noDok, $m)) {
-            $docNoClean = $m[1];
+        $docParts = explode('-', trim((string)$noDok));
+        if (count($docParts) >= 4 && ctype_digit(end($docParts))) {
+            $revSuffix = array_pop($docParts);
+            $docNoClean = implode('-', $docParts);
             if ($revisi === '' || $revisi === null) {
-                $revisiClean = $m[2];
+                $revisiClean = str_pad($revSuffix, 2, '0', STR_PAD_LEFT);
             }
         }
 

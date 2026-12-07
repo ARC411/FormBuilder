@@ -9,6 +9,7 @@ class SeedLdsmModelStandards extends Migration
     public function up()
     {
         $db = \Config\Database::connect();
+        $db->resetDataCache();
         if (!$db->tableExists('model_list')) {
             return;
         }

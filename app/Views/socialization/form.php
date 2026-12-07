@@ -69,15 +69,54 @@
                         </div>
                     </div>
 
+                    <?php
+                        $rawDocs  = array_values(array_filter(array_map('trim', explode(',', $val('document_no'))), fn($x) => $x !== ''));
+                        $rawSubjs = array_values(array_filter(array_map('trim', explode(',', $val('subject'))), fn($x) => $x !== ''));
+                        $pairCount = max(1, count($rawDocs), count($rawSubjs));
+                        $pairCount = min(10, $pairCount);
+                    ?>
+                    <div class="mb-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <label class="form-label fw-semibold mb-0">
+                                1. Document No. &amp; 2. Subject <span class="text-danger">*</span>
+                                <span class="text-muted fw-normal small">(Bisa tambah hingga 10 dokumen)</span>
+                            </label>
+                            <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddDocPair">
+                                <i class="fas fa-plus me-1"></i> Add Document &amp; Subject (<span id="docPairCount"><?= $pairCount ?></span>/10)
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle mb-1" id="docPairTable">
+                                <thead class="table-light text-center small">
+                                    <tr>
+                                        <th style="width: 48px;">No</th>
+                                        <th style="width: 38%;">1. Document No.</th>
+                                        <th>2. Subject</th>
+                                        <th style="width: 48px;">Hapus</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="docPairBody">
+                                    <?php for ($p = 0; $p < $pairCount; $p++): ?>
+                                        <tr class="doc-pair-row">
+                                            <td class="text-center doc-pair-no fw-semibold"><?= $p + 1 ?></td>
+                                            <td>
+                                                <input type="text" name="document_nos[]" class="form-control form-control-sm" <?= $p === 0 ? 'required' : '' ?> placeholder="Contoh: WI-PE-00<?= $p + 1 ?>" value="<?= esc($rawDocs[$p] ?? '') ?>">
+                                            </td>
+                                            <td>
+                                                <input type="text" name="subjects[]" class="form-control form-control-sm" <?= $p === 0 ? 'required' : '' ?> placeholder="Judul / perihal dokumen <?= $p + 1 ?>" value="<?= esc($rawSubjs[$p] ?? '') ?>">
+                                            </td>
+                                            <td class="text-center">
+                                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 btn-del-doc-pair" title="Hapus Baris"><i class="fas fa-times"></i></button>
+                                            </td>
+                                        </tr>
+                                    <?php endfor; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                        <small class="text-muted">Otomatis digabungkan rapi dengan koma (<code>doc 1, doc 2, ...</code> dan <code>subj 1, subj 2, ...</code>) pada tampilan detail &amp; PDF.</small>
+                    </div>
+
                     <div class="row g-3">
-                        <div class="col-md-4">
-                            <label class="form-label fw-semibold">1. Document No. <span class="text-danger">*</span></label>
-                            <input type="text" name="document_no" class="form-control" required placeholder="Contoh: WI-PE-001" value="<?= esc($val('document_no')) ?>">
-                        </div>
-                        <div class="col-md-8">
-                            <label class="form-label fw-semibold">2. Subject <span class="text-danger">*</span></label>
-                            <input type="text" name="subject" class="form-control" required placeholder="Judul / perihal dokumen" value="<?= esc($val('subject')) ?>">
-                        </div>
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">3. Originator <span class="text-danger">*</span></label>
                             <input type="text" name="originator" class="form-control" required value="<?= esc($val('originator', $user['name'])) ?>">
@@ -168,6 +207,45 @@
                 $('.affected-doc-cb[value="None"]').prop('checked', false);
             }
         });
+
+        function refreshDocPairs() {
+            var rows = $('#docPairBody tr.doc-pair-row');
+            rows.each(function (i) {
+                $(this).find('.doc-pair-no').text(i + 1);
+                $(this).find('input[name="document_nos[]"]').attr('placeholder', 'Contoh: WI-PE-00' + (i + 1));
+                $(this).find('input[name="subjects[]"]').attr('placeholder', 'Judul / perihal dokumen ' + (i + 1));
+            });
+            $('#docPairCount').text(rows.length);
+            $('#btnAddDocPair').prop('disabled', rows.length >= 10);
+        }
+
+        $('#btnAddDocPair').on('click', function () {
+            var count = $('#docPairBody tr.doc-pair-row').length;
+            if (count >= 10) {
+                alert('Maksimal 10 dokumen dalam 1 Form Sosialisasi.');
+                return;
+            }
+            $('#docPairBody').append(`
+                <tr class="doc-pair-row">
+                    <td class="text-center doc-pair-no fw-semibold">${count + 1}</td>
+                    <td><input type="text" name="document_nos[]" class="form-control form-control-sm" placeholder="Contoh: WI-PE-00${count + 1}"></td>
+                    <td><input type="text" name="subjects[]" class="form-control form-control-sm" placeholder="Judul / perihal dokumen ${count + 1}"></td>
+                    <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 btn-del-doc-pair" title="Hapus Baris"><i class="fas fa-times"></i></button></td>
+                </tr>
+            `);
+            refreshDocPairs();
+        });
+
+        $(document).on('click', '.btn-del-doc-pair', function () {
+            if ($('#docPairBody tr.doc-pair-row').length > 1) {
+                $(this).closest('tr').remove();
+                refreshDocPairs();
+            } else {
+                $(this).closest('tr').find('input').val('');
+            }
+        });
+
+        refreshDocPairs();
     });
 </script>
 <?= $this->endSection(); ?>

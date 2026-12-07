@@ -8,6 +8,8 @@ class AddRejectColumnsToForegoing extends Migration
 {
     public function up()
     {
+        $this->db->resetDataCache();
+
         $fields = [
             'reject_reason' => [
                 'type' => 'TEXT',
@@ -24,17 +26,38 @@ class AddRejectColumnsToForegoing extends Migration
             ],
         ];
 
-        // Cek dulu apakah kolom 'reject_reason' sudah ada di tabel 'foregoing'
-        if (! $this->db->fieldExists('reject_reason', 'foregoing')) {
-            $this->forge->addColumn('foregoing', $fields);
+        // Cek dulu per kolom apakah sudah ada di tabel 'foregoing'
+        if ($this->db->tableExists('foregoing')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('foregoing') ?: []);
+            $toAdd        = [];
+
+            foreach ($fields as $colName => $colDef) {
+                if (! in_array(strtolower($colName), $existingCols, true)) {
+                    $toAdd[$colName] = $colDef;
+                }
+            }
+
+            if (! empty($toAdd)) {
+                $this->forge->addColumn('foregoing', $toAdd);
+                $this->db->resetDataCache();
+            }
         }
     }
 
     public function down()
     {
-        // Cek dulu apakah kolomnya ada sebelum dihapus saat rollback
-        if ($this->db->fieldExists('reject_reason', 'foregoing')) {
-            $this->forge->dropColumn('foregoing', ['reject_reason', 'reject_by', 'reject_date']);
+        $this->db->resetDataCache();
+
+        // Cek dulu per kolom apakah ada sebelum dihapus saat rollback
+        if ($this->db->tableExists('foregoing')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('foregoing') ?: []);
+            foreach (['reject_reason', 'reject_by', 'reject_date'] as $col) {
+                if (in_array(strtolower($col), $existingCols, true)) {
+                    $this->forge->dropColumn('foregoing', $col);
+                }
+            }
+
+            $this->db->resetDataCache();
         }
     }
 }

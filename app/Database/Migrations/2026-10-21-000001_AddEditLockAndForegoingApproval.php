@@ -8,6 +8,8 @@ class AddEditLockAndForegoingApproval extends Migration
 {
     public function up()
     {
+        $this->db->resetDataCache();
+
         // 1. Tambah kolom pada tabel foregoing
         $foregoingFields = [
             'name' => [
@@ -69,9 +71,17 @@ class AddEditLockAndForegoingApproval extends Migration
             ],
         ];
 
-        foreach ($foregoingFields as $colName => $colDef) {
-            if (!$this->db->fieldExists($colName, 'foregoing')) {
+        if ($this->db->tableExists('foregoing')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('foregoing') ?: []);
+            foreach ($foregoingFields as $colName => $colDef) {
+                if (in_array(strtolower($colName), $existingCols, true)) {
+                    continue;
+                }
+                if (isset($colDef['after']) && ! in_array(strtolower($colDef['after']), $existingCols, true)) {
+                    unset($colDef['after']);
+                }
                 $this->forge->addColumn('foregoing', [$colName => $colDef]);
+                $existingCols[] = strtolower($colName);
             }
         }
 
@@ -94,27 +104,47 @@ class AddEditLockAndForegoingApproval extends Migration
             ],
         ];
 
-        foreach ($startupFields as $colName => $colDef) {
-            if (!$this->db->fieldExists($colName, 'startup')) {
+        if ($this->db->tableExists('startup')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('startup') ?: []);
+            foreach ($startupFields as $colName => $colDef) {
+                if (in_array(strtolower($colName), $existingCols, true)) {
+                    continue;
+                }
+                if (isset($colDef['after']) && ! in_array(strtolower($colDef['after']), $existingCols, true)) {
+                    unset($colDef['after']);
+                }
                 $this->forge->addColumn('startup', [$colName => $colDef]);
+                $existingCols[] = strtolower($colName);
             }
         }
+
+        $this->db->resetDataCache();
     }
 
     public function down()
     {
-        $foregoingCols = ['name', 'status', 'role', 'foreman', 'leader', 'supervisor', 'edit_status', 'unlocked_by'];
-        foreach ($foregoingCols as $col) {
-            if ($this->db->fieldExists($col, 'foregoing')) {
-                $this->forge->dropColumn('foregoing', $col);
+        $this->db->resetDataCache();
+
+        if ($this->db->tableExists('foregoing')) {
+            $existingCols  = array_map('strtolower', $this->db->getFieldNames('foregoing') ?: []);
+            $foregoingCols = ['name', 'status', 'role', 'foreman', 'leader', 'supervisor', 'edit_status', 'unlocked_by'];
+            foreach ($foregoingCols as $col) {
+                if (in_array(strtolower($col), $existingCols, true)) {
+                    $this->forge->dropColumn('foregoing', $col);
+                }
             }
         }
 
-        $startupCols = ['edit_status', 'unlocked_by'];
-        foreach ($startupCols as $col) {
-            if ($this->db->fieldExists($col, 'startup')) {
-                $this->forge->dropColumn('startup', $col);
+        if ($this->db->tableExists('startup')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('startup') ?: []);
+            $startupCols  = ['edit_status', 'unlocked_by'];
+            foreach ($startupCols as $col) {
+                if (in_array(strtolower($col), $existingCols, true)) {
+                    $this->forge->dropColumn('startup', $col);
+                }
             }
         }
+
+        $this->db->resetDataCache();
     }
 }

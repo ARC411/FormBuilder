@@ -8,22 +8,37 @@ class AddStdDieBondToProduction extends Migration
 {
     public function up()
     {
-        $fields = [
-            'std_die_bond' => [
-                'type'       => 'VARCHAR',
-                'constraint' => '10',
-                'null'       => true,
-                'after'      => 'lotno' // Akan diletakkan setelah kolom lotno
-            ],
-        ];
+        $this->db->resetDataCache();
 
-        // PENTING: Ganti 'production' dengan nama tabel Anda yang sebenarnya di database
-        $this->forge->addColumn('production', $fields);
+        if ($this->db->tableExists('production')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('production') ?: []);
+
+            if (! in_array('std_die_bond', $existingCols, true)) {
+                $field = [
+                    'type'       => 'VARCHAR',
+                    'constraint' => '10',
+                    'null'       => true,
+                ];
+                if (in_array('lotno', $existingCols, true)) {
+                    $field['after'] = 'lotno'; // Akan diletakkan setelah kolom lotno
+                }
+
+                $this->forge->addColumn('production', ['std_die_bond' => $field]);
+                $this->db->resetDataCache();
+            }
+        }
     }
 
     public function down()
     {
-        // PENTING: Ganti 'production' dengan nama tabel Anda yang sebenarnya
-        $this->forge->dropColumn('production', 'std_die_bond');
+        $this->db->resetDataCache();
+
+        if ($this->db->tableExists('production')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('production') ?: []);
+            if (in_array('std_die_bond', $existingCols, true)) {
+                $this->forge->dropColumn('production', 'std_die_bond');
+                $this->db->resetDataCache();
+            }
+        }
     }
 }
