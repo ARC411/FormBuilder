@@ -85,8 +85,8 @@ $routes->get('history/data', 'History::getDataTable');
 // ==========================================================
 $routes->get('/approve', 'Approval::index');
 $routes->get('/approve-form', 'Approval::formApproval');
-$routes->match(['post', 'put', 'patch'], '/approve', 'Approval::updateApproval');
-$routes->match(['post', 'put', 'patch'], '/approve/(:any)', 'Approval::updateApproval');
+$routes->match(['POST', 'PUT', 'PATCH'], '/approve', 'Approval::updateApproval');
+$routes->match(['POST', 'PUT', 'PATCH'], '/approve/(:any)', 'Approval::updateApproval');
 $routes->get('/approval/history/(:any)', 'Approval::approvalById/$1');
 $routes->get('/approval/weekly', 'Approval::weekly');
 $routes->get('/approval/getWeeklyMachines', 'Approval::getWeeklyMachines');
@@ -194,5 +194,6 @@ $routes->post('/sosialisasi/save-impl/(:num)', 'Socialization::saveImplementatio
 $routes->post('/sosialisasi/confirm/(:num)', 'Socialization::confirmSectionHead/$1');
 $routes->post('/sosialisasi/return-doc/(:num)', 'Socialization::returnDocControl/$1');
 $routes->get('/sosialisasi/lookup-emp', 'Socialization::lookupEmp');
+$routes->get('/sosialisasi/search-emp', 'Socialization::searchEmp');
 $routes->get('/sosialisasi/print/(:num)', 'Socialization::printView/$1');
 $routes->get('/sosialisasi/pdf/(:num)', 'Socialization::exportPdf/$1');

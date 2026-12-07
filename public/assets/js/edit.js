@@ -34,59 +34,64 @@ function now2() { if (document.getElementById('flexCheck2').checked == true) { d
 function now5() { if (document.getElementById('flexCheck5').checked == true) { document.getElementById('inp5').value= Date().slice(16,24); } else { document.getElementById('inp5').value= ""; } }
 function now6() { if (document.getElementById('flexCheck6').checked == true) { document.getElementById('inp6').value= Date().slice(16,24); } else { document.getElementById('inp6').value= ""; } }
 
-// Fungsi Auto Fill Karyawan (Telah disesuaikan 5 Kolom & Base URL)
+// Fungsi Auto Fill Karyawan (Telah disesuaikan 5 Kolom, Normalisasi Shift A/B/C & Base URL)
 function empAuto(empIdTag, shiftTag, groupTag, nameTag, positionTag, empIdlTag)
 {
     var empid = $.trim($(empIdTag).val());
     if (empid.length > 0)
     {
         $.ajax({
-            url: (window.BASE_URL || '/') + "home/ajaxAutofill", // Gunakan 'home' huruf kecil
+            url: (window.BASE_URL || '/') + "home/ajaxAutofill",
             dataType:'JSON',
             headers: {'X-Requested-With': 'XMLHttpRequest'},
-            data:"empid-txt=" + empid,
+            data: { 'empid-txt': empid },
             success: function(data)
             {
-                $(shiftTag).val(data.acc);
-                $(empIdTag).val(data.empid);            
-                $(groupTag).val(data.groupid);
-                $(nameTag).val(data.name);
-                
-                // Cek jika API mengirimkan position
-                if(data.position) {
-                    $(positionTag).val(data.position);
-                } else if(data.positionname) {
-                    $(positionTag).val(data.positionname);
+                const element = document.getElementById(empIdlTag);
+                if (!data || data.found === false) {
+                    if (element) {
+                        element.classList.remove("invisible");
+                        element.classList.add("visible");
+                    }
+                    return;
                 }
-                
-                const element = document.getElementById(empIdlTag);  
-                if(element){
-                    element.classList.remove("visible"); 
-                    element.classList.add("invisible"); 
+
+                var rawShift = (data.shift || data.acc || '').toString().toUpperCase();
+                if (rawShift === '1') rawShift = 'A';
+                else if (rawShift === '2') rawShift = 'B';
+                else if (rawShift === '3') rawShift = 'C';
+                if (['A', 'B', 'C'].indexOf(rawShift) !== -1 && !$(shiftTag).val()) {
+                    $(shiftTag).val(rawShift);
                 }
-                console.log("sukses auto fill");
+
+                if (data.empid) $(empIdTag).val(data.empid);
+                if (data.groupid && !$(groupTag).val()) $(groupTag).val(data.groupid);
+                if (data.name && (!$(nameTag).val() || $(nameTag).val() === '-')) $(nameTag).val(data.name);
+
+                var posVal = data.positionid || data.position || data.positionname || '';
+                if (posVal && positionTag) {
+                    $(positionTag).val(posVal);
+                }
+
+                if (element) {
+                    if ($(shiftTag).val() && $(groupTag).val()) {
+                        element.classList.remove("visible");
+                        element.classList.add("invisible");
+                    } else {
+                        element.classList.remove("invisible");
+                        element.classList.add("visible");
+                    }
+                }
             },
-            error: function(data)
+            error: function()
             {
-                const element = document.getElementById(empIdlTag);  
-                if(element){
-                    element.classList.remove("invisible"); 
-                    element.classList.add("visible"); 
+                const element = document.getElementById(empIdlTag);
+                if (element) {
+                    element.classList.remove("invisible");
+                    element.classList.add("visible");
                 }
-                $(shiftTag).val('');            
-                $(groupTag).val('');
-                $(nameTag).val('');
-                $(positionTag).val('');
-                console.log("gagal auto fill");
             },
         });
-    }
-    else
-    {
-        $(shiftTag).val('');
-        $(groupTag).val('');
-        $(nameTag).val('');
-        $(positionTag).val('');
     }
 }
 

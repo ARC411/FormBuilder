@@ -23,16 +23,49 @@ class Device extends BaseController
     public function listDevice()
     {
         error_reporting(0);
-        $data = [
-            'title' => 'Device Data',
-            'alldata' => $this->DeviceModel->getAll()
-        ];
+        $allDevices = $this->DeviceModel->getAll();
 
-        echo json_encode($this->DeviceModel->getAll());
+        // Filter device khusus divisi FL/SL; admin, all, qc, dan departemen lain (bebas) bisa melihat semua device
+        $role    = strtolower((string)($this->session->get('role') ?? 'all'));
+        $isAdmin = (bool)($this->session->get('isadmin') ?? false);
+
+        if (!$isAdmin && in_array($role, ['fl', 'sl'], true)) {
+            $filtered = [];
+            foreach ($allDevices as $dev) {
+                $code = strtolower((string)($dev['code'] ?? ''));
+                $name = strtoupper((string)($dev['name'] ?? ''));
+                if ($role === 'fl') {
+                    if (str_starts_with($code, 'fl') || str_contains($name, 'FRAME')) {
+                        $filtered[] = $dev;
+                    }
+                } elseif ($role === 'sl') {
+                    if (str_starts_with($code, 'sl') || str_contains($name, 'SINGLE')) {
+                        $filtered[] = $dev;
+                    }
+                }
+            }
+            $allDevices = array_values($filtered);
+        }
+
+        echo json_encode($allDevices);
+    }
+
+    private function requireAdmin()
+    {
+        if (!$this->session->has('empid')) {
+            return redirect()->to(base_url('login'));
+        }
+        if (!$this->session->get('isadmin')) {
+            return redirect()->to(base_url('home'));
+        }
+        return null;
     }
 
     public function index()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Device Data',
             'alldata' => $this->DeviceModel->getAll()
@@ -43,6 +76,9 @@ class Device extends BaseController
 
     public function createDeviceForm()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Add Device'
         ];
@@ -52,6 +88,9 @@ class Device extends BaseController
 
     public function updateDeviceForm($id)
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Add Device',
             'alldata' => $this->DeviceModel->getDeviceById($id)
@@ -63,6 +102,9 @@ class Device extends BaseController
 
     public function createDevice()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Create Startup',
             'alldata' => $this->DeviceModel->getAll()
@@ -96,6 +138,9 @@ class Device extends BaseController
 
     public function updateDevice()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $id = $this->request->getVar('id');
         $device_code = $this->request->getVar('device-code');
         $device_name = $this->request->getVar('device-name');
@@ -124,6 +169,9 @@ class Device extends BaseController
 
     public function deleteDevice($id)
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $devicebyId = $this->DeviceModel->getDeviceById($id);
         $result = $this->DeviceModel->deleteDevice($id);
         if($result){

@@ -143,14 +143,25 @@
         }
         .info-table td {
             padding: 1.5px 4px;
-            vertical-align: middle;
+            vertical-align: top;
         }
         .info-table .lbl {
             width: 118px;
+            white-space: nowrap;
         }
         .info-table .colon {
             width: 10px;
             text-align: center;
+        }
+        .doc-value-cell {
+            border-bottom: 1px solid #555;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            line-height: 1.28;
+        }
+        .doc-value-compact {
+            font-size: 7.4px;
+            line-height: 1.22;
         }
         .date-box {
             display: inline-block;
@@ -401,15 +412,21 @@
                 <?= $chk(in_array('Record/form/LPCS', $docTypesSelected, true)) ?> Record/form/LPCS
             </td>
         </tr>
+        <?php
+            $docNoStr    = (string) ($form['document_no'] ?? '');
+            $subjStr     = (string) ($form['subject'] ?? '');
+            $docCompact  = mb_strlen($docNoStr) > 95 ? ' doc-value-compact' : '';
+            $subjCompact = mb_strlen($subjStr) > 95 ? ' doc-value-compact' : '';
+        ?>
         <tr>
             <td class="lbl">1. Document No.</td>
             <td class="colon">:</td>
-            <td style="border-bottom: 1px solid #555;"><strong><?= esc($form['document_no']) ?></strong></td>
+            <td class="doc-value-cell<?= $docCompact ?>"><strong><?= esc($docNoStr) ?></strong></td>
         </tr>
         <tr>
             <td class="lbl">2. Subject</td>
             <td class="colon">:</td>
-            <td style="border-bottom: 1px solid #555;"><?= esc($form['subject']) ?></td>
+            <td class="doc-value-cell<?= $subjCompact ?>"><?= esc($subjStr) ?></td>
         </tr>
         <tr>
             <td class="lbl">3. Originator</td>

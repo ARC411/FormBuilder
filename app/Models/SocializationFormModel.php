@@ -151,6 +151,26 @@ class SocializationFormModel extends Model
             }
         }
 
+        // Pastikan document_no dan subject bertipe TEXT agar menampung hingga 10 dokumen & subject tanpa terpotong
+        try {
+            $colMeta = $db->query("SHOW COLUMNS FROM `socialization_forms` WHERE Field IN ('document_no', 'subject')")->getResultArray();
+            foreach ($colMeta as $cm) {
+                if (stripos((string) ($cm['Type'] ?? ''), 'text') === false) {
+                    $field = $cm['Field'];
+                    // Hapus index lama pada document_no jika ada sebelum ubah ke TEXT
+                    if ($field === 'document_no') {
+                        try {
+                            $db->query("ALTER TABLE `socialization_forms` DROP INDEX `idx_doc_no`");
+                        } catch (\Throwable $ignore) {
+                        }
+                    }
+                    $db->query("ALTER TABLE `socialization_forms` MODIFY COLUMN `{$field}` TEXT NOT NULL");
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'Gagal ubah tipe kolom document_no/subject ke TEXT: ' . $e->getMessage());
+        }
+
         $db->query("
             CREATE TABLE IF NOT EXISTS `socialization_recipients` (
                 `id` INT(11) UNSIGNED NOT NULL AUTO_INCREMENT,

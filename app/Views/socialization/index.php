@@ -76,7 +76,7 @@
                             <?php else: ?>
                                 <?php foreach ($forms as $idx => $f): ?>
                                     <?php
-                                        $canManage = $user['is_admin'] || ((string) $f['created_by_empid'] === (string) $user['empid']);
+                                        $canManage = (strcasecmp((string) $f['created_by_empid'], (string) $user['empid']) === 0);
                                         $totalRec  = (int) ($f['total_recipients'] ?? 0);
                                         $signedRec = (int) ($f['signed_recipients'] ?? 0);
                                         $status    = strtoupper((string) ($f['status'] ?? 'OPEN'));

@@ -4,43 +4,95 @@
 <main>
     <?= $this->include('layout/navbar'); ?>
 
-    <link rel="stylesheet" href="assets/css/daterangepicker.css">
-    <link rel="stylesheet" href="assets/css/global.css">
+    <link rel="stylesheet" href="<?= base_url('assets/css/daterangepicker.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('assets/css/global.css') ?>">
 
     <div class="container-fluid">
         <div class="card shadow mb-5">
-            <div class="card-header py-3">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <h3 class="m-0 font-weight-bold">Machine Data</h3>
-            </div>
-            <div class="card-body">
-                <!-- Tombol Add Machine memanggil Modal Input -->
-                <button class="btn btn-primary mb-3" data-bs-toggle="modal" data-bs-target="#modalInput">
+                <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalInput">
                     <i class="fas fa-plus"></i> Add Machine
                 </button>
-                
+            </div>
+            <div class="card-body">
+                <!-- CASCADING FILTER BAR (Seragam dengan Input, History, & Form Builder: Device -> Process -> Doc. Type) -->
+                <div class="row g-2 mb-4 bg-light p-3 rounded border align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold small mb-1">1. Device</label>
+                        <select id="filterDevice" class="form-select form-select-sm">
+                            <option value="">-- Semua Device --</option>
+                            <?php foreach ($devices as $d): ?>
+                                <option value="<?= esc($d['code']) ?>"><?= esc($d['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold small mb-1">2. Process</label>
+                        <select id="filterProcessName" class="form-select form-select-sm" disabled>
+                            <option value="">-- Pilih Device Dulu --</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold small mb-1">3. Doc. Type</label>
+                        <select id="filterProcessCode" class="form-select form-select-sm" disabled>
+                            <option value="">-- Pilih Process Dulu --</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <button type="button" id="btnResetMachineFilter" class="btn btn-outline-secondary btn-sm w-100">
+                            <i class="fas fa-undo"></i> Reset Filter
+                        </button>
+                    </div>
+                </div>
+
                 <!-- Tabel Data Machine -->
-                <table class="table table-striped table-responsive mt-3" id="table-machine" style="width:100%">
+                <table class="table table-striped table-bordered table-responsive mt-3" id="table-machine" style="width:100%">
                     <thead align="center">
                         <tr>
-                            <th>No.</th>
-                            <th>Process Code</th>
+                            <th width="5%">No.</th>
+                            <th>Device</th>
+                            <th>Process</th>
+                            <th>Doc. Type / Code</th>
                             <th>Machine Name</th>
-                            <th>Action</th>
+                            <th width="12%">Action</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach($alldata as $index => $machine): ?>
-                            <tr>
+                        <?php foreach ($alldata as $index => $machine): ?>
+                            <?php
+                            $rawPName  = trim((string)($machine['process_name'] ?? ''));
+                            $basePName = $rawPName;
+                            $typePos   = strpos($rawPName, ' Type ');
+                            if ($typePos !== false) {
+                                $basePName = trim(substr($rawPName, 0, $typePos));
+                            }
+                            $devCodeRow = (string)($machine['device_code'] ?? explode('-', (string)$machine['process_code'])[0]);
+                            $devNameRow = (string)($machine['device_name'] ?? strtoupper($devCodeRow));
+                            $docTypeRow = strtoupper((string)($machine['type'] ?? ''));
+                            $docNoRow   = (string)($machine['docno'] ?? '');
+                            ?>
+                            <tr data-device="<?= esc(strtolower($devCodeRow)) ?>"
+                                data-process-base="<?= esc(strtolower($basePName)) ?>"
+                                data-process-code="<?= esc(strtolower((string)$machine['process_code'])) ?>">
                                 <td class="text-center align-middle"><?= $index + 1; ?></td>
-                                <td class="align-middle"><?= $machine['process_code']; ?></td>
-                                <td class="align-middle"><?= $machine['machine_name']; ?></td>
+                                <td class="align-middle"><?= esc($devNameRow); ?></td>
+                                <td class="align-middle"><?= esc($rawPName !== '' ? $rawPName : $machine['process_code']); ?></td>
+                                <td class="align-middle">
+                                    <code><?= esc($machine['process_code']); ?></code>
+                                    <?php if ($docTypeRow !== ''): ?>
+                                        <span class="badge bg-secondary ms-1"><?= esc($docTypeRow); ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($docNoRow !== ''): ?>
+                                        <div class="small text-muted"><?= esc($docNoRow); ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="align-middle fw-semibold"><?= esc($machine['machine_name']); ?></td>
                                 <td class="text-center align-middle">
-                                    <!-- Tombol Edit (Biru) memanggil Modal Edit via AJAX -->
-                                    <button type="button" data-bs-target="#modalEdit" data-bs-toggle="modal" class="btn btn-primary btn-sm edit-button" data-id="<?= $machine['id']; ?>">
+                                    <button type="button" data-bs-target="#modalEdit" data-bs-toggle="modal" class="btn btn-primary btn-sm edit-button" data-id="<?= (int)$machine['id']; ?>">
                                         <i class="fa-regular fa-pen-to-square"></i>
                                     </button>
-                                    <!-- Tombol Delete (Merah) memanggil AJAX Hapus -->
-                                    <button type="button" class="btn btn-danger btn-sm delete-button" data-id="<?= $machine['id']; ?>">
+                                    <button type="button" class="btn btn-danger btn-sm delete-button" data-id="<?= (int)$machine['id']; ?>">
                                         <i class="fa-solid fa-trash"></i>
                                     </button>
                                 </td>
@@ -52,7 +104,7 @@
         </div>
     </div>
 
-    <!-- MODAL INPUT MACHINE BARU -->
+    <!-- MODAL INPUT MACHINE BARU (Cascading Seragam: 1. Device -> 2. Process -> 3. Doc. Type -> 4. Nama Mesin) -->
     <div class="modal fade" id="modalInput" tabindex="-1" aria-labelledby="modalInputLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
@@ -65,40 +117,37 @@
                         <?= csrf_field(); ?>
                         
                         <div class="mb-3 row">
-                            <label class="col-sm-3 col-form-label font-weight-bold">1. Device</label>
+                            <label class="col-sm-3 col-form-label fw-bold">1. Device</label>
                             <div class="col-sm-9">
                                 <select id="device" class="form-select" required>
                                     <option value="">-- Pilih Device --</option>
                                     <?php foreach ($devices as $d): ?>
-                                        <option value="<?= $d['code'] ?>"><?= $d['name'] ?></option>
+                                        <option value="<?= esc($d['code']) ?>"><?= esc($d['name']) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
                         </div>
 
                         <div class="mb-3 row">
-                            <label class="col-sm-3 col-form-label font-weight-bold">2. Tipe</label>
+                            <label class="col-sm-3 col-form-label fw-bold">2. Process</label>
                             <div class="col-sm-9">
-                                <select id="type" class="form-select" disabled required>
-                                    <option value="">Pilih device terlebih dahulu</option>
-                                    <option value="production">Production</option>
-                                    <option value="startup">Startup</option>
-                                    <option value="foregoing">Foregoing</option>
+                                <select id="modalProcessName" class="form-select" disabled required>
+                                    <option value="">-- Pilih Device Dulu --</option>
                                 </select>
                             </div>
                         </div>
 
                         <div class="mb-3 row">
-                            <label class="col-sm-3 col-form-label font-weight-bold">3. Process</label>
+                            <label class="col-sm-3 col-form-label fw-bold">3. Doc. Type</label>
                             <div class="col-sm-9">
                                 <select id="process_code" name="process_code" class="form-select" disabled required>
-                                    <option value="">Pilih tipe terlebih dahulu</option>
+                                    <option value="">-- Pilih Process Dulu --</option>
                                 </select>
                             </div>
                         </div>
 
                         <div class="mb-3 row">
-                            <label class="col-sm-3 col-form-label font-weight-bold">4. Nama Mesin</label>
+                            <label class="col-sm-3 col-form-label fw-bold">4. Nama Mesin</label>
                             <div class="col-sm-9">
                                 <input type="text" name="machine_name" class="form-control" placeholder="Contoh : FFDB 2.14" required>
                                 <small class="text-muted">*Sistem akan mengubahnya menjadi huruf kapital otomatis.</small>
@@ -115,7 +164,7 @@
         </div>
     </div>
 
-    <!-- MODAL EDIT MACHINE (Kosong, diisi oleh AJAX) -->
+    <!-- MODAL EDIT MACHINE -->
     <div class="modal fade" id="modalEdit" tabindex="-1" aria-labelledby="modalEditLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
@@ -135,7 +184,6 @@
         </div>
     </div>
 
-    <!-- Sistem Notifikasi Bawaan (Tersembunyi) -->
     <?php if (session()->getFlashdata('message')): ?>
         <p id="msgsuccess" class="invisible"><?= session()->getFlashdata('message') ?></p>
     <?php else: ?>
@@ -144,78 +192,149 @@
 
 </main>
 
-<!-- Load Library JS -->
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/dataTable.js"></script>
-<script src="assets/js/dataTables.bootstrap4.js"></script>
+<script src="<?= base_url('assets/js/jquery.min.js') ?>"></script>
+<script src="<?= base_url('assets/js/dataTable.js') ?>"></script>
+<script src="<?= base_url('assets/js/dataTables.bootstrap4.js') ?>"></script>
 
 <script>
 $(document).ready(function() {
-    // 1. Inisialisasi DataTables
-    $('#table-machine').DataTable();
+    var TYPE_ORDER = { production: 1, startup: 2, foregoing: 3 };
+    var TYPE_LABEL = { production: 'Production', startup: 'Startup', foregoing: 'Foregoing' };
 
-    // 2. Trigger Notifikasi dari Flashdata
-    if($('#msgsuccess').html() !== "Kosong"){
+    function splitName(name) {
+        name = $.trim(name || '');
+        var i = name.indexOf(' Type ');
+        if (i === -1) return { base: name, variant: '' };
+        return { base: $.trim(name.substring(0, i)), variant: $.trim(name.substring(i + 1)) };
+    }
+
+    function stripRevision(docno) {
+        var p = (docno || '').split('-');
+        return p.length >= 4 ? p.slice(0, -1).join('-') : (docno || '');
+    }
+
+    // 1. Custom DataTables Cascading Filter (Device -> Process -> Doc. Type)
+    $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+        if (settings.nTable.id !== 'table-machine') return true;
+        var rowNode = settings.aoData[dataIndex].nTr;
+        if (!rowNode) return true;
+
+        var selDev  = ($('#filterDevice').val() || '').toLowerCase();
+        var selProc = ($('#filterProcessName').val() || '').toLowerCase();
+        var selCode = ($('#filterProcessCode').val() || '').toLowerCase();
+
+        var rDev  = (rowNode.getAttribute('data-device') || '').toLowerCase();
+        var rProc = (rowNode.getAttribute('data-process-base') || '').toLowerCase();
+        var rCode = (rowNode.getAttribute('data-process-code') || '').toLowerCase();
+
+        if (selDev && rDev !== selDev) return false;
+        if (selProc && rProc !== selProc) return false;
+        if (selCode && rCode !== selCode) return false;
+        return true;
+    });
+
+    var dtMachine = $('#table-machine').DataTable();
+
+    if ($('#msgsuccess').html() !== "Kosong") {
         alert($('#msgsuccess').html());
     }
 
-    // 3. Fungsi AJAX Cascading Dropdown untuk Form Input
-    function loadProcesses() {
-        var deviceCode = $('#device').val();
-        var docType = $('#type').val();
-        var processSelect = $('#process_code');
+    // Helper Cascading Reusable untuk Filter Tabel maupun Modal Add Machine
+    function bindDeviceProcessCascade(devSel, procNameSel, docTypeSel, onFilterChange, defaultAllMode) {
+        var cacheRows = [];
 
-        processSelect.empty().append('<option value="">Memuat data...</option>').prop('disabled', true);
+        $(devSel).on('change', function() {
+            var dev = $(this).val();
+            cacheRows = [];
+            $(procNameSel).empty().append('<option value="">' + (dev ? 'Memuat...' : (defaultAllMode ? '-- Pilih Device Dulu --' : '-- Pilih Device Dulu --')) + '</option>').prop('disabled', true);
+            $(docTypeSel).empty().append('<option value="">-- Pilih Process Dulu --</option>').prop('disabled', true);
+            if (typeof onFilterChange === 'function') onFilterChange();
 
-        if (deviceCode !== '' && docType !== '') {
+            if (!dev) return;
+
             $.ajax({
-                url: "<?= base_url('machine/get-processes') ?>",
-                type: "GET",
-                data: { device_code: deviceCode, type: docType },
-                dataType: "JSON",
-                success: function(response) {
-                    processSelect.empty();
-                    if(response.length > 0) {
-                        processSelect.append('<option value="">-- Pilih Process --</option>');
-                        $.each(response, function(index, item) {
-                            processSelect.append('<option value="' + item.process_code + '">' + item.name + ' (' + item.process_code + ')</option>');
-                        });
-                        processSelect.prop('disabled', false);
+                url: "<?= base_url('process/list') ?>?device=" + encodeURIComponent(dev),
+                dataType: 'JSON',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                success: function(rows) {
+                    cacheRows = rows || [];
+                    var names = [];
+                    $.each(cacheRows, function(i, r) {
+                        var base = splitName(r.process_name || r.name).base;
+                        if (base && names.indexOf(base) === -1) names.push(base);
+                    });
+                    names.sort();
+
+                    $(procNameSel).empty();
+                    if (names.length === 0) {
+                        $(procNameSel).append('<option value="">-- Tidak Ada Process --</option>').prop('disabled', true);
                     } else {
-                        processSelect.append('<option value="">Tidak ada process untuk kriteria ini</option>');
+                        $(procNameSel).append('<option value="">' + (defaultAllMode ? '-- Semua Process --' : '-- Pilih Process --') + '</option>');
+                        $.each(names, function(i, n) {
+                            $(procNameSel).append(new Option(n, n));
+                        });
+                        $(procNameSel).prop('disabled', false);
                     }
+                    if (typeof onFilterChange === 'function') onFilterChange();
                 },
                 error: function() {
-                    alert("Gagal mengambil data proses dari server!");
+                    $(procNameSel).empty().append('<option value="">-- Gagal Memuat --</option>').prop('disabled', true);
                 }
             });
-        } else {
-            processSelect.empty().append('<option value="">Pilih tipe terlebih dahulu</option>');
-        }
+        });
+
+        $(procNameSel).on('change', function() {
+            var chosen = $(this).val();
+            $(docTypeSel).empty();
+
+            if (!chosen) {
+                $(docTypeSel).append('<option value="">-- Pilih Process Dulu --</option>').prop('disabled', true);
+                if (typeof onFilterChange === 'function') onFilterChange();
+                return;
+            }
+
+            var matched = $.grep(cacheRows, function(r) {
+                return splitName(r.process_name || r.name).base === chosen;
+            });
+            matched.sort(function(a, b) {
+                var ta = TYPE_ORDER[a.type] || 9, tb = TYPE_ORDER[b.type] || 9;
+                if (ta !== tb) return ta - tb;
+                return String(a.docno || '').localeCompare(String(b.docno || ''));
+            });
+
+            $(docTypeSel).append('<option value="">' + (defaultAllMode ? '-- Semua Doc. Type --' : '-- Pilih Doc. Type --') + '</option>');
+            $.each(matched, function(i, r) {
+                var variant = splitName(r.process_name || r.name).variant;
+                var label = stripRevision(r.docno) + ' (' + (TYPE_LABEL[r.type] || r.type) + ')' + (variant ? ' - ' + variant : '') + ' [' + r.process_code + ']';
+                $(docTypeSel).append(new Option(label, r.process_code));
+            });
+            $(docTypeSel).prop('disabled', false);
+            if (typeof onFilterChange === 'function') onFilterChange();
+        });
+
+        $(docTypeSel).on('change', function() {
+            if (typeof onFilterChange === 'function') onFilterChange();
+        });
     }
 
-    // Trigger saat Dropdown Device berubah
-    $('#device').change(function() {
-        if ($(this).val() !== '') {
-            $('#type').prop('disabled', false);
-        } else {
-            $('#type').val('').prop('disabled', true);
-        }
-        loadProcesses();
+    // Bind Filter Bar Utama
+    bindDeviceProcessCascade('#filterDevice', '#filterProcessName', '#filterProcessCode', function() {
+        dtMachine.draw();
+    }, true);
+
+    $('#btnResetMachineFilter').on('click', function() {
+        $('#filterDevice').val('').trigger('change');
     });
 
-    // Trigger saat Dropdown Tipe berubah
-    $('#type').change(function() {
-        loadProcesses();
-    });
+    // Bind Cascading Modal Add Machine
+    bindDeviceProcessCascade('#device', '#modalProcessName', '#process_code', null, false);
 
-    // 4. AJAX Load Form Edit ke dalam Modal
+    // AJAX Load Form Edit ke dalam Modal
     $('#modalEdit').on('show.bs.modal', function (event) {
         var button = $(event.relatedTarget); 
         var id = button.data('id'); 
         var modal = $(this);
         
-        // Tampilkan loading spinner sebelum data masuk
         modal.find('#modal-body-edit').html('<div class="text-center py-4"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div><p class="mt-2">Memuat data dari server...</p></div>');
 
         $.ajax({
@@ -230,7 +349,7 @@ $(document).ready(function() {
         });
     });
 
-    // 5. AJAX Hapus Data (Delete)
+    // AJAX Hapus Data (Delete)
     $('#table-machine').on('click', '.delete-button', function() {
         var id = $(this).data('id');
         if (confirm('Yakin ingin menghapus mesin ini dari database secara permanen?')) {
@@ -239,7 +358,7 @@ $(document).ready(function() {
                 type: 'DELETE',
                 success: function(result) {
                     alert('Data mesin berhasil dihapus!');
-                    location.reload(); // Reload halaman untuk update DataTables
+                    location.reload();
                 },
                 error: function() {
                     alert('Terjadi kesalahan saat mencoba menghapus data.');

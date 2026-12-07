@@ -19,7 +19,7 @@ class StartupModel extends Model
         'status','role','foreman','leader','supervisor','name', 'docno', 'revisi',
         'par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 
         'par021_unit', 'weekly_id', 'edit_status', 'unlocked_by', 'reject_reason', 'reject_by', 'reject_date',
-        'created_at'
+        'created_at', 'updated_at', 'deleted_at'
     ];
 
     public function __construct()
@@ -32,6 +32,12 @@ class StartupModel extends Model
     {
         try {
             $db = \Config\Database::connect();
+            if ($db->fieldExists('deleted_at', 'startup')) {
+                $db->query("ALTER TABLE `startup` MODIFY COLUMN `deleted_at` DATETIME NULL DEFAULT NULL");
+            }
+            if ($db->fieldExists('updated_at', 'startup')) {
+                $db->query("ALTER TABLE `startup` MODIFY COLUMN `updated_at` DATETIME NULL DEFAULT NULL");
+            }
             if (!$db->fieldExists('work_date', 'startup')) {
                 $db->query("ALTER TABLE `startup` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_startup_work_date` (`work_date`)");
             }
@@ -195,7 +201,9 @@ class StartupModel extends Model
         $name,
         $level,
         $action = 'Approve',
-        $rejectReason = ''
+        $rejectReason = '',
+        bool $isAdmin = false,
+        string $positionid = ''
     ) {
         $data = $this->where(
             'number',
@@ -212,16 +220,23 @@ class StartupModel extends Model
             return false;
         }
 
+        $lvlInt = (int) $level;
+        $roleName = '';
+        if ($isAdmin || $lvlInt === 99 || \App\Models\EmpModel::isSupervisorOrAbove($lvlInt, $positionid)) {
+            $roleName = 'supervisor';
+        } elseif (\App\Models\EmpModel::isLeaderLevel($lvlInt, $positionid)) {
+            $roleName = 'leader';
+        } elseif (\App\Models\EmpModel::isForemanLevel($lvlInt, $positionid)) {
+            $roleName = 'foreman';
+        }
+
+        if ($roleName === '') {
+            return false;
+        }
+
         $updateData = [];
 
         if ($action === 'Reject') {
-            $roleName = 'foreman';
-            if ($level == 10) {
-                $roleName = 'leader';
-            } elseif ($level <= 7 && $level > 0) {
-                $roleName = 'supervisor';
-            }
-
             $updateData['status'] = 'Reject';
             $updateData['role'] = $roleName;
             $updateData['reject_reason'] = $rejectReason;
@@ -245,11 +260,11 @@ class StartupModel extends Model
         $updateData['reject_date'] = null;
         $updateData['edit_status'] = 0;
 
-        if ($level == 14) {
+        if ($roleName === 'foreman') {
             $updateData['status'] = "Approve by Foreman";
             $updateData['role'] = "foreman";
             $updateData['foreman'] = $name;
-        } elseif ($level == 10) {
+        } elseif ($roleName === 'leader') {
             $updateData['role'] = "leader";
             if (empty($data['foreman'])) {
                 $updateData['status'] = "Bypass Leader";
@@ -259,7 +274,7 @@ class StartupModel extends Model
                 $updateData['status'] = "Approve Leader";
                 $updateData['leader'] = $name;
             }
-        } elseif ($level <= 7 && $level > 0) {
+        } elseif ($roleName === 'supervisor') {
             $updateData['role'] = "supervisor";
             $updateData['supervisor'] = $name;
 

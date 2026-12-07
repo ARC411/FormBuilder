@@ -8,6 +8,8 @@ class AddWorkflowColumnsToSocialization extends Migration
 {
     public function up()
     {
+        $this->db->resetDataCache();
+
         $fields = [
             'exec_sec_head_email' => [
                 'type'       => 'VARCHAR',
@@ -71,23 +73,51 @@ class AddWorkflowColumnsToSocialization extends Migration
             ],
         ];
 
-        $this->forge->addColumn('socialization_forms', $fields);
+        if ($this->db->tableExists('socialization_forms')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('socialization_forms') ?: []);
+
+            foreach ($fields as $colName => $colDef) {
+                if (in_array(strtolower($colName), $existingCols, true)) {
+                    continue;
+                }
+                if (isset($colDef['after']) && ! in_array(strtolower($colDef['after']), $existingCols, true)) {
+                    unset($colDef['after']);
+                }
+                $this->forge->addColumn('socialization_forms', [$colName => $colDef]);
+                $existingCols[] = strtolower($colName);
+            }
+
+            $this->db->resetDataCache();
+        }
     }
 
     public function down()
     {
-        $this->forge->dropColumn('socialization_forms', [
-            'exec_sec_head_email',
-            'exec_notified_at',
-            'exec_confirmed_date',
-            'exec_confirmed_by_empid',
-            'exec_confirmed_by_name',
-            'exec_confirmed_at',
-            'impl_submitted_at',
-            'orig_sec_head_email',
-            'orig_notified_at',
-            'qa_email',
-            'qa_notified_at',
-        ]);
+        $this->db->resetDataCache();
+
+        if ($this->db->tableExists('socialization_forms')) {
+            $existingCols = array_map('strtolower', $this->db->getFieldNames('socialization_forms') ?: []);
+            $colsToDrop   = [
+                'exec_sec_head_email',
+                'exec_notified_at',
+                'exec_confirmed_date',
+                'exec_confirmed_by_empid',
+                'exec_confirmed_by_name',
+                'exec_confirmed_at',
+                'impl_submitted_at',
+                'orig_sec_head_email',
+                'orig_notified_at',
+                'qa_email',
+                'qa_notified_at',
+            ];
+
+            foreach ($colsToDrop as $col) {
+                if (in_array(strtolower($col), $existingCols, true)) {
+                    $this->forge->dropColumn('socialization_forms', $col);
+                }
+            }
+
+            $this->db->resetDataCache();
+        }
     }
 }

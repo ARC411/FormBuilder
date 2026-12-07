@@ -17,10 +17,16 @@ class LogActivity extends BaseController
         $this->session->start();
     }
 
-    public function index(): string
+    public function index()
     {
+        if (!$this->session->has('empid')) {
+            return redirect()->to(base_url('login'));
+        }
+        if (!$this->session->get('isadmin')) {
+            return redirect()->to(base_url('home'));
+        }
         $data = [
-            'title' => 'Data Production | Startup Management',
+            'title' => 'Log Activity | Startup Management',
             'alldata' => $this->LogActivityModel->getAll()
         ];
         return view('log-activity', $data);

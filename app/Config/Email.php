@@ -6,8 +6,8 @@ use CodeIgniter\Config\BaseConfig;
 
 class Email extends BaseConfig
 {
-    // Ganti dengan alamat Gmail pengirim asli Anda
-    public string $fromEmail  = 'rizkybaruna411000@gmail.com';
+    // Alamat pengirim resmi domain perusahaan (sesuai SMTP relay internal 10.20.7.132)
+    public string $fromEmail  = 'mis@fti-foxconn.com';
     public string $fromName   = 'Checksheet Management System';
     public string $recipients = '';
 

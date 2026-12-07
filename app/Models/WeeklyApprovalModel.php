@@ -100,7 +100,7 @@ class WeeklyApprovalModel extends Model
             ->join('proses', 'proses.process_code = weekly_approvals.process', 'left')
             ->join('device', 'device.code = COALESCE(weekly_approvals.device, proses.device)', 'left')
             ->where('weekly_approvals.doc_type', 'production')
-            ->groupBy('weekly_approvals.id');
+            ->groupBy(['weekly_approvals.id', 'device.name', 'proses.name']);
 
         if ($direction === 'ASC') {
             $builder->orderBy('weekly_approvals.period_start', 'ASC')
@@ -126,7 +126,7 @@ class WeeklyApprovalModel extends Model
             ->join('proses', 'proses.process_code = weekly_approvals.process', 'left')
             ->join('device', 'device.code = COALESCE(weekly_approvals.device, proses.device)', 'left')
             ->where('weekly_approvals.doc_type', 'foregoing')
-            ->groupBy('weekly_approvals.id')
+            ->groupBy(['weekly_approvals.id', 'device.name', 'proses.name'])
             ->orderBy('weekly_approvals.id', 'DESC')
             ->get()->getResultArray();
     }

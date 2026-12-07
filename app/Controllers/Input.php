@@ -61,8 +61,10 @@ class Input extends BaseController
             return "";
         }
 
-        // jika role tidak sesuai tidak dapat membuka form production
-        if(substr($_GET['device'], 0, 2)!=$this->session->get('role') && $this->session->get('role')!='all'){
+        // jika role khusus FL/SL dan tidak sesuai device, tolak akses
+        $userRole = strtolower((string)$this->session->get('role'));
+        $isAdmin  = (bool)$this->session->get('isadmin');
+        if (!$isAdmin && in_array($userRole, ['fl', 'sl'], true) && substr((string)$_GET['device'], 0, 2) !== $userRole) {
             return view('forbidden',$data);
         }
         return view('/layout/'.$_GET['device']."/input/startup/".$_GET['process'],$data);
@@ -79,8 +81,10 @@ class Input extends BaseController
             'alldata' => $this->ProductionModel->getByNumber($number)
         ];
 
-        // jika role tidak sesuai tidak dapat membuka form production
-        if(substr($_GET['device'], 0, 2)!=$this->session->get('role') && $this->session->get('role')!='all'){
+        // jika role khusus FL/SL dan tidak sesuai device, tolak akses
+        $userRole = strtolower((string)$this->session->get('role'));
+        $isAdmin  = (bool)$this->session->get('isadmin');
+        if (!$isAdmin && in_array($userRole, ['fl', 'sl'], true) && substr((string)$_GET['device'], 0, 2) !== $userRole) {
             return view('forbidden',$data);
         }
 
@@ -106,8 +110,10 @@ class Input extends BaseController
             'number' => $number,
         ];
 
-        // jika role tidak sesuai tidak dapat membuka form production
-        if(substr($_GET['device'], 0, 2)!=$this->session->get('role') && $this->session->get('role')!='all'){
+        // jika role khusus FL/SL dan tidak sesuai device, tolak akses
+        $userRole = strtolower((string)$this->session->get('role'));
+        $isAdmin  = (bool)$this->session->get('isadmin');
+        if (!$isAdmin && in_array($userRole, ['fl', 'sl'], true) && substr((string)$_GET['device'], 0, 2) !== $userRole) {
             return view('forbidden',$data);
         }
 

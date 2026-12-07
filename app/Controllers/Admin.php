@@ -14,12 +14,14 @@ class Admin extends BaseController
     {
         date_default_timezone_set('Asia/Jakarta');
         $this->AdminModel = new AdminModel();
+        $this->session = \Config\Services::session();
+        $this->session->start();
     }
 
     // Menampilkan data 
     public function index()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid') || !$this->session->get('isadmin')){
             return redirect()->to(base_url().'login');
         }
         $data = [
@@ -32,7 +34,7 @@ class Admin extends BaseController
 
     public function addAdmin($empid)
     {
-        if(!$this->session->has('isadmin')){
+        if(!$this->session->has('empid') || !$this->session->get('isadmin')){
             return redirect()->to(base_url().'login');
         }
         $add = $this->AdminModel->addAdmin($empid);
@@ -42,7 +44,7 @@ class Admin extends BaseController
     
     public function deleteAdmin($empid)
     {
-        if(!$this->session->has('isadmin')){
+        if(!$this->session->has('empid') || !$this->session->get('isadmin')){
             return redirect()->to(base_url().'login');
         }
         $delete = $this->AdminModel->deleteAdmin($empid);

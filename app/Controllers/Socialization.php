@@ -99,43 +99,43 @@ class Socialization extends BaseController
         ];
     }
 
+    /**
+     * Aksi Originator (Edit Segment 1, Tambah/Hapus Peserta, Tunjuk Sec. Head, Isi Segment 3)
+     * HANYA boleh dilakukan oleh pembuat dokumen asli (created_by_empid), meskipun user lain ber-role Admin.
+     */
     private function canManageForm(array $form, array $user): bool
     {
-        return $user['is_admin'] || ((string) $form['created_by_empid'] === $user['empid']);
+        return strcasecmp((string) ($form['created_by_empid'] ?? ''), (string) ($user['empid'] ?? '')) === 0;
     }
 
     /**
-     * Hanya akun Section Head Objek yang dipilih (exec_sec_head_empid) yang boleh submit Konfirmasi Executor.
-     * Pembuat form (Originator) tetap bisa melihat statusnya, namun tidak boleh submit kecuali dirinya sendiri yang ditunjuk.
+     * Hanya akun Section Head Objek yang secara eksplisit dipilih (exec_sec_head_empid) oleh Originator yang boleh submit Konfirmasi Executor.
      */
     private function canSubmitExecSecHead(array $form, array $user): bool
     {
         $assigned = trim((string) ($form['exec_sec_head_empid'] ?? ''));
-        if ($assigned !== '') {
-            return strcasecmp($assigned, $user['empid']) === 0;
+        if ($assigned === '') {
+            return false;
         }
-        // Fallback jika form lama belum mengisi exec_sec_head_empid: non-operator selain pembuat form
-        $isCreator = ((string) ($form['created_by_empid'] ?? '') === $user['empid']);
-        return !$isCreator && $user['can_confirm_sec_head'];
+        return strcasecmp($assigned, (string) ($user['empid'] ?? '')) === 0;
     }
 
     /**
-     * Hanya akun Section Head Originator yang dipilih (orig_sec_head_empid) yang boleh submit Konfirmasi Originator.
+     * Hanya akun Section Head Originator yang secara eksplisit dipilih (orig_sec_head_empid) oleh Originator yang boleh submit Konfirmasi Originator.
      */
     private function canSubmitOrigSecHead(array $form, array $user): bool
     {
         $assigned = trim((string) ($form['orig_sec_head_empid'] ?? ''));
-        if ($assigned !== '') {
-            return strcasecmp($assigned, $user['empid']) === 0;
+        if ($assigned === '') {
+            return false;
         }
-        // Fallback jika form lama belum mengisi orig_sec_head_empid: non-operator selain pembuat form
-        $isCreator = ((string) ($form['created_by_empid'] ?? '') === $user['empid']);
-        return !$isCreator && $user['can_confirm_sec_head'];
+        return strcasecmp($assigned, (string) ($user['empid'] ?? '')) === 0;
     }
 
     /**
      * Menentukan tab segment mana saja yang boleh dilihat oleh user yang sedang login.
-     * User biasa (peserta) hanya melihat Segment 1 & 2 (tanpa navbar tab).
+     * - Hanya Originator pembuat form yang melihat seluruh 4 tab.
+     * - User lain (termasuk Admin yang bukan Originator) hanya melihat tab yang memang menjadi tugasnya.
      */
     private function getVisibleTabs(array $form, array $user): array
     {
@@ -150,7 +150,12 @@ class Socialization extends BaseController
         if ($this->canSubmitOrigSecHead($form, $user)) {
             $tabs[] = 'seg3';
         }
-        if ($user['is_qa_qc']) {
+        // Tab Segment 4 hanya muncul untuk departemen QA/QC (bukan Admin non-QA/QC)
+        $isPureQaQc = (strtoupper((string) ($user['department'] ?? '')) === 'QC')
+            || (stripos((string) ($user['deptid'] ?? ''), 'QA') !== false)
+            || (stripos((string) ($user['deptid'] ?? ''), 'QC') !== false)
+            || (stripos((string) ($user['deptid'] ?? ''), 'QUALITY') !== false);
+        if ($isPureQaQc) {
             $tabs[] = 'seg4';
         }
 
@@ -280,13 +285,29 @@ class Socialization extends BaseController
             </div>
         </div>";
 
+        $plainText = "PT. FOXCONN TECHNOLOGIES INDONESIA\n"
+            . "Form Sosialisasi Dokumen (EC-EG-001)\n\n"
+            . "{$stepLabel}\n"
+            . "{$instruction}\n\n"
+            . "Document No.: " . ($form['document_no'] ?? '-') . "\n"
+            . "Subject     : " . ($form['subject'] ?? '-') . "\n"
+            . "Originator  : " . ($form['originator'] ?? '-') . "\n\n"
+            . "Buka Form Sosialisasi: {$detailUrl}\n";
+
         try {
+            $emailCfg = config('Email');
+            $fromAddr = trim((string) ($emailCfg->fromEmail ?? '')) ?: 'mis@fti-foxconn.com';
+            $fromName = trim((string) ($emailCfg->fromName ?? '')) ?: 'Checksheet Management System';
+
             $email = \Config\Services::email();
-            $email->clear();
+            $email->clear(true);
+            $email->setFrom($fromAddr, $fromName);
+            $email->setReplyTo($fromAddr, $fromName);
             $email->setMailType('html');
             $email->setTo($toEmails);
             $email->setSubject($subject);
             $email->setMessage($html);
+            $email->setAltMessage($plainText);
 
             if ($email->send()) {
                 return [
@@ -442,8 +463,34 @@ class Socialization extends BaseController
 
         $user = $this->getCurrentUser();
 
-        $documentNo = trim((string) $this->request->getPost('document_no'));
-        $subject    = trim((string) $this->request->getPost('subject'));
+        // Mendukung input multi-dokumen (maks 10) maupun input tunggal
+        $docList  = (array) $this->request->getPost('document_nos');
+        $subjList = (array) $this->request->getPost('subjects');
+
+        $cleanDocs = [];
+        foreach ($docList as $d) {
+            $d = trim((string) $d);
+            if ($d !== '') {
+                $cleanDocs[] = $d;
+            }
+        }
+        $cleanSubjs = [];
+        foreach ($subjList as $s) {
+            $s = trim((string) $s);
+            if ($s !== '') {
+                $cleanSubjs[] = $s;
+            }
+        }
+
+        $cleanDocs  = array_slice($cleanDocs, 0, 10);
+        $cleanSubjs = array_slice($cleanSubjs, 0, 10);
+
+        $documentNo = !empty($cleanDocs)
+            ? implode(', ', $cleanDocs)
+            : trim((string) $this->request->getPost('document_no'));
+        $subject = !empty($cleanSubjs)
+            ? implode(', ', $cleanSubjs)
+            : trim((string) $this->request->getPost('subject'));
         $originator = trim((string) $this->request->getPost('originator'));
 
         if ($documentNo === '' || $subject === '' || $originator === '') {
@@ -638,8 +685,34 @@ class Socialization extends BaseController
                 ->with('error', 'Akses ditolak: hanya pembuat form atau Admin yang dapat mengedit.');
         }
 
-        $documentNo = trim((string) $this->request->getPost('document_no'));
-        $subject    = trim((string) $this->request->getPost('subject'));
+        // Mendukung input multi-dokumen (maks 10) maupun input tunggal
+        $docList  = (array) $this->request->getPost('document_nos');
+        $subjList = (array) $this->request->getPost('subjects');
+
+        $cleanDocs = [];
+        foreach ($docList as $d) {
+            $d = trim((string) $d);
+            if ($d !== '') {
+                $cleanDocs[] = $d;
+            }
+        }
+        $cleanSubjs = [];
+        foreach ($subjList as $s) {
+            $s = trim((string) $s);
+            if ($s !== '') {
+                $cleanSubjs[] = $s;
+            }
+        }
+
+        $cleanDocs  = array_slice($cleanDocs, 0, 10);
+        $cleanSubjs = array_slice($cleanSubjs, 0, 10);
+
+        $documentNo = !empty($cleanDocs)
+            ? implode(', ', $cleanDocs)
+            : trim((string) $this->request->getPost('document_no'));
+        $subject = !empty($cleanSubjs)
+            ? implode(', ', $cleanSubjs)
+            : trim((string) $this->request->getPost('subject'));
         $originator = trim((string) $this->request->getPost('originator'));
 
         if ($documentNo === '' || $subject === '' || $originator === '') {
@@ -783,41 +856,131 @@ class Socialization extends BaseController
                 ->with('error', 'Akses ditolak.');
         }
 
-        $name     = trim((string) $this->request->getPost('name'));
-        $empNo    = trim((string) $this->request->getPost('emp_no'));
-        $wg       = trim((string) $this->request->getPost('wg'));
-        $isSigned = $this->request->getPost('is_signed') ? 1 : 0;
+        // Mendukung input banyak peserta sekaligus (batch) maupun input tunggal
+        $empNos    = (array) $this->request->getPost('emp_nos');
+        $names     = (array) $this->request->getPost('names');
+        $wgs       = (array) $this->request->getPost('wgs');
+        $isSigneds = (array) $this->request->getPost('is_signeds');
 
-        if ($name === '' || $empNo === '') {
-            return redirect()->to(base_url('sosialisasi/detail/' . $id))
-                ->with('error', 'Nama dan Empl. No peserta wajib diisi.');
+        if (empty($empNos) && empty($names)) {
+            $singleEmp  = trim((string) $this->request->getPost('emp_no'));
+            $singleName = trim((string) $this->request->getPost('name'));
+            if ($singleEmp !== '' || $singleName !== '') {
+                $empNos    = [$singleEmp];
+                $names     = [$singleName];
+                $wgs       = [trim((string) $this->request->getPost('wg'))];
+                $isSigneds = [$this->request->getPost('is_signed') ? 1 : 0];
+            }
         }
 
-        $dup = $this->recipientModel
-            ->where('form_id', (int) $id)
-            ->where('emp_no', $empNo)
-            ->first();
+        $now               = date('Y-m-d H:i:s');
+        $seq               = $this->recipientModel->getNextSeqNo((int) $id);
+        $added             = 0;
+        $skipped           = [];
+        $seenBatch         = [];
+        $addedUnsignedEmps = [];
+        $maxRows           = max(count($empNos), count($names));
 
-        if ($dup) {
-            return redirect()->to(base_url('sosialisasi/detail/' . $id))
-                ->with('error', 'Karyawan dengan Empl. No ' . $empNo . ' sudah terdaftar pada form ini.');
+        for ($i = 0; $i < $maxRows; $i++) {
+            $empNo    = trim((string) ($empNos[$i] ?? ''));
+            $name     = trim((string) ($names[$i] ?? ''));
+            $wg       = trim((string) ($wgs[$i] ?? ''));
+            $isSigned = !empty($isSigneds[$i]) ? 1 : 0;
+
+            if ($empNo === '' && $name === '') {
+                continue;
+            }
+            if ($empNo === '' || $name === '') {
+                $skipped[] = ($empNo ?: $name) . ' (Nama & Empl. No wajib diisi)';
+                continue;
+            }
+
+            $key = strtolower($empNo);
+            if (isset($seenBatch[$key])) {
+                continue;
+            }
+            $seenBatch[$key] = true;
+
+            $dup = $this->recipientModel
+                ->where('form_id', (int) $id)
+                ->where('emp_no', $empNo)
+                ->first();
+
+            if ($dup) {
+                $skipped[] = $empNo . ' (sudah terdaftar)';
+                continue;
+            }
+
+            $this->recipientModel->insert([
+                'form_id'         => (int) $id,
+                'seq_no'          => $seq++,
+                'name'            => $name,
+                'emp_no'          => $empNo,
+                'wg'              => $wg !== '' ? $wg : null,
+                'is_signed'       => $isSigned,
+                'signed_at'       => $isSigned ? $now : null,
+                'signed_by_empid' => $isSigned ? $user['empid'] : null,
+                'created_at'      => $now,
+            ]);
+            $added++;
+
+            if ($isSigned === 0) {
+                $addedUnsignedEmps[] = $empNo;
+            }
         }
 
-        $now = date('Y-m-d H:i:s');
-        $this->recipientModel->insert([
-            'form_id'         => (int) $id,
-            'seq_no'          => $this->recipientModel->getNextSeqNo((int) $id),
-            'name'            => $name,
-            'emp_no'          => $empNo,
-            'wg'              => $wg !== '' ? $wg : null,
-            'is_signed'       => $isSigned,
-            'signed_at'       => $isSigned ? $now : null,
-            'signed_by_empid' => $isSigned ? $user['empid'] : null,
-            'created_at'      => $now,
-        ]);
+        if ($added === 0) {
+            $msg = !empty($skipped)
+                ? 'Tidak ada peserta baru ditambahkan: ' . implode(', ', $skipped)
+                : 'Nama dan Empl. No peserta wajib diisi.';
+            return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg1'))
+                ->with('error', $msg);
+        }
 
-        return redirect()->to(base_url('sosialisasi/detail/' . $id))
-            ->with('success', 'Peserta sosialisasi berhasil ditambahkan.');
+        // Kirim email otomatis ke peserta yang baru ditambahkan (yang belum distempel)
+        $mailInfo = '';
+        if (!empty($addedUnsignedEmps)) {
+            $participantEmails = [];
+            try {
+                $empModel = new EmpModel();
+                foreach ($addedUnsignedEmps as $pEmp) {
+                    $contact = $empModel->getOperatorContact($pEmp);
+                    $em      = trim((string) ($contact['email'] ?? ''));
+                    if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                        $participantEmails[] = strtolower($em);
+                    }
+                }
+                $participantEmails = array_values(array_unique($participantEmails));
+            } catch (\Throwable $e) {
+                log_message('error', 'Gagal ambil email peserta sosialisasi: ' . $e->getMessage());
+            }
+
+            if (!empty($participantEmails)) {
+                $mailRes = $this->sendWorkflowEmail(
+                    implode(', ', $participantEmails),
+                    '[EC-EG-001] Mohon Stempel Penerimaan Sosialisasi - ' . $form['document_no'],
+                    $form,
+                    'SEGMENT 2: PENERIMAAN SOSIALISASI DOKUMEN',
+                    'Anda telah didaftarkan sebagai peserta sosialisasi untuk dokumen berikut. Silakan buka tautan di bawah, login menggunakan Employee ID Anda, lalu klik tombol "Terima & Stempel Sign" untuk mengonfirmasi bahwa Anda telah menerima dan memahami isi dokumen.',
+                    'seg1'
+                );
+                if ($mailRes['sent']) {
+                    $mailInfo = ' Email notifikasi terkirim ke ' . count($mailRes['recipients']) . ' peserta (' . implode(', ', $mailRes['recipients']) . ').';
+                } else {
+                    $mailInfo = ' (Email notifikasi gagal dikirim: ' . $mailRes['error'] . ')';
+                }
+            } else {
+                $mailInfo = ' (Tidak ada alamat email terdaftar untuk peserta yang ditambahkan.)';
+            }
+        }
+
+        $okMsg = $added . ' peserta sosialisasi berhasil ditambahkan.' . $mailInfo;
+        if (!empty($skipped)) {
+            $okMsg .= ' Dilewati: ' . implode(', ', $skipped);
+        }
+
+        return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg1'))
+            ->with('success', $okMsg);
     }
 
     /**
@@ -900,8 +1063,8 @@ class Socialization extends BaseController
 
         $user = $this->getCurrentUser();
         if (!$this->canManageForm($form, $user)) {
-            return redirect()->to(base_url('sosialisasi/detail/' . $id))
-                ->with('error', 'Akses ditolak: hanya Originator / pembuat form atau Admin yang dapat mengirim notifikasi ini.');
+            return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg1'))
+                ->with('error', 'Akses ditolak: hanya Originator / pembuat form yang dapat menunjuk & mengirim notifikasi ke Section Head Objek.');
         }
 
         // Pastikan minimal 1 peserta sudah mengisi/stempel sosialisasi (Segment 2)
@@ -993,8 +1156,32 @@ class Socialization extends BaseController
             'status'                  => $newStatus,
         ]);
 
+        // Otomatis kirim notifikasi email ke Originator bahwa Section Head Objek sudah sign & bisa lanjut ke Segment 3
+        $origEmailMsg = '';
+        try {
+            $empModel    = new EmpModel();
+            $origContact = $empModel->getOperatorContact((string) ($form['created_by_empid'] ?? ''));
+            $origEmail   = trim((string) ($origContact['email'] ?? ''));
+
+            if ($origEmail !== '') {
+                $mailRes = $this->sendWorkflowEmail(
+                    $origEmail,
+                    '[EC-EG-001] Section Head Objek Sudah Sign — Lanjut Segment 3 (' . $form['document_no'] . ')',
+                    $form,
+                    'NOTIFIKASI ORIGINATOR: LANJUT SEGMENT 3 (IMPLEMENTATION RECORD)',
+                    'Section Head Objek Sosialisasi (' . $user['name'] . ') telah menyetujui dan membubuhkan stempel konfirmasi pada dokumen ini. Silakan Originator melanjutkan ke Segment 3 (III. Implementation Record).',
+                    'seg3'
+                );
+                if ($mailRes['sent']) {
+                    $origEmailMsg = ' Notifikasi email otomatis telah dikirim ke Originator (' . $origEmail . ').';
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'Gagal kirim notifikasi email ke Originator setelah Exec Sec Head sign: ' . $e->getMessage());
+        }
+
         return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg2'))
-            ->with('success', 'Tahap 3 berhasil dikonfirmasi (Stempel Section Head Objek / Executor). Silakan Originator melanjutkan ke Segment 3 (Implementation Record).');
+            ->with('success', 'Tahap 3 berhasil dikonfirmasi (Stempel Section Head Objek / Executor).' . $origEmailMsg);
     }
 
     /**
@@ -1278,6 +1465,30 @@ class Socialization extends BaseController
         }
 
         return $this->response->setJSON(['found' => false]);
+    }
+
+    /**
+     * AJAX Autocomplete / Suggestion pencarian karyawan berdasarkan Nama atau Empl. No (contoh: ketik 'ro' -> ROZAK (00123), ROHAYATI (00456))
+     */
+    public function searchEmp()
+    {
+        if ($resp = $this->requireLogin(true)) {
+            return $resp;
+        }
+
+        $q = trim((string) $this->request->getGet('q'));
+        if (mb_strlen($q) < 2) {
+            return $this->response->setJSON([]);
+        }
+
+        try {
+            $empModel = new EmpModel();
+            $rows     = $empModel->searchEmployees($q, 12);
+            return $this->response->setJSON($rows);
+        } catch (\Throwable $e) {
+            log_message('error', 'searchEmp sosialisasi gagal: ' . $e->getMessage());
+            return $this->response->setJSON([]);
+        }
     }
 
     /**

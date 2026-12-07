@@ -65,7 +65,13 @@
                             <div class="text-muted" style="font-size: 0.72rem;"><?= date('d/m/Y H:i', strtotime($alldata[$i]['reject_date'])); ?></div>
                         <?php endif; ?>
                     <?php elseif(!$isPending): ?>
-                        <div class="small font-weight-bold text-success"><?= esc($alldata[$i][$alldata[$i]['role']] ?? '-'); ?></div>
+                        <?php
+                            $roleCol = (string)($alldata[$i]['role'] ?? '');
+                            $approverPerson = ($roleCol !== '' && !empty($alldata[$i][$roleCol]))
+                                ? $alldata[$i][$roleCol]
+                                : ($alldata[$i]['supervisor'] ?: ($alldata[$i]['leader'] ?: ($alldata[$i]['foreman'] ?? '-')));
+                        ?>
+                        <div class="small font-weight-bold text-success"><?= esc($approverPerson); ?></div>
                     <?php else: ?>
                         <span class="text-muted">-</span>
                     <?php endif; ?>
@@ -74,7 +80,9 @@
                     <?php
                     $session = \Config\Services::session();
                     $userLevel = (int)$session->get('level');
-                    $canApproveLevel = ($userLevel == 14 || $userLevel == 10 || ($userLevel <= 7 && $userLevel > 0));
+                    $isAdmin   = (bool)$session->get('isadmin') || strtolower((string)$session->get('empid')) === 'admin';
+                    $userPos   = (string)$session->get('positionid');
+                    $canApproveLevel = \App\Models\EmpModel::canApproveDaily($userLevel, $isAdmin, $userPos);
 
                     if ($canApproveLevel && ($isPending || $isReject)) {
                     ?>

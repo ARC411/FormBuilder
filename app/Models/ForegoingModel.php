@@ -17,7 +17,7 @@ class ForegoingModel extends Model
         'par039', 'par040', 'par041', 'par042', 'docno', 'revisi',
         'status', 'role', 'foreman', 'leader', 'supervisor', 'edit_status', 'unlocked_by',
         'reject_reason', 'reject_by', 'reject_date',
-        'created_at'
+        'created_at', 'updated_at', 'deleted_at'
     ];
 
     public function __construct()
@@ -30,6 +30,12 @@ class ForegoingModel extends Model
     {
         try {
             $db = \Config\Database::connect();
+            if ($db->fieldExists('deleted_at', 'foregoing')) {
+                $db->query("ALTER TABLE `foregoing` MODIFY COLUMN `deleted_at` DATETIME NULL DEFAULT NULL");
+            }
+            if ($db->fieldExists('updated_at', 'foregoing')) {
+                $db->query("ALTER TABLE `foregoing` MODIFY COLUMN `updated_at` DATETIME NULL DEFAULT NULL");
+            }
             $colsToCheck = [
                 'work_date'     => "ALTER TABLE `foregoing` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_foregoing_work_date` (`work_date`)",
                 'name'          => "ALTER TABLE `foregoing` ADD COLUMN `name` VARCHAR(100) NULL DEFAULT NULL AFTER `shift`",
@@ -139,13 +145,13 @@ class ForegoingModel extends Model
             $sessLevel = (int) ($session->get('level') ?? 99);
             $sessEmpId = trim((string) ($session->get('empid') ?? ''));
             $sessName  = trim((string) ($session->get('name') ?? ''));
+            $sessPos   = trim((string) ($session->get('positionid') ?? ''));
+            $isAdmin   = !empty($session->get('isadmin')) || strtolower($sessEmpId) === 'admin';
 
             $isApproverOrAdmin = (
+                $isAdmin ||
                 in_array($sessRole, ['admin', 'foreman', 'leader', 'supervisor'], true) ||
-                strtolower($sessEmpId) === 'admin' ||
-                $sessLevel === 14 ||
-                $sessLevel === 10 ||
-                ($sessLevel > 0 && $sessLevel <= 7)
+                \App\Models\EmpModel::canApproveDaily($sessLevel, $isAdmin, $sessPos)
             );
 
             if (!$isApproverOrAdmin) {

@@ -27,14 +27,14 @@ class Approval extends BaseController
     // Menampilkan data 
     public function index()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
         // Cek apakah user adalah operator murni (non-admin)
         $pos = (string) $this->session->get('positionid');
         $isAdmin = (bool) $this->session->get('isadmin');
-        $isOperator = (!$isAdmin && stripos($pos, 'operator') !== false);
+        $isOperator = \App\Models\EmpModel::isOperatorPosition($pos, $isAdmin);
 
         $data = [
             'title' => 'Approval | Startup Management',
@@ -47,7 +47,7 @@ class Approval extends BaseController
 
     public function formApproval()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
         
@@ -79,8 +79,36 @@ class Approval extends BaseController
         }
         
         $number = $this->request->getVar('number');
-        $name = $this->request->getVar('name') ?: $this->session->get('name');
-        $level = $this->request->getVar('level') ?: $this->session->get('level');
+        $empid = (string) $this->session->get('empid');
+        $isAdmin = !empty($this->session->get('isadmin')) || strtolower($empid) === 'admin';
+        $name = trim((string)($this->session->get('name') ?? ''));
+        $level = (int) ($this->session->get('level') ?? 0);
+        $pos = trim((string)($this->session->get('positionid') ?? ''));
+
+        // Sinkronkan ulang dari database secondary (.130) jika session lama belum lengkap
+        if (!$isAdmin && ($name === '' || $level === 0 || $pos === '') && $empid !== '') {
+            $empModel = new \App\Models\EmpModel();
+            $empData  = $empModel->getDataEmp($empid);
+            if ($empData) {
+                $name  = $name !== '' ? $name : (string)($empData->name ?? $empid);
+                $pos   = $pos !== '' ? $pos : (string)($empData->positionid ?? '');
+                $level = $level > 0 ? $level : \App\Models\EmpModel::parseLevel($pos);
+                $this->session->set([
+                    'name'       => $name,
+                    'positionid' => $pos,
+                    'level'      => $level,
+                ]);
+            }
+        }
+        if ($name === '') {
+            $name = $empid ?: 'Approver';
+        }
+
+        if (!\App\Models\EmpModel::canApproveDaily($level, $isAdmin, $pos)) {
+            $this->session->setFlashdata('error', 'Akses ditolak: Hanya Foreman, Leader, Supervisor/Manager, atau Admin yang memiliki otoritas Daily Approval.');
+            return redirect()->to(base_url().'approve');
+        }
+
         $action = $this->request->getVar('action') ?? 'Approve';
         $rejectReason = trim((string)$this->request->getVar('reject_reason'));
 
@@ -94,7 +122,7 @@ class Approval extends BaseController
             return redirect()->to(base_url().'approve');
         }
         
-        $update = $this->StartupModel->updateApproval($number, $name, $level, $action, $rejectReason);
+        $update = $this->StartupModel->updateApproval($number, $name, $level, $action, $rejectReason, $isAdmin, $pos);
         if ($update) {
             if ($action === 'Reject') {
                 $this->session->setFlashdata('message', "Checksheet #{$number} berhasil di-Reject. Operator akan melihat notifikasi pada navbar Operations dan dapat memperbaiki form ini.");
@@ -110,7 +138,7 @@ class Approval extends BaseController
 
     public function weekly()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -128,7 +156,7 @@ class Approval extends BaseController
         // Tampilan Hub (Pusat Approval Checksheet)
         $pos = (string) $this->session->get('positionid');
         $isAdmin = (bool) $this->session->get('isadmin');
-        $isOperator = (!$isAdmin && stripos($pos, 'operator') !== false);
+        $isOperator = \App\Models\EmpModel::isOperatorPosition($pos, $isAdmin);
 
         $data = [
             'title'     => 'Pusat Approval Checksheet | Antigravity',
@@ -142,49 +170,50 @@ class Approval extends BaseController
     }
 
     /**
-     * Dapatkan otoritas approval pengguna secara ketat:
+     * Dapatkan otoritas approval pengguna secara ketat berdasarkan database secondary (db_TMS @ 192.168.132.130):
      * - Admin (isadmin / username admin): Super Admin bypass, dapat approve & reject kedua departemen (QC & Production).
-     * - QC / QA: Hanya untuk Leader/Foreman/Supervisor/Manager (Level 1-7) dari departemen QC/QA.
-     * - Production: Hanya untuk Leader/Foreman/Supervisor/Manager (Level 1-7) dari departemen Production (FL, SL, Opto, Compound, dll).
-     * - Departemen lain / Operator biasa (Level 0): Ditolak (tidak memiliki otoritas approve/reject mingguan).
+     * - QC / QA: Hanya untuk Foreman QC (15), Leader (10), Supervisor..Director (1-7) dari departemen QC/QA.
+     * - Production: Hanya untuk Foreman Prod (14), Leader Prod (10), Supervisor..Director (1-7) dari departemen Production.
+     * - Departemen lain / Operator biasa (Level 18): Ditolak (tidak memiliki otoritas approve/reject mingguan).
      */
     private function getUserApprovalAuthority(): array
     {
-        $isAdmin = !empty($this->session->get('isadmin')) || ($this->session->get('empid') === 'admin');
-        $level = (int) ($this->session->get('level') ?? 0);
-        $deptCategory = strtoupper((string)($this->session->get('department') ?? ''));
-        $deptid = (string)($this->session->get('deptid') ?? '');
+        $empid        = trim((string) $this->session->get('empid'));
+        $isAdmin      = !empty($this->session->get('isadmin')) || strtolower($empid) === 'admin';
+        $level        = (int) ($this->session->get('level') ?? 0);
+        $pos          = trim((string) ($this->session->get('positionid') ?? ''));
+        $deptCategory = strtoupper((string) ($this->session->get('department') ?? ''));
+        $deptid       = trim((string) ($this->session->get('deptid') ?? ''));
 
-        // Fallback untuk sesi aktif yang belum memiliki data department di session
-        if (empty($deptCategory) && !$isAdmin) {
-            $empid = (string) $this->session->get('empid');
-            if (!empty($empid)) {
-                $empModel = new \App\Models\EmpModel();
-                $empData = $empModel->getDataEmp($empid);
-                if ($empData) {
-                    $deptid = (string)$empData->deptid;
-                    $deptCategory = \App\Models\EmpModel::determineDepartmentCategory($deptid);
-                    $this->session->set('deptid', $deptid);
-                    $this->session->set('department', $deptCategory);
+        // Sinkronisasi ulang dari database secondary (.130) bila sesi lama belum lengkap
+        if (!$isAdmin && $empid !== '' && (empty($deptCategory) || $level === 0 || $pos === '')) {
+            $empModel = new \App\Models\EmpModel();
+            $empData  = $empModel->getDataEmp($empid);
+            if ($empData) {
+                $deptid       = trim((string) ($empData->deptid ?? ''));
+                $deptCategory = \App\Models\EmpModel::determineDepartmentCategory($deptid);
+                $pos          = trim((string) ($empData->positionid ?? ''));
+                $level        = \App\Models\EmpModel::parseLevel($pos);
 
-                    if ($level === 0 && !empty($empData->positionid)) {
-                        $level_string = preg_split('/,/', $empData->positionid, -1, PREG_SPLIT_NO_EMPTY)[0];
-                        $level = (int) $level_string;
-                        $this->session->set('level', $level);
-                    }
-                }
+                $this->session->set([
+                    'deptid'     => $deptid,
+                    'department' => $deptCategory,
+                    'positionid' => $pos,
+                    'level'      => $level,
+                ]);
             }
         }
 
-        // Leader ke atas (Level 1 s/d 7: Leader, Foreman, Supervisor, Manager)
-        $isEligibleLevel = ($level >= 1 && $level <= 7);
+        // Foreman (14/15), Leader (10), Supervisor..Director (1-7)
+        $isEligibleLevel = \App\Models\EmpModel::canApproveWeeklyLevel($level, $isAdmin, $pos);
 
-        $canQc = $isAdmin || ($isEligibleLevel && $deptCategory === 'QC');
+        $canQc   = $isAdmin || ($isEligibleLevel && $deptCategory === 'QC');
         $canProd = $isAdmin || ($isEligibleLevel && $deptCategory === 'PRODUCTION');
 
         return [
             'is_admin'       => $isAdmin,
             'level'          => $level,
+            'positionid'     => $pos,
             'deptid'         => $deptid,
             'department'     => $deptCategory,
             'can_qc'         => $canQc,
@@ -195,7 +224,7 @@ class Approval extends BaseController
 
     public function weeklyStartup()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -261,7 +290,7 @@ class Approval extends BaseController
     // Endpoint AJAX untuk mengambil rincian mesin & tanggal aktif pada 1 periode mingguan secara on-demand (hemat memori)
     public function getWeeklyMachines()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return $this->response->setJSON(['status' => 'error', 'message' => 'Unauthorized'])->setStatusCode(401);
         }
 
@@ -289,7 +318,7 @@ class Approval extends BaseController
             ->where('startup.weekly_id', $weeklyId)
             ->orderBy('startup.device', 'ASC')
             ->orderBy('startup.machno', 'ASC')
-            ->orderBy('COALESCE(startup.work_date, DATE(startup.created_at))', 'ASC')
+            ->orderBy('COALESCE(startup.work_date, DATE(startup.created_at))', 'ASC', false)
             ->orderBy('startup.created_at', 'ASC')
             ->get()->getResultArray();
 
@@ -367,7 +396,7 @@ class Approval extends BaseController
 
     public function weeklyProduction()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -406,7 +435,7 @@ class Approval extends BaseController
 
     public function weeklyForegoing()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -421,7 +450,7 @@ class Approval extends BaseController
 
     public function syncProduction()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -443,7 +472,7 @@ class Approval extends BaseController
                || $this->request->getHeaderLine('X-Requested-With') === 'XMLHttpRequest' 
                || str_contains($this->request->getHeaderLine('Accept'), 'application/json');
 
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             if ($isAjax) {
                 return $this->response->setStatusCode(401)->setJSON(['status' => 'error', 'message' => 'Sesi login telah berakhir, silakan login kembali.']);
             }
@@ -912,7 +941,7 @@ class Approval extends BaseController
     // Fungsi untuk memproses Granular Day-Unlock Reject khusus Weekly Startup
     public function rejectWeeklyStartup()
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -1124,7 +1153,7 @@ class Approval extends BaseController
     // Fungsi untuk menampilkan isi dokumen dari satu periode mingguan (dikelompokkan per Form Unit Mesin 7 Hari)
     public function detail_mingguan($id)
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -1316,7 +1345,7 @@ class Approval extends BaseController
     // Fungsi untuk menampilkan Form Checksheet Mingguan Lengkap (7 Hari: Senin s/d Minggu 23:59)
     public function weekly_form($weekly_id)
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 
@@ -1430,7 +1459,7 @@ class Approval extends BaseController
     // Fungsi untuk menampilkan Form Checksheet Production Lengkap (1 Lembar / 20 Data)
     public function detail_production($id)
     {
-        if(!$this->session->has('name')){
+        if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
         }
 

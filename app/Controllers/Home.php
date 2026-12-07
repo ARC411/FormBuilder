@@ -84,50 +84,92 @@ class Home extends BaseController
         }
 
         if (strtolower($empid) === 'admin') {
+            $autoShift = function_exists('getAutoShift') ? getAutoShift() : 'A';
             return $this->response->setJSON([
                 'found'        => true,
                 'empid'        => 'admin',
-                'name'         => 'Administrator',
+                'name'         => 'admin',
                 'position'     => 'admin',
                 'positionid'   => 'admin',
                 'positionname' => 'admin',
+                'deptid'       => 'ADMIN',
+                'department'   => 'ADMIN',
                 'groupid'      => 'ADMIN',
-                'acc'          => 'A',
+                'acc'          => $autoShift,
+                'shift'        => $autoShift,
             ]);
         }
 
+        $q = null;
         try {
             $q = $this->EmpModel->getEmp($empid);
+            if (!$q) {
+                $q = $this->EmpModel->getDataEmp($empid);
+            }
         } catch (\Throwable $e) {
-            log_message('error', 'ajaxAutofill gagal: ' . $e->getMessage());
-            return $this->response->setStatusCode(500)->setJSON([
-                'found'   => false,
-                'message' => 'DB error',
-                'debug'   => $e->getMessage()
+            log_message('error', 'ajaxAutofill error: ' . $e->getMessage());
+        }
+
+        if ($q) {
+            $position = trim((string)($q->positionid ?? ''));
+            if ($position === '') {
+                $empData = $this->EmpModel->getDataEmp($empid);
+                if ($empData && !empty($empData->positionid)) {
+                    $position = trim((string) $empData->positionid);
+                }
+            }
+
+            $shiftNorm = \App\Models\EmpModel::normalizeShift($q->acc ?? '');
+            $deptId    = trim((string)($q->deptid ?? ''));
+            $deptCat   = \App\Models\EmpModel::determineDepartmentCategory($deptId);
+            $cleanName = \App\Models\EmpModel::normalizeName($q->name ?? '');
+
+            return $this->response->setJSON([
+                'found'        => true,
+                'empid'        => trim((string)($q->empid ?? $empid)),
+                'name'         => $cleanName !== '' ? $cleanName : strtoupper($empid),
+                'position'     => $position !== '' ? $position : 'Operator',
+                'positionid'   => $position !== '' ? $position : 'Operator',
+                'positionname' => $position !== '' ? $position : 'Operator',
+                'deptid'       => $deptId,
+                'department'   => $deptCat,
+                'groupid'      => trim((string)($q->groupid ?? '')),
+                'acc'          => $shiftNorm,
+                'shift'        => $shiftNorm,
             ]);
         }
 
-        if (!$q) {
-            return $this->response->setJSON(['found' => false]);
+        // Fallback ke session hanya jika EmpID sama dengan user yang sedang login
+        $sessEmp = trim((string) $this->session->get('empid'));
+        if ($sessEmp !== '' && strcasecmp($empid, $sessEmp) === 0) {
+            $sessPos   = trim((string)($this->session->get('positionid') ?: 'Operator'));
+            $sessShift = \App\Models\EmpModel::normalizeShift((string)($this->session->get('shift') ?? ''));
+            return $this->response->setJSON([
+                'found'        => true,
+                'empid'        => $sessEmp,
+                'name'         => (string)($this->session->get('name') ?: $sessEmp),
+                'position'     => $sessPos,
+                'positionid'   => $sessPos,
+                'positionname' => $sessPos,
+                'deptid'       => (string)($this->session->get('deptid') ?? ''),
+                'department'   => (string)($this->session->get('department') ?? ''),
+                'groupid'      => (string)($this->session->get('groupid') ?? ''),
+                'acc'          => $sessShift,
+                'shift'        => $sessShift,
+            ]);
         }
 
-        $position = $q->positionid ?? '';
-        if (empty($position)) {
-            $empData = $this->EmpModel->getDataEmp($empid);
-            if ($empData && !empty($empData->positionid)) {
-                $position = $empData->positionid;
-            }
-        }
-
+        // Kembalikan HTTP 200 dengan found=false agar form tidak error 500 dan tidak menghapus isian manual
         return $this->response->setJSON([
-            'found'        => true,
-            'empid'        => $q->empid,
-            'name'         => $q->name,
-            'position'     => $position,
-            'positionid'   => $position,
-            'positionname' => $position,
-            'groupid'      => $q->groupid ?? '',
-            'acc'          => $q->acc ?? '',
+            'found'        => false,
+            'empid'        => $empid,
+            'name'         => '',
+            'position'     => '',
+            'positionid'   => '',
+            'positionname' => '',
+            'groupid'      => '',
+            'acc'          => '',
+            'shift'        => '',
         ]);
     }
 

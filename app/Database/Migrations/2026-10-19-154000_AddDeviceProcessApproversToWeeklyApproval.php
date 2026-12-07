@@ -8,67 +8,81 @@ class AddDeviceProcessApproversToWeeklyApproval extends Migration
 {
     public function up()
     {
-        $fields = [];
+        $this->db->resetDataCache();
 
-        if (!$this->db->fieldExists('device', 'weekly_approvals')) {
-            $fields['device'] = [
+        if (! $this->db->tableExists('weekly_approvals')) {
+            return;
+        }
+
+        $fields = [
+            'device' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 50,
                 'null'       => true,
                 'after'      => 'id',
-            ];
-        }
-        if (!$this->db->fieldExists('process', 'weekly_approvals')) {
-            $fields['process'] = [
+            ],
+            'process' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 50,
                 'null'       => true,
                 'after'      => 'device',
-            ];
-        }
-        if (!$this->db->fieldExists('approver_qc', 'weekly_approvals')) {
-            $fields['approver_qc'] = [
+            ],
+            'approver_qc' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 100,
                 'null'       => true,
                 'after'      => 'status_qc',
-            ];
-        }
-        if (!$this->db->fieldExists('date_qc', 'weekly_approvals')) {
-            $fields['date_qc'] = [
-                'type' => 'DATETIME',
-                'null' => true,
+            ],
+            'date_qc' => [
+                'type'  => 'DATETIME',
+                'null'  => true,
                 'after' => 'approver_qc',
-            ];
-        }
-        if (!$this->db->fieldExists('approver_production', 'weekly_approvals')) {
-            $fields['approver_production'] = [
+            ],
+            'approver_production' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 100,
                 'null'       => true,
                 'after'      => 'status_production',
-            ];
-        }
-        if (!$this->db->fieldExists('date_production', 'weekly_approvals')) {
-            $fields['date_production'] = [
-                'type' => 'DATETIME',
-                'null' => true,
+            ],
+            'date_production' => [
+                'type'  => 'DATETIME',
+                'null'  => true,
                 'after' => 'approver_production',
-            ];
+            ],
+        ];
+
+        $existingCols = array_map('strtolower', $this->db->getFieldNames('weekly_approvals') ?: []);
+
+        foreach ($fields as $colName => $colDef) {
+            if (in_array(strtolower($colName), $existingCols, true)) {
+                continue;
+            }
+            if (isset($colDef['after']) && ! in_array(strtolower($colDef['after']), $existingCols, true)) {
+                unset($colDef['after']);
+            }
+            $this->forge->addColumn('weekly_approvals', [$colName => $colDef]);
+            $existingCols[] = strtolower($colName);
         }
 
-        if (!empty($fields)) {
-            $this->forge->addColumn('weekly_approvals', $fields);
-        }
+        $this->db->resetDataCache();
     }
 
     public function down()
     {
-        $columns = ['device', 'process', 'approver_qc', 'date_qc', 'approver_production', 'date_production'];
+        $this->db->resetDataCache();
+
+        if (! $this->db->tableExists('weekly_approvals')) {
+            return;
+        }
+
+        $existingCols = array_map('strtolower', $this->db->getFieldNames('weekly_approvals') ?: []);
+        $columns      = ['device', 'process', 'approver_qc', 'date_qc', 'approver_production', 'date_production'];
         foreach ($columns as $col) {
-            if ($this->db->fieldExists($col, 'weekly_approvals')) {
+            if (in_array(strtolower($col), $existingCols, true)) {
                 $this->forge->dropColumn('weekly_approvals', $col);
             }
         }
+
+        $this->db->resetDataCache();
     }
 }

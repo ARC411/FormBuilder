@@ -2,14 +2,14 @@
 
 <?= $this->section('content'); ?>
 <main>
-<link rel="stylesheet" href="assets/css/jquery-ui.css">
-<link rel="stylesheet" href="assets/css/global.css">
+<link rel="stylesheet" href="<?= base_url('assets/css/jquery-ui.css') ?>">
+<link rel="stylesheet" href="<?= base_url('assets/css/global.css') ?>">
 <!-- CSS Select2 -->
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
 
 <!-- jQuery hanya dimuat SATU kali -->
-<script src="assets/js/jquery-3.7.1.min.js"></script>
-<script src="assets/js/jquery-ui.js"></script>
+<script src="<?= base_url('assets/js/jquery-3.7.1.min.js') ?>"></script>
+<script src="<?= base_url('assets/js/jquery-ui.js') ?>"></script>
 <script src="<?= base_url('assets/js/form/test.js?v=' . (file_exists(FCPATH . 'assets/js/form/test.js') ? filemtime(FCPATH . 'assets/js/form/test.js') : '20261103')); ?>"></script>
 <!-- JS Select2 -->
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
@@ -32,7 +32,7 @@
         <div class="card-header py-3">
           <h3 class="m-0 font-weight-bold">Input Checksheet</h3>
         </div>
-        <input type="hidden" name="cnt-error-input" id="cnt-error-input" value=0>
+        <input type="hidden" name="cnt-error-input" id="cnt-error-input" value="0">
 
         <div class="card-body">
 
@@ -54,26 +54,29 @@
                   <select class="form-control" id="device-txt" name="device-txt" onchange="updateDevice()" required>
                     <option class="dropdown-item" value="-">choose device</option>
                     <?php
-                      if($session->get('role')=="sl"){
-                        echo '
-                          <option value="sl33">Single Laser 3.3</option>
-                          <option value="sl38">Single Laser 3.8</option>
-                          <option value="sl56">Single Laser 5.6</option>
-                          <option value="sl90">Single Laser 9.0</option>
-                        ';
-                      }
-                      else if($session->get('role')=="fl"){
-                        echo '
-                          <option value="fl18">Frame Laser 1.8</option>
-                        ';
-                      }
-                      else if($session->get('role')=="all"){
+                      $userRole = strtolower((string)$session->get('role'));
+                      $isAdmin  = (bool)$session->get('isadmin');
+
+                      if ($isAdmin || !in_array($userRole, ['fl', 'sl'], true)) {
                         echo '
                           <option value="sl33">Single Laser 3.3</option>
                           <option value="sl38">Single Laser 3.8</option>
                           <option value="sl56">Single Laser 5.6</option>
                           <option value="sl90">Single Laser 9.0</option>
                           <option value="fl18">Frame Laser 1.8</option>
+                        ';
+                      }
+                      else if ($userRole === 'fl') {
+                        echo '
+                          <option value="fl18">Frame Laser 1.8</option>
+                        ';
+                      }
+                      else if ($userRole === 'sl') {
+                        echo '
+                          <option value="sl33">Single Laser 3.3</option>
+                          <option value="sl38">Single Laser 3.8</option>
+                          <option value="sl56">Single Laser 5.6</option>
+                          <option value="sl90">Single Laser 9.0</option>
                         ';
                       }
                     ?>
@@ -91,7 +94,7 @@
               </div>
 
               <div class="mb-3 row">
-                <label for="process-txt" class="col-sm-2 col-form-label">Doc. Type</label>
+                <label for="type-process-txt" class="col-sm-2 col-form-label">Doc. Type</label>
                 <div class="col-sm-6">
                   <!-- name="process-txt" tetap berisi process_code, jadi backend tidak berubah -->
                   <select class="form-control" id="process-txt" name="process-txt" required>
@@ -102,17 +105,20 @@
                 </div>
               </div>
 
+<!-- Model name (Select2 Dropdown + Auto-Register jika ketik model baru) -->
               <div class="mb-3 row">
                 <label for="model-txt" class="col-sm-2 col-form-label">Model Name <span id="req-model" class="text-danger d-none">*</span></label>
                 <div class="col-sm-6">
-                  <input type="text" class="form-control" id="model-txt" name="model-txt" onkeyup="this.value = this.value.toUpperCase()" autofocus>
+                  <select class="form-control" id="model-txt" name="model-txt">
+                    <option value="">-- Ketik atau Pilih Model Name --</option>
+                  </select>
                 </div>
               </div>
 
               <div class="mb-3 row">
-                <label for="machno" class="col-sm-2 col-form-label">Doc. No</label>
+                <label for="docno" class="col-sm-2 col-form-label">Doc. No</label>
                 <div class="col-sm-6">
-                  <input type="text" class="form-control-plaintext" id="docno" value="-" readonly>
+                  <input type="text" class="form-control-plaintext" id="docno" name="docno" value="-" readonly>
                 </div>
               </div>
 
@@ -167,15 +173,16 @@
                 <div class="col-sm-6">
                   <div class="input-group mb-1" id="empid-div1">
                     <span class="input-group-text" id="basic-addon1">Emp. ID :</span>
-                    <input type="number" class="form-control" id="empid-txt" value="<?= $session->get('empid') ?>" name="empid-txt" readonly required>
+                    <!-- Diubah dari type="number" ke type="text" agar value "admin" tidak error -->
+                    <input type="text" class="form-control" id="empid-txt" value="<?= esc($session->get('empid')) ?>" name="empid-txt" readonly required>
                   </div>
                   <div class="input-group mb-1">
                     <span class="input-group-text" id="basic-addon3">Name--:</span>
-                    <input type="text" class="form-control" id="name-txt" name="name-txt" value="<?= $session->get('name') ?>" readonly>
+                    <input type="text" class="form-control" id="name-txt" name="name-txt" value="<?= esc($session->get('name')) ?>" readonly>
                   </div>
                   <div class="input-group mb-1">
                     <span class="input-group-text" id="basic-addon-pos">Position:</span>
-                    <input type="text" class="form-control" id="position-txt" name="position-txt" value="<?= $session->get('positionid') ?>" readonly>
+                    <input type="text" class="form-control" id="position-txt" name="position-txt" value="<?= esc($session->get('positionid')) ?>" readonly>
                   </div>
                   
                   <div class="input-group mb-1 border rounded" style="border-color: #0d6efd !important; border-width: 2px !important;">
@@ -190,9 +197,9 @@
 
                   <div class="input-group mb-1">
                     <span class="input-group-text" id="basic-addon3">Group--:</span>
-                    <input type="text" class="form-control" id="group-txt" name="group-txt" placeholder="Contoh: 1S2GW1" onkeyup="this.value = this.value.toUpperCase()">
+                    <input type="text" class="form-control" id="group-txt" name="group-txt" value="<?= esc($session->get('groupid') ?? '') ?>" placeholder="Contoh: 1S2GW1" onkeyup="this.value = this.value.toUpperCase()">
                   </div>
-                  <input type="hidden" name="name-operator" id="name-operator">
+                  <input type="hidden" name="name-operator" id="name-operator" value="<?= esc($session->get('name') ?? '') ?>">
                 </div>
               </div>
 
@@ -234,13 +241,13 @@
           <div id="form-input" class="">
 
           </div>
-          <div class="d-flex justify-content-center">
+          <div class="d-flex justify-content-center mt-3">
             <button type="submit" class="btn btn-lg btn-primary btn-block mx-auto" id="submit" onclick="return checkSubmit();">Submit</button>
           </div>
 
         </div>
       </div>
-</div>
+    </div>
   </form>
 
 </main>
@@ -253,6 +260,7 @@ $(document).ready(function()
         width: '100%'
     });
 
+    $('#device-txt').change(updateDevice);
     updateDevice();
     $('#submit').hide();
     if($('#msgsuccess').html()!="Kosong"){
@@ -267,13 +275,126 @@ $(document).ready(function()
         updateInput();
         updateDocNo();
         updateMachine();
+        updateModelList();
     });
 
     if (!$('#shift-txt').val()) {
-        $('#shift-txt').val(getAutoShift());
+        $('#shift-txt').val(getAutoShift()).trigger('change');
     }
     empAuto('#empid-txt','#shift-txt','#group-txt','#name-txt','empid-lbl');
+
+    // Aktifkan Select2 pada Model Name (Bisa pilih dari daftar ATAU ketik model baru untuk Auto-Register)
+    $('#model-txt').select2({
+        placeholder: "-- Ketik atau Pilih Model Name --",
+        allowClear: true,
+        tags: true,
+        width: '100%',
+        createTag: function (params) {
+            var term = $.trim(params.term).toUpperCase();
+            if (term === '') return null;
+            return {
+                id: term,
+                text: term,
+                newTag: true
+            };
+        }
+    });
+
+    // Saat Operator memilih atau mengetik Model Name
+    $('#model-txt').on('change', function() {
+        var selectedModel = $(this).val();
+        var processCode   = $('#process-txt').val();
+        if (selectedModel && processCode && processCode !== '-') {
+            // Auto-Register ke database jika model belum terdaftar + terapkan standar model
+            $.post("<?= base_url('model/auto-register') ?>", {
+                process_code: processCode,
+                model_name: selectedModel
+            }, function(res) {
+                var stds = (res && res.data && res.data.standards) ? res.data.standards : null;
+                applyDynamicModelStandards(stds, selectedModel);
+            }, 'json');
+        } else {
+            applyDynamicModelStandards(null, '');
+        }
+    });
 });
+
+function applyDynamicModelStandards(stds, modelName) {
+    window.activeModelStandards = stds;
+    var container = document.getElementById($('#process-txt').val()) || document.getElementById('form-input') || document.body;
+
+    $(container).find('.dyn-number-input').each(function() {
+        var el = this;
+        var colName   = (el.getAttribute('data-col-name') || '').trim();
+        var gridPos   = (el.getAttribute('data-grid-pos') || '').trim();
+        var paramName = (el.getAttribute('data-param-name') || '').trim();
+
+        var cfg = null;
+        if (stds) {
+            var matchedKey = Object.keys(stds).find(function(k) {
+                return (colName && (colName === k || colName.startsWith(k) || k.startsWith(colName))) ||
+                       (gridPos && (gridPos === k || gridPos.startsWith(k) || k.startsWith(gridPos))) ||
+                       (paramName && (paramName === k || paramName.startsWith(k) || k.startsWith(paramName)));
+            });
+            if (matchedKey) {
+                cfg = stds[matchedKey];
+            }
+        }
+
+        var stdLabelEl = el.parentNode ? el.parentNode.querySelector('.dyn-std-label') : null;
+
+        if (cfg) {
+            var isAct = (cfg.active === undefined || parseInt(cfg.active) === 1);
+            if (!isAct) {
+                el.value = '-';
+                el.readOnly = true;
+                el.style.backgroundColor = '#e9ecef';
+                el.dataset.hasError = "0";
+                if (stdLabelEl) {
+                    stdLabelEl.className = 'dyn-std-label badge bg-secondary d-block mt-1';
+                    stdLabelEl.textContent = (modelName ? modelName + ': ' : '') + 'Tidak Diukur';
+                }
+            } else {
+                el.readOnly = false;
+                el.style.backgroundColor = '';
+                if (cfg.min !== '' && cfg.min !== null && cfg.min !== undefined) {
+                    el.setAttribute('data-min', cfg.min);
+                } else {
+                    el.removeAttribute('data-min');
+                }
+                if (cfg.max !== '' && cfg.max !== null && cfg.max !== undefined) {
+                    el.setAttribute('data-max', cfg.max);
+                } else {
+                    el.removeAttribute('data-max');
+                }
+
+                var minLbl = (cfg.min !== '' && cfg.min !== null && cfg.min !== undefined) ? cfg.min : '-∞';
+                var maxLbl = (cfg.max !== '' && cfg.max !== null && cfg.max !== undefined) ? cfg.max : '∞';
+                if (stdLabelEl) {
+                    stdLabelEl.className = 'dyn-std-label text-primary fw-semibold d-block mt-1';
+                    stdLabelEl.style.fontSize = '10px';
+                    stdLabelEl.textContent = 'Std: ' + minLbl + ' ~ ' + maxLbl;
+                }
+            }
+        } else {
+            var origMin = el.getAttribute('data-orig-min');
+            var origMax = el.getAttribute('data-orig-max');
+            if (origMin) el.setAttribute('data-min', origMin); else el.removeAttribute('data-min');
+            if (origMax) el.setAttribute('data-max', origMax); else el.removeAttribute('data-max');
+            if (stdLabelEl) {
+                var defMin = origMin ? origMin : '-∞';
+                var defMax = origMax ? origMax : '∞';
+                stdLabelEl.className = 'dyn-std-label text-muted d-block mt-1';
+                stdLabelEl.style.fontSize = '10px';
+                stdLabelEl.textContent = (origMin || origMax) ? ('Std: ' + defMin + ' ~ ' + defMax) : '';
+            }
+        }
+
+        if (typeof checkInputMinMax === 'function') {
+            checkInputMinMax(el, false);
+        }
+    });
+}
 
 function checkSubmit() {
     var machno = $('#machno-txt').val();
@@ -334,7 +455,6 @@ function getAutoShift() {
     }
     return 'C';
 }
-
 function empAuto(empIdTag, shiftTag, groupTag, nameTag, empIdlTag) {
     var empid = $.trim($(empIdTag).val());
     if (!empid) return;
@@ -349,12 +469,25 @@ function empAuto(empIdTag, shiftTag, groupTag, nameTag, empIdlTag) {
         .done(function (d) {
             if (d.found) {
                 if (!$(shiftTag).val()) {
-                    $(shiftTag).val(getAutoShift());
+                    var sh = d.shift || d.acc || '';
+                    if (sh === '1') sh = 'A';
+                    else if (sh === '2') sh = 'B';
+                    else if (sh === '3') sh = 'C';
+                    $(shiftTag).val(sh || getAutoShift()).trigger('change');
                 }
                 if (d.groupid && !$(groupTag).val()) $(groupTag).val(d.groupid);
-                if (d.name && (!$(nameTag).val() || $(nameTag).val() === '-')) $(nameTag).val(d.name);
-                
-                if ($(shiftTag).val() && d.groupid) {
+                if (d.name && (!$(nameTag).val() || $(nameTag).val() === '-')) {
+                    $(nameTag).val(d.name);
+                }
+                if (d.name) {
+                    $('#name-operator').val(d.name);
+                }
+                var posVal = d.positionid || d.position || d.positionname || '';
+                if (posVal && (!$('#position-txt').val() || $('#position-txt').val() === '-')) {
+                    $('#position-txt').val(posVal);
+                }
+
+                if ($(shiftTag).val() && $(groupTag).val()) {
                     warn.removeClass('visible').addClass('invisible');
                 } else {
                     warn.removeClass('invisible').addClass('visible');
@@ -388,7 +521,6 @@ function stripRevision(docno) {
 
 function updateDevice() {
     var device = $('#device-txt').val();
-
     processRows = [];
     if (device === '-') {
         populateProcessName();
@@ -396,8 +528,9 @@ function updateDevice() {
     }
 
     $.ajax({
-        url: "<?php echo base_url();?>process/list?device=" + encodeURIComponent(device),
+        url: "<?= base_url('process/list') ?>?device=" + encodeURIComponent(device),
         dataType: 'JSON',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
         success: function(data) {
             processRows = data || [];
             populateProcessName();
@@ -407,7 +540,7 @@ function updateDevice() {
                 try {
                     var data = JSON.parse(xhr.responseText);
                     if (data) { processRows = data; populateProcessName(); return; }
-                } catch(e) {}
+                } catch (e) {}
             }
             processRows = [];
             populateProcessName();
@@ -431,10 +564,8 @@ function populateProcessName() {
         $sel.append(new Option('choose process', '-'));
         $.each(names, function(i, n) { $sel.append(new Option(n, n)); });
     }
-    fillDocType();
 }
 
-// Dropdown Doc. Type: semua baris (production/startup/foregoing + variasi) dari proses terpilih
 function fillDocType() {
     var chosen = $('#process-name-txt').val();
     var $sel = $('#process-txt').empty();
@@ -459,7 +590,10 @@ function fillDocType() {
             $sel.append(opt);
         });
     }
-    // memicu updateInput, updateDocNo, updateMachine; kalau masih "choose", form dikosongkan
+    updateDocNo();
+    updateInput();
+    updateMachine();
+    updateModelList();
     $sel.trigger('change');
 }
 
@@ -475,7 +609,7 @@ function updateMachine() {
     }
 
     $.ajax({
-        url: "<?php echo base_url();?>machine/list?process=" + processCode,
+        url: "<?= base_url('machine/list') ?>?process=" + processCode,
         dataType: 'JSON',
         success: function(data) {
             populateMachine(data, machineSelect);
@@ -499,18 +633,53 @@ function populateMachine(data, machineSelect) {
             var newOption = new Option(data[i].machine_name, data[i].machine_name, false, false);
             machineSelect.append(newOption);
         }
+        // Jika proses ini hanya memiliki 1 mesin terdaftar, pilih otomatis agar status Estafet harian langsung termuat!
+        if (data.length === 1) {
+            machineSelect.val(data[0].machine_name);
+        }
     } else {
          machineSelect.empty().append('<option value="">-- Mesin Belum Didaftarkan --</option>');
     }
     machineSelect.trigger('change');
 }
 
+// FUNGSI UPDATE MODEL LIST PER PROCESS (TERHUBUNG KE MASTER MODEL & AUTO-REGISTER)
+function updateModelList() {
+    var processCode = document.getElementById("process-txt") ? document.getElementById("process-txt").value : '';
+    var typeProcess = $('#process-txt option:selected').data('type') || '';
+    var modelSelect = $('#model-txt');
+
+    modelSelect.empty().append('<option value="">-- Ketik atau Pilih Model Name --</option>');
+
+    if (!processCode || processCode === '-' || processCode === 'null') {
+        modelSelect.val('').trigger('change');
+        return;
+    }
+
+    $.ajax({
+        url: "<?= base_url('model/list') ?>?process=" + encodeURIComponent(processCode) + "&type=" + encodeURIComponent(typeProcess),
+        dataType: 'JSON',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        success: function(data) {
+            if (data && data.length > 0) {
+                for (let i = 0; i < data.length; i++) {
+                    var mName = data[i].model_name;
+                    modelSelect.append(new Option(mName, mName, false, false));
+                }
+            }
+            modelSelect.val('').trigger('change');
+        },
+        error: function(xhr) {
+            console.error("Gagal memuat Model List:", xhr.responseText);
+            modelSelect.val('').trigger('change');
+        }
+    });
+}
 function updateInput() {
     let typeProcess, device, process;
     process = document.getElementById("process-txt").value;
 
-    if(!process || process === 'null' || process === '-'){
-        var form_input = document.getElementById('form-input');
+    if (!process || process === 'null' || process === '-') {
         $('#submit').hide();
         $('#standby-wrapper').hide();
         $('#is-standby').prop('checked', false);
@@ -525,8 +694,9 @@ function updateInput() {
 
     device = process.split("-")[0];
     let revField = document.getElementById('revisi-txt');
+    let selectedDocType = $('#type-process-txt').val();
 
-    if(process.split("-")[1] == 'p'){
+    if (selectedDocType === 'production' || process.split("-")[1] == 'p') {
         document.getElementById('model-txt').disabled = false;
         document.getElementById('model-txt').required = true;
         document.getElementById('lotno-txt').disabled = false;
@@ -559,7 +729,7 @@ function updateInput() {
         $('#standby-wrapper').slideDown();
     }
 
-    document.getElementById("form-action").action = "<?= base_url(); ?>" + typeProcess;
+document.getElementById("form-action").action = "<?= rtrim(base_url(), '/') ?>/" + typeProcess;
 
     let cnt_error = document.getElementById("cnt-error-input");
     let submit_button = document.getElementById("submit");
@@ -567,10 +737,10 @@ function updateInput() {
     cnt_error.value = 0;
 
     $.ajax({
-        url: "<?php echo base_url();?>process/detail?process_code=" + process, 
+        url: "<?= base_url('process/detail') ?>?process_code=" + encodeURIComponent(process),
         dataType: 'JSON',
         success: function(res) {
-            if(res && res.revisi) {
+            if (res && res.revisi) {
                 if (revField) revField.value = res.revisi;
             } else {
                 if (revField) revField.value = "-";
@@ -578,12 +748,11 @@ function updateInput() {
         },
         error: function() {
             var processValue = document.getElementById("process-txt");
-            if(processValue.selectedIndex >= 0 && processValue.options[processValue.selectedIndex]){
+            if (processValue && processValue.selectedIndex >= 0 && processValue.options[processValue.selectedIndex]) {
                 var docno = $(processValue.options[processValue.selectedIndex]).data('docno') || "";
                 var parts = docno.split("-");
-                if (parts.length > 1) {
-                    var lastPart = parts[parts.length - 1]; 
-                    if (revField) revField.value = lastPart;
+                if (parts.length >= 4 && /^\d+$/.test(parts[parts.length - 1])) {
+                    if (revField) revField.value = parts[parts.length - 1];
                 } else {
                     if (revField) revField.value = "-";
                 }
@@ -592,9 +761,13 @@ function updateInput() {
     });
 
     updateSetting(process);
+    loadStaticFallbackForm(typeProcess, device, process);
+}
 
+// Muat form checksheet statis (hardcoded layout)
+function loadStaticFallbackForm(typeProcess, device, process) {
     $.ajax({
-        url: "<?php echo base_url();?>" + typeProcess + "/form?device=" + encodeURIComponent(device) + "&process=" + encodeURIComponent(process),
+        url: "<?= rtrim(base_url(), '/') ?>/" + typeProcess + "/form?device=" + encodeURIComponent(device) + "&process=" + encodeURIComponent(process),
         type: "GET",
         success: function(response) {
             if (response && response.trim() !== "") {
@@ -602,13 +775,18 @@ function updateInput() {
                 $('#form-input').html(response);
                 var processValue = document.getElementById("process-txt");
                 var header_modal = document.getElementById('catatan-modal-header');
-                if(processValue && processValue.selectedIndex >= 0 && processValue.options[processValue.selectedIndex]){
-                    var $o = $(processValue.options[processValue.selectedIndex]);
-                    header_modal.innerHTML = ($o.data('docno') || '') + ' (' + ($o.data('name') || $o.text()) + ')';
+                if (processValue && processValue.selectedIndex >= 0 && processValue.options[processValue.selectedIndex]) {
+                    header_modal.innerHTML = processValue.options[processValue.selectedIndex].text;
                 }
-
+                var machSelect = $('#machno-txt');
+                if (machSelect.length && machSelect.val()) {
+                    machSelect.trigger('change');
+                }
                 if ($('#is-standby').is(':checked')) {
                     applyStandbyMode(true);
+                }
+                if ($('#model-txt').val()) {
+                    $('#model-txt').trigger('change');
                 }
             } else {
                 $('#submit').hide();
@@ -628,7 +806,7 @@ function updateSetting(processCode) {
         return;
     }
     $.ajax({
-        url: "<?php echo base_url();?>input/note-form/" + encodeURIComponent(processCode),
+        url: "<?= base_url('input/note-form') ?>/" + encodeURIComponent(processCode),
         type: "GET",
         success: function(response) {
             $('#catatan-modal-body').html(response);
@@ -645,6 +823,9 @@ function updateDocNo() {
 }
 
 function findNoteInput() {
+    var $explicit = $('#form-input [data-is-note="1"]').first();
+    if ($explicit.length) return $explicit;
+
     var $trs = $('#form-input table tbody tr');
     var $targetTr = $trs.filter(function() {
         var labelText = $(this).children('td:not(:last-child)').text().toLowerCase();
@@ -652,15 +833,15 @@ function findNoteInput() {
     }).last();
 
     if ($targetTr.length) {
-        var $inp = $targetTr.find('input[type="text"], textarea');
+        var $inp = $targetTr.find('input[type="text"], textarea').not('.dyn-auto-judgment');
         if ($inp.length) return $inp;
     }
 
     var $lastTr = $trs.last();
-    var $lastInp = $lastTr.find('input[type="text"], textarea');
+    var $lastInp = $lastTr.find('input[type="text"], textarea').not('.dyn-auto-judgment');
     if ($lastInp.length) return $lastInp;
 
-    return $('#form-input input[type="text"]').last();
+    return $('#form-input input[type="text"], #form-input textarea').not('.dyn-auto-judgment').last();
 }
 
 function applyStandbyMode(isActive) {
@@ -676,7 +857,14 @@ function applyStandbyMode(isActive) {
         $form.find('input, select, textarea').each(function() {
             var $el = $(this);
 
-            if ($el.attr('type') === 'hidden' && (!$el.attr('name') || $el.attr('name').indexOf('par') !== 0)) {
+            if ($el.attr('data-estafet-past') === '1' || $el.attr('data-estafet-future') === '1') {
+                return;
+            }
+
+            if ($el.attr('type') === 'hidden') {
+                if ($el.attr('name') && $el.attr('name').indexOf('par') === 0) {
+                    $el.val('-');
+                }
                 return;
             }
 
@@ -693,9 +881,13 @@ function applyStandbyMode(isActive) {
                 return;
             }
 
-            if ($el.is('input[type="number"], input[type="text"], textarea')) {
-                if ($el.attr('type') === 'number') {
-                    $el.data('orig-type', 'number');
+            if ($el.is('input[type="number"], input[type="text"], input[type="time"], input[type="date"], textarea')) {
+                if ($el.data('orig-readonly') === undefined) {
+                    $el.data('orig-readonly', $el.prop('readonly') ? true : false);
+                }
+                var curType = ($el.attr('type') || '').toLowerCase();
+                if (curType === 'number' || curType === 'time' || curType === 'date') {
+                    $el.data('orig-type', curType);
                     $el.attr('type', 'text');
                 }
                 if ($el.prop('required')) {
@@ -742,8 +934,21 @@ function applyStandbyMode(isActive) {
         $form.find('input, select, textarea').each(function() {
             var $el = $(this);
 
+            if ($el.attr('data-estafet-past') === '1' || $el.attr('data-estafet-future') === '1') {
+                return;
+            }
+
+            if ($el.attr('type') === 'hidden') {
+                if ($el.attr('name') && $el.attr('name').indexOf('par') === 0 && $el.val() === '-') {
+                    $el.val('');
+                }
+                return;
+            }
+
             if ($note && $el.is($note)) {
-                $el.prop('required', false);
+                if ($el.attr('data-is-required') !== '1') {
+                    $el.prop('required', false);
+                }
                 if ($el.val() === 'Mesin Stand By') {
                     $el.val('');
                 }
@@ -754,28 +959,33 @@ function applyStandbyMode(isActive) {
                 return;
             }
 
-            if ($el.data('orig-type') === 'number') {
-                $el.attr('type', 'number');
+            if ($el.val() === '-' && !$el.is('select')) {
+                $el.val('');
+            }
+            if ($el.data('orig-type')) {
+                $el.attr('type', $el.data('orig-type'));
                 $el.removeData('orig-type');
             }
-            if ($el.data('orig-required')) {
+            var wasOrigRo = ($el.data('orig-readonly') === true || $el.hasClass('dyn-auto-judgment') || $el.attr('data-formula-type'));
+            $el.prop('readonly', !!wasOrigRo);
+            if (!wasOrigRo && ($el.data('orig-required') || $el.attr('data-is-required') === '1')) {
                 $el.prop('required', true);
                 $el.removeData('orig-required');
             }
-            if ($el.val() === '-') {
-                $el.val('');
-            }
-            $el.prop('readonly', false);
             $el.css({
-                'background-color': '',
+                'background-color': wasOrigRo ? '#e9ecef' : '',
                 'color': ''
             });
 
             if ($el.is('select')) {
                 $el.find('.standby-temp-opt').remove();
                 $el.css('pointer-events', '');
-                if ($el.val() === '-') {
+                if ($el.val() === '-' && !$el.find('option[value="-"]').length) {
                     $el.val('');
+                }
+                if ($el.data('orig-required') || $el.attr('data-is-required') === '1') {
+                    $el.prop('required', true);
+                    $el.removeData('orig-required');
                 }
             }
         });

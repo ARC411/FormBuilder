@@ -990,10 +990,14 @@ class ExcelGenerator
         $docEndLetter   = Coordinate::stringFromColumnIndex($chunkEndCol);
 
         $docNoClean = $noDok;
-        $revisiClean = !empty($revisi) ? $revisi : '00';
-        if (preg_match('/^(.*?)-(\d+)$/', $noDok, $m)) {
-            $docNoClean = $m[1];
-            $revisiClean = $m[2];
+        $revisiClean = ($revisi !== '' && $revisi !== null) ? str_pad((string)$revisi, 2, '0', STR_PAD_LEFT) : '00';
+        $docParts = explode('-', trim((string)$noDok));
+        if (count($docParts) >= 4 && ctype_digit(end($docParts))) {
+            $revSuffix = array_pop($docParts);
+            $docNoClean = implode('-', $docParts);
+            if ($revisi === '' || $revisi === null) {
+                $revisiClean = str_pad($revSuffix, 2, '0', STR_PAD_LEFT);
+            }
         }
 
         $lastKopRow = ($r5 !== null) ? $r5 : ($r4 + 1);

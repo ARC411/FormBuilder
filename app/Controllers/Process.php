@@ -51,11 +51,13 @@ class Process extends BaseController
             if (!$process) {
                 return $this->response->setStatusCode(404)->setJSON(['status' => false, 'message' => 'Process not found']);
             }
-            $docno = $process['docno'] ?? '';
-            $revisi = '-';
-            if (!empty($docno)) {
-                $parts = explode('-', $docno);
-                if (count($parts) > 1) {
+            $docno  = $process['docno'] ?? '';
+            $revisi = (isset($process['revisi']) && trim((string) $process['revisi']) !== '')
+                ? trim((string) $process['revisi'])
+                : '-';
+            if ($revisi === '-' && !empty($docno)) {
+                $parts = explode('-', trim((string) $docno));
+                if (count($parts) >= 4 && ctype_digit(end($parts))) {
                     $revisi = end($parts);
                 }
             }
@@ -66,8 +68,22 @@ class Process extends BaseController
         }
     }
 
+    private function requireAdmin()
+    {
+        if (!$this->session->has('empid')) {
+            return redirect()->to(base_url('login'));
+        }
+        if (!$this->session->get('isadmin')) {
+            return redirect()->to(base_url('home'));
+        }
+        return null;
+    }
+
     public function index()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Process Data',
             'alldata' => $this->ProcessModel->getAllData(),
@@ -78,6 +94,9 @@ class Process extends BaseController
 
     public function addProcess()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Add Process',
             'listDevice' => $this->DeviceModel->getAll()
@@ -88,6 +107,9 @@ class Process extends BaseController
 
     public function updateProcessForm($id)
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Add Device',
             'alldata' => $this->ProcessModel->getProcessById($id),
@@ -99,6 +121,9 @@ class Process extends BaseController
 
     public function createProcess()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Create Startup',
             'validation' => \Config\Services::validation()
@@ -136,6 +161,9 @@ class Process extends BaseController
 
     public function updateProcess()
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Create Startup',
             'validation' => \Config\Services::validation()
@@ -175,6 +203,9 @@ class Process extends BaseController
 
     public function deleteProcess($id)
     {
+        if ($resp = $this->requireAdmin()) {
+            return $resp;
+        }
         $data = [
             'title' => 'Delete Process',
             'validation' => \Config\Services::validation()

@@ -41,42 +41,57 @@ function empAuto(empIdTag,shiftTag,groupTag,nameTag,empIdlTag)
     var empid = $.trim($(empIdTag).val());
     if (empid.length > 0)
     {
-    $.ajax(
-    {
-        url: (window.BASE_URL || '/') + "home/ajaxAutofill",
-        // type:'POST',
-        dataType:'JSON',
-        headers: {'X-Requested-With': 'XMLHttpRequest'},
-        data:"empid-txt=" + empid,
-        success: function(data)
-        {
-            $(shiftTag).val(data.acc);
-            $(empIdTag).val(data.empid);            
-            $(groupTag).val(data.groupid);
-            $(nameTag).val(data.name);
-            const element = document.getElementById(empIdlTag);  
-            element.classList.remove("visible"); 
-            element.classList.add("invisible"); 
-            console.log("sukses",data)
-        },
-        error: function(data)
-        {
-            const element = document.getElementById(empIdlTag);  
-            element.classList.remove("invisible"); 
-            element.classList.add("visible"); 
-            $(shiftTag).val('');            
-            $(groupTag).val('');
-            $(nameTag).val('');
-            console.log("gagal")
-        },
-    });
-    }
-    else
-    {
-    console.log("error 2")
-    $(shiftTag).val('');
-    $(groupTag).val('');
-    // document.getElementById("empid-lbl").style.display = "none";
+        $.ajax({
+            url: (window.BASE_URL || '/') + "home/ajaxAutofill",
+            dataType:'JSON',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            data: { 'empid-txt': empid },
+            success: function(data)
+            {
+                const element = document.getElementById(empIdlTag);
+                if (!data || data.found === false) {
+                    if (element) {
+                        element.classList.remove("invisible");
+                        element.classList.add("visible");
+                    }
+                    return;
+                }
+
+                var rawShift = (data.shift || data.acc || '').toString().toUpperCase();
+                if (rawShift === '1') rawShift = 'A';
+                else if (rawShift === '2') rawShift = 'B';
+                else if (rawShift === '3') rawShift = 'C';
+                if (!$(shiftTag).val()) {
+                    $(shiftTag).val((['A', 'B', 'C'].indexOf(rawShift) !== -1) ? rawShift : getAutoShift());
+                }
+                if (data.empid) $(empIdTag).val(data.empid);
+                if (data.groupid && !$(groupTag).val()) $(groupTag).val(data.groupid);
+                if (data.name && (!$(nameTag).val() || $(nameTag).val() === '-')) $(nameTag).val(data.name);
+
+                var posVal = data.positionid || data.position || data.positionname || '';
+                if (posVal && $('#position-txt').length && !$('#position-txt').val()) {
+                    $('#position-txt').val(posVal);
+                }
+
+                if (element) {
+                    if ($(shiftTag).val() && $(groupTag).val()) {
+                        element.classList.remove("visible");
+                        element.classList.add("invisible");
+                    } else {
+                        element.classList.remove("invisible");
+                        element.classList.add("visible");
+                    }
+                }
+            },
+            error: function()
+            {
+                const element = document.getElementById(empIdlTag);
+                if (element) {
+                    element.classList.remove("invisible");
+                    element.classList.add("visible");
+                }
+            },
+        });
     }
 }
 

@@ -118,6 +118,46 @@
         transform: translateY(-1px);
         box-shadow: 0 0 0 5px rgba(25, 135, 84, 0.34), 0 8px 18px rgba(25, 135, 84, 0.35);
     }
+
+    /* Autocomplete Suggestion Dropdown */
+    .emp-ac-wrap {
+        position: relative;
+    }
+    .emp-ac-menu {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        z-index: 1060;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+        max-height: 230px;
+        overflow-y: auto;
+        display: none;
+        margin-top: 2px;
+    }
+    .emp-ac-item {
+        padding: 7px 10px;
+        cursor: pointer;
+        border-bottom: 1px solid #f1f5f9;
+        font-size: 0.82rem;
+    }
+    .emp-ac-item:last-child {
+        border-bottom: none;
+    }
+    .emp-ac-item:hover {
+        background: #eff6ff;
+    }
+    .emp-ac-name {
+        font-weight: 700;
+        color: #0f172a;
+    }
+    .emp-ac-meta {
+        font-size: 0.74rem;
+        color: #64748b;
+    }
 </style>
 
 <main>
@@ -394,41 +434,68 @@
                             <span class="badge bg-primary ms-2"><?= $signedCount ?> Stempel Terisi</span>
                         </div>
                         <?php if ($canManage): ?>
-                            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAddRecipient">
+                            <button class="btn btn-sm btn-primary" type="button" id="btnOpenOrAddManualRec">
                                 <i class="fas fa-user-plus me-1"></i> Tambah Peserta Manual
                             </button>
                         <?php endif; ?>
                     </div>
 
                     <?php if ($canManage): ?>
-                    <div class="collapse border-bottom bg-light-subtle" id="collapseAddRecipient">
+                    <div class="border-bottom bg-light-subtle" id="manualRecPanel" style="display:none;">
                         <div class="p-3">
-                            <form action="<?= base_url('sosialisasi/recipient/add/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end">
+                            <form action="<?= base_url('sosialisasi/recipient/add/' . $form['id']) ?>" method="POST" id="formManualRec">
                                 <?= csrf_field() ?>
-                                <div class="col-md-3">
-                                    <label class="form-label small fw-semibold mb-1">Empl. No <span class="text-danger">*</span></label>
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" name="emp_no" id="addEmpNo" class="form-control" required placeholder="Ketik Empl. No">
-                                        <button type="button" class="btn btn-outline-secondary" id="btnLookupAdd"><i class="fas fa-search"></i></button>
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <div class="small fw-bold text-primary">
+                                        <i class="fas fa-users-cog me-1"></i> Tambah Peserta Manual (bisa lebih dari 1 sekaligus sebelum Simpan)
+                                    </div>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" class="btn btn-outline-primary btn-sm" id="btnAddManualRow">
+                                            <i class="fas fa-plus me-1"></i> Tambah Baris
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCloseManualPanel" title="Tutup Panel">
+                                            <i class="fas fa-times"></i>
+                                        </button>
                                     </div>
                                 </div>
-                                <div class="col-md-3">
-                                    <label class="form-label small fw-semibold mb-1">Name <span class="text-danger">*</span></label>
-                                    <input type="text" name="name" id="addName" class="form-control form-control-sm" required placeholder="Nama Karyawan">
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label small fw-semibold mb-1">WG</label>
-                                    <input type="text" name="wg" id="addWg" class="form-control form-control-sm" placeholder="Working Group">
-                                </div>
-                                <div class="col-md-2">
-                                    <div class="form-check">
-                                        <input class="form-check-input" type="checkbox" name="is_signed" value="1" id="addSigned">
-                                        <label class="form-check-label small" for="addSigned">Langsung Stempel</label>
+                                <div id="manualRecBody">
+                                    <div class="row g-2 align-items-end mb-2 manual-rec-row">
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1">Empl. No <span class="text-danger">*</span></label>
+                                            <div class="emp-ac-wrap">
+                                                <div class="input-group input-group-sm">
+                                                    <input type="text" name="emp_nos[]" class="form-control emp-ac-input mrec-emp" data-mode="participant-row" autocomplete="off" required placeholder="Ketik Nama / Empl. No">
+                                                    <button type="button" class="btn btn-outline-secondary btn-lookup-mrec"><i class="fas fa-search"></i></button>
+                                                </div>
+                                                <div class="emp-ac-menu"></div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1">Name <span class="text-danger">*</span></label>
+                                            <div class="emp-ac-wrap">
+                                                <input type="text" name="names[]" class="form-control form-control-sm emp-ac-input mrec-name" data-mode="participant-row" autocomplete="off" required placeholder="Ketik Nama (mis: ro)">
+                                                <div class="emp-ac-menu"></div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1">WG</label>
+                                            <input type="text" name="wgs[]" class="form-control form-control-sm mrec-wg" placeholder="Working Group">
+                                        </div>
+                                        <div class="col-md-2">
+                                            <div class="form-check mb-1">
+                                                <input type="hidden" name="is_signeds[0]" value="0">
+                                                <input class="form-check-input mrec-signed" type="checkbox" name="is_signeds[0]" value="1" id="mrecSigned0">
+                                                <label class="form-check-label small" for="mrecSigned0">Langsung Stempel</label>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-1 text-end">
+                                            <button type="button" class="btn btn-sm btn-outline-danger btn-del-mrec" title="Hapus Baris"><i class="fas fa-trash"></i></button>
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="col-md-2">
-                                    <button type="submit" class="btn btn-primary btn-sm w-100">
-                                        <i class="fas fa-plus me-1"></i> Simpan
+                                <div class="d-flex justify-content-end mt-2">
+                                    <button type="submit" class="btn btn-primary btn-sm px-4">
+                                        <i class="fas fa-save me-1"></i> Simpan Semua Peserta
                                     </button>
                                 </div>
                             </form>
@@ -505,7 +572,7 @@
                         </div>
                     </div>
 
-                    <!-- PILIH EMP ID & EMAIL SECTION HEAD OBJEK (AKTIF JIKA >= 1 PESERTA SUDAH STEMPEL) -->
+                    <!-- PILIH EMP ID & EMAIL SECTION HEAD OBJEK (KHUSUS ORIGINATOR, AKTIF JIKA >= 1 PESERTA SUDAH STEMPEL) -->
                     <?php if ($canManage): ?>
                     <div class="card-footer bg-light border-top">
                         <?php if (!$hasMinOneSigned): ?>
@@ -517,10 +584,13 @@
                             <form action="<?= base_url('sosialisasi/notify-exec/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end">
                                 <?= csrf_field() ?>
                                 <div class="col-md-3">
-                                    <label class="form-label small fw-semibold mb-1">Empl. No Sec. Head Objek <span class="text-danger">*</span></label>
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" name="exec_sec_head_empid" id="detail_exec_empid" class="form-control emp-email-lookup" data-target="#detail_exec_email" data-name-target="#detail_exec_name" required placeholder="Contoh: 002" value="<?= esc($form['exec_sec_head_empid'] ?? '') ?>">
-                                        <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_exec_email" data-name-target="#detail_exec_name"><i class="fas fa-search"></i></button>
+                                    <label class="form-label small fw-semibold mb-1">Cari Nama / Empl. No Sec. Head Objek <span class="text-danger">*</span></label>
+                                    <div class="emp-ac-wrap">
+                                        <div class="input-group input-group-sm">
+                                            <input type="text" name="exec_sec_head_empid" id="detail_exec_empid" class="form-control emp-email-lookup emp-ac-input" data-mode="target" data-target="#detail_exec_email" data-name-target="#detail_exec_name" autocomplete="off" required placeholder="Ketik Nama / Empl. No" value="<?= esc($form['exec_sec_head_empid'] ?? '') ?>">
+                                            <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_exec_email" data-name-target="#detail_exec_name"><i class="fas fa-search"></i></button>
+                                        </div>
+                                        <div class="emp-ac-menu"></div>
                                     </div>
                                     <div class="small text-primary mt-1" id="detail_exec_name"></div>
                                 </div>
@@ -718,10 +788,13 @@
                                     </div>
                                     <div class="row g-2 align-items-end">
                                         <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1">Empl. No Sec. Head Originator <span class="text-danger">*</span></label>
-                                            <div class="input-group input-group-sm">
-                                                <input type="text" name="orig_sec_head_empid" id="detail_orig_empid" class="form-control emp-email-lookup" data-target="#detail_orig_email" data-name-target="#detail_orig_name" required placeholder="Contoh: 001" value="<?= esc($form['orig_sec_head_empid'] ?? '') ?>">
-                                                <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_orig_email" data-name-target="#detail_orig_name"><i class="fas fa-search"></i></button>
+                                            <label class="form-label small fw-semibold mb-1">Cari Nama / Empl. No Sec. Head Orig. <span class="text-danger">*</span></label>
+                                            <div class="emp-ac-wrap">
+                                                <div class="input-group input-group-sm">
+                                                    <input type="text" name="orig_sec_head_empid" id="detail_orig_empid" class="form-control emp-email-lookup emp-ac-input" data-mode="target" data-target="#detail_orig_email" data-name-target="#detail_orig_name" autocomplete="off" required placeholder="Ketik Nama / Empl. No" value="<?= esc($form['orig_sec_head_empid'] ?? '') ?>">
+                                                    <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_orig_email" data-name-target="#detail_orig_name"><i class="fas fa-search"></i></button>
+                                                </div>
+                                                <div class="emp-ac-menu"></div>
                                             </div>
                                             <div class="small text-primary mt-1" id="detail_orig_name"></div>
                                         </div>
@@ -784,10 +857,13 @@
                                             <input type="date" name="confirmed_date" class="form-control form-control-sm" value="<?= esc($form['confirmed_date'] ?: date('Y-m-d')) ?>">
                                         </div>
                                         <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1">Cari Empl. QA/QC (Opsional)</label>
-                                            <div class="input-group input-group-sm">
-                                                <input type="text" class="form-control emp-email-lookup" data-target="#detail_qa_email" placeholder="Empl. No">
-                                                <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_qa_email"><i class="fas fa-search"></i></button>
+                                            <label class="form-label small fw-semibold mb-1">Cari Nama / Empl. QA/QC (Opsional)</label>
+                                            <div class="emp-ac-wrap">
+                                                <div class="input-group input-group-sm">
+                                                    <input type="text" class="form-control emp-email-lookup emp-ac-input" data-mode="target" data-target="#detail_qa_email" autocomplete="off" placeholder="Ketik Nama / Empl. No">
+                                                    <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_qa_email"><i class="fas fa-search"></i></button>
+                                                </div>
+                                                <div class="emp-ac-menu"></div>
                                             </div>
                                         </div>
                                         <div class="col-md-6">
@@ -872,22 +948,97 @@
 <script src="<?= base_url('assets/js/jquery-3.7.1.min.js') ?>"></script>
 <script>
     $(function () {
-        function lookupAddEmp() {
-            var empid = $.trim($('#addEmpNo').val());
+        function reindexManualRows() {
+            $('#manualRecBody .manual-rec-row').each(function (i) {
+                $(this).find('input[type="hidden"]').attr('name', 'is_signeds[' + i + ']');
+                $(this).find('.mrec-signed').attr('name', 'is_signeds[' + i + ']').attr('id', 'mrecSigned' + i);
+                $(this).find('.form-check-label').attr('for', 'mrecSigned' + i);
+            });
+        }
+
+        function appendManualRecRow() {
+            var idx = $('#manualRecBody .manual-rec-row').length;
+            var html = `
+                <div class="row g-2 align-items-end mb-2 manual-rec-row">
+                    <div class="col-md-3">
+                        <div class="emp-ac-wrap">
+                            <div class="input-group input-group-sm">
+                                <input type="text" name="emp_nos[]" class="form-control emp-ac-input mrec-emp" data-mode="participant-row" autocomplete="off" required placeholder="Ketik Nama / Empl. No">
+                                <button type="button" class="btn btn-outline-secondary btn-lookup-mrec"><i class="fas fa-search"></i></button>
+                            </div>
+                            <div class="emp-ac-menu"></div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="emp-ac-wrap">
+                            <input type="text" name="names[]" class="form-control form-control-sm emp-ac-input mrec-name" data-mode="participant-row" autocomplete="off" required placeholder="Ketik Nama (mis: ro)">
+                            <div class="emp-ac-menu"></div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <input type="text" name="wgs[]" class="form-control form-control-sm mrec-wg" placeholder="Working Group">
+                    </div>
+                    <div class="col-md-2">
+                        <div class="form-check mb-1">
+                            <input type="hidden" name="is_signeds[${idx}]" value="0">
+                            <input class="form-check-input mrec-signed" type="checkbox" name="is_signeds[${idx}]" value="1" id="mrecSigned${idx}">
+                            <label class="form-check-label small" for="mrecSigned${idx}">Langsung Stempel</label>
+                        </div>
+                    </div>
+                    <div class="col-md-1 text-end">
+                        <button type="button" class="btn btn-sm btn-outline-danger btn-del-mrec" title="Hapus Baris"><i class="fas fa-trash"></i></button>
+                    </div>
+                </div>`;
+            $('#manualRecBody').append(html);
+            reindexManualRows();
+        }
+
+        // Klik "Tambah Peserta Manual": jika panel masih tertutup -> buka; jika sudah terbuka -> tambah baris baru tanpa menghilangkan data sebelumnya!
+        $('#btnOpenOrAddManualRec').on('click', function () {
+            if ($('#manualRecPanel').is(':visible')) {
+                appendManualRecRow();
+            } else {
+                $('#manualRecPanel').slideDown(150);
+            }
+        });
+
+        $('#btnAddManualRow').on('click', function () {
+            appendManualRecRow();
+        });
+
+        $('#btnCloseManualPanel').on('click', function () {
+            $('#manualRecPanel').slideUp(150);
+        });
+
+        $(document).on('click', '.btn-del-mrec', function () {
+            if ($('#manualRecBody .manual-rec-row').length > 1) {
+                $(this).closest('.manual-rec-row').remove();
+                reindexManualRows();
+            } else {
+                $(this).closest('.manual-rec-row').find('input[type="text"]').val('');
+                $(this).closest('.manual-rec-row').find('input[type="checkbox"]').prop('checked', false);
+            }
+        });
+
+        function lookupManualRow($row) {
+            var empid = $.trim($row.find('.mrec-emp').val());
             if (!empid) return;
             $.getJSON('<?= base_url('sosialisasi/lookup-emp') ?>', { empid: empid }, function (res) {
                 if (res && res.found) {
-                    $('#addName').val(res.name);
+                    $row.find('.mrec-name').val(res.name);
                     if (res.wg) {
-                        $('#addWg').val(res.wg);
+                        $row.find('.mrec-wg').val(res.wg);
                     }
                 }
             });
         }
-        $('#btnLookupAdd').on('click', lookupAddEmp);
-        $('#addEmpNo').on('blur', function () {
-            if ($.trim($('#addName').val()) === '') {
-                lookupAddEmp();
+        $(document).on('click', '.btn-lookup-mrec', function () {
+            lookupManualRow($(this).closest('.manual-rec-row'));
+        });
+        $(document).on('blur', '.mrec-emp', function () {
+            var $row = $(this).closest('.manual-rec-row');
+            if ($.trim($row.find('.mrec-name').val()) === '') {
+                lookupManualRow($row);
             }
         });
 
@@ -917,6 +1068,81 @@
 
         $('.btn-emp-email').on('click', function () {
             lookupTargetEmail($(this));
+        });
+
+        // Live Autocomplete / Suggestion saat user mengetik Nama (mis: 'ro') atau Empl. No
+        var acTimer = null;
+        $(document).on('input', '.emp-ac-input', function () {
+            var $input = $(this);
+            var $wrap  = $input.closest('.emp-ac-wrap');
+            var $menu  = $wrap.find('.emp-ac-menu');
+            var q      = $.trim($input.val());
+
+            clearTimeout(acTimer);
+            if (q.length < 2) {
+                $menu.hide().empty();
+                return;
+            }
+
+            acTimer = setTimeout(function () {
+                $.getJSON('<?= base_url('sosialisasi/search-emp') ?>', { q: q }, function (rows) {
+                    $menu.empty();
+                    if (!rows || !rows.length) {
+                        $menu.html('<div class="emp-ac-item text-muted">Tidak ada karyawan cocok.</div>').show();
+                        return;
+                    }
+                    rows.forEach(function (item) {
+                        var $el = $('<div class="emp-ac-item"></div>');
+                        $el.append($('<div class="emp-ac-name"></div>').text(item.name + ' (' + item.empid + ')'));
+                        var metaParts = [];
+                        if (item.wg) metaParts.push(item.wg);
+                        if (item.email) metaParts.push(item.email);
+                        if (metaParts.length) {
+                            $el.append($('<div class="emp-ac-meta"></div>').text(metaParts.join(' • ')));
+                        }
+                        $el.data('emp', item);
+                        $menu.append($el);
+                    });
+                    $menu.show();
+                });
+            }, 220);
+        });
+
+        $(document).on('mousedown', '.emp-ac-item', function (e) {
+            var emp = $(this).data('emp');
+            if (!emp) return;
+            e.preventDefault();
+
+            var $wrap  = $(this).closest('.emp-ac-wrap');
+            var $input = $wrap.find('.emp-ac-input');
+            var mode   = $input.data('mode');
+
+            if (mode === 'participant-row') {
+                var $row = $input.closest('.manual-rec-row');
+                $row.find('.mrec-emp').val(emp.empid);
+                $row.find('.mrec-name').val(emp.name);
+                if (emp.wg) {
+                    $row.find('.mrec-wg').val(emp.wg);
+                }
+            } else if (mode === 'target') {
+                $input.val(emp.empid);
+                var emailTarget = $input.data('target');
+                var nameTarget  = $input.data('name-target');
+                if (nameTarget) {
+                    $(nameTarget).text('Terpilih: ' + emp.name + ' (' + emp.empid + ')');
+                }
+                if (emailTarget) {
+                    $(emailTarget).val(emp.email || '');
+                }
+            }
+
+            $('.emp-ac-menu').hide().empty();
+        });
+
+        $(document).on('click', function (e) {
+            if (!$(e.target).closest('.emp-ac-wrap').length) {
+                $('.emp-ac-menu').hide();
+            }
         });
 
         $('#btnAddImplRow').on('click', function () {
