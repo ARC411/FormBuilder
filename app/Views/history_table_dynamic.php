@@ -5,7 +5,8 @@ if (!function_exists('histResolveEmpId')) {
      * Resolusi nama karyawan atau raw ID menjadi EmpID resmi dari database secondary (.130 tbempinfa)
      */
     function histResolveEmpId($val) {
-        return \App\Models\EmpModel::resolveNameToEmpId((string)$val);
+        $resolved = \App\Libraries\StartupHistoryConfig::resolveEmpId((string)$val);
+        return $resolved !== '' ? $resolved : '-';
     }
 }
 
@@ -163,7 +164,7 @@ if (!function_exists('histFormatCellValue')) {
             }
             if ($hasNg) {
                 $rawVal = '✖';
-            } elseif ($rawVal === '') {
+            } elseif ($rawVal === '' || $rawVal === '-') {
                 if (!empty($peerLeavesMap)) {
                     $rawVal = $hasActualValue ? '✔' : '-';
                 } else {
@@ -175,14 +176,25 @@ if (!function_exists('histFormatCellValue')) {
 
             if ($rawVal === '' || $rawVal === '-') return '-';
             if ($rawVal === '✔' || in_array(strtoupper($rawVal), ['OK', 'V'], true)) {
-                return $isExport ? 'OK (✔)' : '<span class="badge bg-success text-white" style="font-size: 0.95rem;">✔</span>';
+                return $isExport ? '✔' : '<span class="badge bg-success text-white" style="font-size: 0.95rem;">✔</span>';
             } elseif ($rawVal === '✖' || in_array(strtoupper($rawVal), ['NG', 'X'], true)) {
-                return $isExport ? 'NG (✖)' : '<span class="badge bg-danger text-white" style="font-size: 0.95rem;">✖</span>';
+                return $isExport ? '✖' : '<span class="badge bg-danger text-white" style="font-size: 0.95rem;">✖</span>';
             }
             return esc($rawVal);
         }
 
         if ($rawVal === '') return '-';
+
+        // Normalisasi nilai legacy OK/V/NG/X pada parameter dropdown_ok_ng menjadi simbol ✔ / ✖
+        if (($effLeaf['tipe_input'] ?? '') === 'dropdown_ok_ng' && $rawVal !== '-') {
+            $vUp = strtoupper($rawVal);
+            if ($rawVal === '✔' || $rawVal === '✓' || in_array($vUp, ['OK', 'V', '√'], true)) {
+                return $isExport ? '✔' : '<span class="text-success fw-bold">✔</span>';
+            }
+            if ($rawVal === '✖' || $rawVal === '✗' || in_array($vUp, ['NG', 'X'], true)) {
+                return $isExport ? '✖' : '<span class="text-danger fw-bold">✖</span>';
+            }
+        }
 
         if (!$isExport && ($effLeaf['tipe_input'] ?? '') === 'number' && $rawVal !== '-') {
             $min = ($effLeaf['batas_min'] !== null && $effLeaf['batas_min'] !== '') ? (float)$effLeaf['batas_min'] : null;
@@ -384,6 +396,21 @@ if (!function_exists('histBuildStartupRows')) {
             if (histIsStartupNoteNode($node)) {
                 continue;
             }
+            if ($isRootLevel && histIsStartupJudgmentNode($node) && empty($node['children'])) {
+                if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
+                $verticalRows[$rowIndex][] = [
+                    'type'      => 'note_label',
+                    'name'      => $node['nama_parameter'],
+                    'colspan'   => $maxDepth + 1,
+                    'node_data' => $node,
+                ];
+                $verticalRows[$rowIndex][] = [
+                    'type'      => 'input',
+                    'node_data' => $node,
+                ];
+                $rowIndex++;
+                continue;
+            }
             if (!isset($verticalRows[$rowIndex])) $verticalRows[$rowIndex] = [];
 
             $rowspan  = histCountLeaves($node);
@@ -509,13 +536,422 @@ if (!function_exists('histBuildHorizontalHeaders')) {
 $isExportMode = !empty($is_export);
 $preparedTree = histPrepareTree($treeParams ?? []);
 $lenData      = count($alldata ?? []);
+
+$histCfg  = \App\Libraries\StartupHistoryConfig::resolve($revision ?? null, (string)($kategori_form ?? ''));
+$histMode = $histCfg['template_mode'] ?? 'default';
+$histHandledSop = false;
 ?>
 
 <div class="table-responsive mt-3" id="<?= esc($process_code) ?>">
     <?= !is_cli() ? csrf_field() : ''; ?>
     <input type="hidden" id="cnt-table" value="1">
 
-    <?php if ($kategori_form === 'startup'): ?>
+    <?php if (in_array($histMode, ['monthly_1x', 'monthly_shift', 'horizontal_custom'], true)): ?>
+        <?php
+        $itemsInfo   = \App\Libraries\StartupHistoryConfig::extractItems($preparedTree, $histCfg);
+        $hcItems     = $itemsInfo['items'] ?? [];
+        $hcNoteItem  = $itemsInfo['note_item'] ?? null;
+        $hcLeftCols  = $histCfg['left_cols'] ?? [];
+        $hcRightCols = $histCfg['right_cols'] ?? [];
+        $hcLegend    = \App\Libraries\StartupHistoryConfig::buildContentsLegend($itemsInfo, $revision ?? [], $histCfg);
+        $hcCheckHdr  = $histCfg['check_item_header'] ?? 'Start Up Check Item';
+        $hcDayLang   = $histCfg['day_lang'] ?? 'id';
+        $hcMachDisp  = !empty($machNo) ? (string)$machNo : '-';
+        $hcItemCount = max(1, count($hcItems));
+        $hcTotalCols = count($hcLeftCols) + $hcItemCount + count($hcRightCols);
+        $histHandledSop = !empty($histCfg['show_contents_box']);
+
+        $renderContentsCard = static function (array $legend, array $notesList = []) {
+            ob_start();
+            ?>
+            <div class="border rounded bg-white p-2 h-100" style="font-size: 0.82rem; border-color: #333 !important;">
+                <div class="fw-bold border-bottom pb-1 mb-2 text-dark"><?= esc($legend['title'] ?? 'Contents :') ?></div>
+                <?php foreach (($legend['entries'] ?? []) as $ent): ?>
+                    <?php if (!empty($ent['is_raw'])): ?>
+                        <div style="white-space: pre-line; line-height: 1.5;"><?= esc($ent['title']) ?></div>
+                    <?php else: ?>
+                        <div class="mb-2" style="line-height: 1.35;">
+                            <div><strong><?= esc($ent['code']) ?>.</strong> <?= esc($ent['title']) ?></div>
+                            <?php if (!empty($ent['standard'])): ?>
+                                <div class="text-muted ps-3">Standard : <?= esc($ent['standard']) ?></div>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+                <?php if (!empty($legend['sop_extra'])): ?>
+                    <div class="border-top pt-2 mt-2 text-secondary" style="white-space: pre-line; line-height: 1.4;"><?= esc($legend['sop_extra']) ?></div>
+                <?php endif; ?>
+                <div class="border-top pt-2 mt-2">
+                    <div class="fw-bold mb-1">Note :</div>
+                    <?php if (!empty($notesList)): ?>
+                        <ul class="mb-0 ps-3">
+                            <?php foreach ($notesList as $nLine): ?>
+                                <li><?= esc($nLine) ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php else: ?>
+                        <div class="text-muted fst-italic">-</div>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php
+            return ob_get_clean();
+        };
+        ?>
+
+        <?php if ($histMode === 'monthly_1x'): ?>
+            <!-- ========================================================================= -->
+            <!-- TABEL HISTORY CUSTOM A: LOG BULANAN 1-31 (1x/HARI — ALA FF-D2-006)        -->
+            <!-- ========================================================================= -->
+            <?php
+            $monthsData = \App\Libraries\StartupHistoryConfig::buildMonthlyData(
+                $alldata ?? [],
+                $itemsInfo,
+                $histCfg,
+                (string)($dateStart ?? ''),
+                (string)($dateEnd ?? ''),
+                $isExportMode
+            );
+            $monthPairs = !empty($histCfg['two_months_side_by_side']) ? array_chunk($monthsData, 2) : array_chunk($monthsData, 1);
+            ?>
+            <style>
+                .hc-monthly-tbl { font-size: 0.78rem; border-color: #444 !important; margin-bottom: 0; }
+                .hc-monthly-tbl th, .hc-monthly-tbl td { padding: 2px 5px !important; vertical-align: middle !important; border-color: #666 !important; }
+                .hc-monthly-tbl thead th { background-color: #f1f3f5 !important; font-weight: 700; }
+                .hc-day-invalid { background-color: #f3f4f6 !important; color: #adb5bd; }
+                .hc-cell-ng { color: #dc3545 !important; font-weight: 700; background-color: #fff5f5 !important; }
+            </style>
+            <?php foreach ($monthPairs as $pairIdx => $pair): ?>
+                <?php
+                $pairNotes = [];
+                foreach ($pair as $mObj) {
+                    foreach (($mObj['notes'] ?? []) as $nTxt) $pairNotes[] = $nTxt;
+                }
+                ?>
+                <div class="border rounded bg-white p-2 mb-3 shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-bottom pb-2 mb-2">
+                        <div>
+                            <h6 class="m-0 fw-bold text-uppercase"><?= esc($judul_proses ?? $process_code) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)</h6>
+                            <small class="text-muted">Machine No: <strong><?= esc($hcMachDisp) ?></strong><?= !empty($histCfg['time_label']) ? ' &bull; Time: <strong>' . esc($histCfg['time_label']) . '</strong>' : '' ?></small>
+                        </div>
+                        <span class="badge bg-primary">Template Log Bulanan 1–31 (1x/Hari)</span>
+                    </div>
+
+                    <div class="row g-2 align-items-stretch">
+                        <?php
+                        $showRightContents = !empty($histCfg['show_contents_box']) && (($histCfg['contents_position'] ?? 'right') === 'right');
+                        $numTables = count($pair);
+                        if ($showRightContents) {
+                            $tblColClass = ($numTables >= 2) ? 'col-xl-4 col-lg-6' : 'col-lg-8';
+                        } else {
+                            $tblColClass = ($numTables >= 2) ? 'col-lg-6' : 'col-12';
+                        }
+                        ?>
+                        <?php foreach ($pair as $mIdx => $mData): ?>
+                            <div class="<?= $tblColClass ?>">
+                                <div class="d-flex justify-content-between small fw-bold px-1 py-1 bg-light border border-bottom-0">
+                                    <span>Month : <?= esc($mData['month_name']) ?></span>
+                                    <span>Year : <?= esc($mData['year']) ?></span>
+                                </div>
+                                <table class="table table-bordered table-hover hc-monthly-tbl" <?= ($pairIdx === 0 && $mIdx === 0) ? 'id="table1"' : '' ?>>
+                                    <thead class="text-center">
+                                        <tr>
+                                            <?php foreach ($hcLeftCols as $lk): ?>
+                                                <th rowspan="2"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($lk)) ?></th>
+                                            <?php endforeach; ?>
+                                            <th colspan="<?= $hcItemCount ?>"><?= esc($hcCheckHdr) ?></th>
+                                            <?php foreach ($hcRightCols as $rk): ?>
+                                                <th rowspan="2"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($rk)) ?></th>
+                                            <?php endforeach; ?>
+                                        </tr>
+                                        <tr>
+                                            <?php if (!empty($hcItems)): ?>
+                                                <?php foreach ($hcItems as $it): ?>
+                                                    <th title="<?= esc($it['full_label'] . ($it['standard_text'] ? ' | Std: ' . $it['standard_text'] : '')) ?>"><?= esc($it['code']) ?></th>
+                                                <?php endforeach; ?>
+                                            <?php else: ?>
+                                                <th>-</th>
+                                            <?php endif; ?>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php for ($d = 1; $d <= 31; $d++): ?>
+                                            <?php
+                                            $slot    = $mData['days'][$d];
+                                            $rowObj  = $slot['row'];
+                                            $isValid = !empty($slot['valid_date']);
+                                            $metaCtx = [
+                                                'row_no'         => $d,
+                                                'calendar_year'  => $mData['year'],
+                                                'calendar_month' => $mData['month'],
+                                                'calendar_day'   => $d,
+                                                'day_lang'       => $hcDayLang,
+                                                'note_item'      => $hcNoteItem,
+                                                'note_text'      => $slot['note_text'] ?? '',
+                                            ];
+                                            ?>
+                                            <tr class="<?= !$isValid ? 'hc-day-invalid' : '' ?>">
+                                                <?php foreach ($hcLeftCols as $lk): ?>
+                                                    <td class="text-center<?= $lk === 'date' ? ' fw-bold' : '' ?>"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx)) ?></td>
+                                                <?php endforeach; ?>
+                                                <?php if (!empty($hcItems)): ?>
+                                                    <?php foreach ($hcItems as $idxIt => $it): ?>
+                                                        <?php $cell = $slot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false]; ?>
+                                                        <td class="text-center<?= !empty($cell['is_ng']) ? ' hc-cell-ng' : '' ?>"><?= esc($cell['text']) ?></td>
+                                                    <?php endforeach; ?>
+                                                <?php else: ?>
+                                                    <td class="text-center"></td>
+                                                <?php endif; ?>
+                                                <?php foreach ($hcRightCols as $rk): ?>
+                                                    <td class="text-center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($rk, $rowObj, $metaCtx)) ?></td>
+                                                <?php endforeach; ?>
+                                            </tr>
+                                        <?php endfor; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endforeach; ?>
+
+                        <?php if ($showRightContents): ?>
+                            <div class="<?= ($numTables >= 2) ? 'col-xl-4 col-lg-12' : 'col-lg-4' ?>">
+                                <?= $renderContentsCard($hcLegend, $pairNotes) ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <?php if (!empty($histCfg['show_contents_box']) && !$showRightContents): ?>
+                        <div class="mt-2"><?= $renderContentsCard($hcLegend, $pairNotes) ?></div>
+                    <?php endif; ?>
+
+                    <div class="mt-2 pt-2 border-top small text-secondary" style="font-size: 0.76rem;">
+                        <div class="fw-bold text-dark">Keterangan :</div>
+                        <?php foreach (($hcLegend['symbol_notes'] ?? []) as $sn): ?>
+                            <div><?= esc($sn) ?></div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+
+        <?php elseif ($histMode === 'monthly_shift'): ?>
+            <!-- ========================================================================= -->
+            <!-- TABEL HISTORY CUSTOM B: LOG BULANAN SPLIT x SHIFT A/B/C (ALA FF-CS-002)   -->
+            <!-- ========================================================================= -->
+            <?php
+            $monthsData = \App\Libraries\StartupHistoryConfig::buildMonthlyData(
+                $alldata ?? [],
+                $itemsInfo,
+                $histCfg,
+                (string)($dateStart ?? ''),
+                (string)($dateEnd ?? ''),
+                $isExportMode
+            );
+            $splitDay = max(10, min(25, (int)($histCfg['split_day'] ?? 16)));
+            $hcShifts = $histCfg['shifts'] ?? ['A', 'B', 'C'];
+            $shiftCnt = max(1, count($hcShifts));
+            ?>
+            <style>
+                .hc-shift-tbl { font-size: 0.76rem; border-color: #444 !important; margin-bottom: 0; }
+                .hc-shift-tbl th, .hc-shift-tbl td { padding: 1px 4px !important; vertical-align: middle !important; border-color: #666 !important; }
+                .hc-shift-tbl thead th { background-color: #f1f3f5 !important; font-weight: 700; }
+                .hc-day-invalid { background-color: #f3f4f6 !important; color: #adb5bd; }
+                .hc-cell-ng { color: #dc3545 !important; font-weight: 700; background-color: #fff5f5 !important; }
+            </style>
+            <?php foreach ($monthsData as $mIdx => $mData): ?>
+                <?php
+                $leftRange  = [1, $splitDay];
+                $rightRange = [$splitDay + 1, 31];
+                $ranges     = [$leftRange, $rightRange];
+                ?>
+                <div class="border rounded bg-white p-2 mb-3 shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-bottom pb-2 mb-2">
+                        <div>
+                            <h6 class="m-0 fw-bold text-uppercase"><?= esc($judul_proses ?? $process_code) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)</h6>
+                            <small class="text-muted">
+                                Month: <strong><?= esc($mData['month_name']) ?></strong> &bull;
+                                Year: <strong><?= esc($mData['year']) ?></strong> &bull;
+                                Machine No: <strong><?= esc($hcMachDisp) ?></strong>
+                                <?= !empty($histCfg['time_label']) ? ' &bull; Time: <strong>' . esc($histCfg['time_label']) . '</strong>' : '' ?>
+                            </small>
+                        </div>
+                        <span class="badge bg-success">Template Log Bulanan Split (1–<?= $splitDay ?> | <?= $splitDay + 1 ?>–31) &times; Shift</span>
+                    </div>
+
+                    <div class="row g-2 align-items-start">
+                        <?php foreach ($ranges as $rIdx => $rng): ?>
+                            <div class="col-xl-6 col-12">
+                                <table class="table table-bordered table-hover hc-shift-tbl" <?= ($mIdx === 0 && $rIdx === 0) ? 'id="table1"' : '' ?>>
+                                    <thead class="text-center">
+                                        <tr>
+                                            <?php foreach ($hcLeftCols as $lk): ?>
+                                                <th rowspan="2"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($lk)) ?></th>
+                                            <?php endforeach; ?>
+                                            <th colspan="<?= $hcItemCount ?>"><?= esc($hcCheckHdr) ?></th>
+                                            <?php foreach ($hcRightCols as $rk): ?>
+                                                <th rowspan="2"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($rk)) ?></th>
+                                            <?php endforeach; ?>
+                                        </tr>
+                                        <tr>
+                                            <?php if (!empty($hcItems)): ?>
+                                                <?php foreach ($hcItems as $it): ?>
+                                                    <th title="<?= esc($it['full_label'] . ($it['standard_text'] ? ' | Std: ' . $it['standard_text'] : '')) ?>"><?= esc($it['code']) ?></th>
+                                                <?php endforeach; ?>
+                                            <?php else: ?>
+                                                <th>-</th>
+                                            <?php endif; ?>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php for ($d = $rng[0]; $d <= $rng[1]; $d++): ?>
+                                            <?php
+                                            $dayObj  = $mData['days'][$d];
+                                            $isValid = !empty($dayObj['valid_date']);
+                                            ?>
+                                            <?php foreach ($hcShifts as $sIdx => $shCode): ?>
+                                                <?php
+                                                $sSlot   = $dayObj['shifts'][$shCode] ?? ['row' => null, 'cells' => [], 'note_text' => ''];
+                                                $rowObj  = $sSlot['row'];
+                                                $metaCtx = [
+                                                    'row_no'         => $d,
+                                                    'calendar_year'  => $mData['year'],
+                                                    'calendar_month' => $mData['month'],
+                                                    'calendar_day'   => $d,
+                                                    'calendar_shift' => $shCode,
+                                                    'day_lang'       => $hcDayLang,
+                                                    'note_item'      => $hcNoteItem,
+                                                    'note_text'      => $sSlot['note_text'] ?? '',
+                                                ];
+                                                ?>
+                                                <tr class="<?= !$isValid ? 'hc-day-invalid' : '' ?>">
+                                                    <?php foreach ($hcLeftCols as $lk): ?>
+                                                        <?php if (in_array($lk, ['date', 'day', 'no'], true)): ?>
+                                                            <?php if ($sIdx === 0): ?>
+                                                                <td rowspan="<?= $shiftCnt ?>" class="text-center<?= $lk === 'date' ? ' fw-bold' : '' ?>"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx)) ?></td>
+                                                            <?php endif; ?>
+                                                        <?php else: ?>
+                                                            <td class="text-center<?= $lk === 'shift' ? ' fw-bold bg-light' : '' ?>"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx)) ?></td>
+                                                        <?php endif; ?>
+                                                    <?php endforeach; ?>
+
+                                                    <?php if (!empty($hcItems)): ?>
+                                                        <?php foreach ($hcItems as $idxIt => $it): ?>
+                                                            <?php $cell = $sSlot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false]; ?>
+                                                            <td class="text-center<?= !empty($cell['is_ng']) ? ' hc-cell-ng' : '' ?>"><?= esc($cell['text']) ?></td>
+                                                        <?php endforeach; ?>
+                                                    <?php else: ?>
+                                                        <td class="text-center"></td>
+                                                    <?php endif; ?>
+
+                                                    <?php foreach ($hcRightCols as $rk): ?>
+                                                        <td class="text-center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($rk, $rowObj, $metaCtx)) ?></td>
+                                                    <?php endforeach; ?>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        <?php endfor; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+
+                    <?php if (!empty($histCfg['show_contents_box'])): ?>
+                        <div class="mt-2"><?= $renderContentsCard($hcLegend, $mData['notes'] ?? []) ?></div>
+                    <?php endif; ?>
+
+                    <div class="mt-2 pt-2 border-top small text-secondary" style="font-size: 0.76rem;">
+                        <div class="fw-bold text-dark">Keterangan :</div>
+                        <?php foreach (($hcLegend['symbol_notes'] ?? []) as $sn): ?>
+                            <div><?= esc($sn) ?></div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+
+        <?php else: ?>
+            <!-- ========================================================================= -->
+            <!-- TABEL HISTORY CUSTOM C: MENDATAR CUSTOM (KOLOM SISTEM KIRI/KANAN BEBAS)   -->
+            <!-- ========================================================================= -->
+            <?php
+            $customNotes = [];
+            ?>
+            <table class="table table-bordered table-hover" id="table1">
+                <thead align="center">
+                    <tr>
+                        <th colspan="<?= $hcTotalCols ?>" scope="col">
+                            <?= strtoupper(esc($judul_proses ?? $process_code)) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
+                        </th>
+                    </tr>
+                    <tr>
+                        <?php foreach ($hcLeftCols as $lk): ?>
+                            <th rowspan="2"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($lk)) ?></th>
+                        <?php endforeach; ?>
+                        <th colspan="<?= $hcItemCount ?>"><?= esc($hcCheckHdr) ?></th>
+                        <?php foreach ($hcRightCols as $rk): ?>
+                            <th rowspan="2"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($rk)) ?></th>
+                        <?php endforeach; ?>
+                    </tr>
+                    <tr>
+                        <?php if (!empty($hcItems)): ?>
+                            <?php foreach ($hcItems as $it): ?>
+                                <th title="<?= esc($it['full_label'] . ($it['standard_text'] ? ' | Std: ' . $it['standard_text'] : '')) ?>"><?= esc($it['code']) ?></th>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <th>-</th>
+                        <?php endif; ?>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if ($lenData === 0): ?>
+                        <tr>
+                            <?php for ($c = 0; $c < $hcTotalCols; $c++): ?>
+                                <td align="center">-</td>
+                            <?php endfor; ?>
+                        </tr>
+                    <?php else: ?>
+                        <?php foreach ($alldata as $rIdx => $rowObj): ?>
+                            <?php
+                            $noteText = '';
+                            if ($hcNoteItem) {
+                                $nFmt = \App\Libraries\StartupHistoryConfig::formatCellValue($rowObj, $hcNoteItem['node'] ?? $hcNoteItem, $isExportMode);
+                                $noteText = $nFmt['text'];
+                                if ($noteText !== '') {
+                                    $dtLbl = (!empty($rowObj['created_at']) && $rowObj['created_at'] !== '-') ? date('d/m', strtotime((string)$rowObj['created_at'])) : ('#' . ($rIdx + 1));
+                                    $customNotes[] = $dtLbl . ': ' . $noteText;
+                                }
+                            }
+                            $metaCtx = [
+                                'row_no'    => $rIdx + 1,
+                                'day_lang'  => $hcDayLang,
+                                'note_item' => $hcNoteItem,
+                                'note_text' => $noteText,
+                            ];
+                            ?>
+                            <tr>
+                                <?php foreach ($hcLeftCols as $lk): ?>
+                                    <td align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx)) ?></td>
+                                <?php endforeach; ?>
+                                <?php if (!empty($hcItems)): ?>
+                                    <?php foreach ($hcItems as $it): ?>
+                                        <?php $cell = \App\Libraries\StartupHistoryConfig::formatCellValue($rowObj, $it['node'] ?? $it, $isExportMode); ?>
+                                        <td align="center" <?= !empty($cell['is_ng']) ? 'style="color:#dc3545;font-weight:bold;background:#fff5f5;"' : '' ?>><?= esc($cell['text'] !== '' ? $cell['text'] : '-') ?></td>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <td align="center">-</td>
+                                <?php endif; ?>
+                                <?php foreach ($hcRightCols as $rk): ?>
+                                    <td align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($rk, $rowObj, $metaCtx)) ?></td>
+                                <?php endforeach; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+
+            <?php if (!empty($histCfg['show_contents_box'])): ?>
+                <div class="mt-2"><?= $renderContentsCard($hcLegend, $customNotes) ?></div>
+            <?php endif; ?>
+        <?php endif; ?>
+
+    <?php elseif ($kategori_form === 'startup'): ?>
         <!-- ================================================================= -->
         <!-- TABEL HISTORY 1: STARTUP MENURUN (VERTIKAL)                       -->
         <!-- ================================================================= -->
@@ -1353,7 +1789,7 @@ $lenData      = count($alldata ?? []);
         </table>
     <?php endif; ?>
 
-    <?php if (!empty($revision['catatan_sop'])): ?>
+    <?php if (!empty($revision['catatan_sop']) && empty($histHandledSop)): ?>
         <div class="note mt-3 p-3 bg-light border rounded">
             <h6 class="fw-bold mb-2"><i class="fas fa-info-circle text-primary me-1"></i> Catatan SOP Pemeriksaan:</h6>
             <div class="small text-secondary" style="white-space: pre-line; line-height: 1.6;"><?= esc($revision['catatan_sop']) ?></div>

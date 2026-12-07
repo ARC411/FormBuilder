@@ -1064,6 +1064,54 @@ class FormBuilder extends BaseController
         ]);
     }
 
+    /**
+     * Simpan Konfigurasi Template & Kolom Sistem Output History (Web, Excel, PDF)
+     */
+    public function saveHistoryConfig()
+    {
+        $revisionId = (int)$this->request->getPost('revision_id');
+        $rawConfig  = (string)$this->request->getPost('history_config');
+
+        if (!$revisionId) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Revision ID tidak valid!']);
+        }
+
+        $revRow = $this->formRevModel->find($revisionId);
+        if (!$revRow) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
+        }
+
+        $decoded = [];
+        if (trim($rawConfig) !== '') {
+            $parsed = json_decode($rawConfig, true);
+            if (!is_array($parsed)) {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Format JSON Template History tidak valid!']);
+            }
+            $decoded = $parsed;
+        }
+
+        $normalized = \App\Libraries\StartupHistoryConfig::normalize($decoded);
+        $mode       = $normalized['template_mode'] ?? 'default';
+        $saveJson   = ($mode === 'default') ? null : json_encode($normalized, JSON_UNESCAPED_UNICODE);
+
+        $this->formRevModel->protect(false)->update($revisionId, [
+            'history_config' => $saveJson,
+        ]);
+
+        $this->catatLog(
+            'UPDATE TEMPLATE HISTORY',
+            'Memperbarui pengaturan Template & Kolom Sistem History (' . $mode . ') pada Revisi ' . ($revRow['revisi'] ?? '-'),
+            $revRow['process_code'] ?? ''
+        );
+
+        return $this->response->setJSON([
+            'status'         => 'success',
+            'history_config' => $saveJson ? $normalized : null,
+            'template_mode'  => $mode,
+            'message'        => 'Pengaturan Template & Kolom History berhasil disimpan!',
+        ]);
+    }
+
     // --- FITUR TAMBAH & HAPUS TABEL BARU ---
 
     public function addTable()
@@ -2184,15 +2232,16 @@ class FormBuilder extends BaseController
             log_message('error', 'Gagal update revisi di tabel proses: ' . $e->getMessage());
         }
 
-        // 3. Buat Revisi Baru di form_revisions (salin juga layout_mode, catatan_sop, & preset_config dari revisi lama!)
+        // 3. Buat Revisi Baru di form_revisions (salin juga layout_mode, catatan_sop, preset_config, & history_config dari revisi lama!)
         $this->formRevModel->protect(false)->insert([
-            'process_code'  => $procCode,
-            'revisi'        => (string)$newRevisiCode,
-            'kategori_form' => $oldRevision['kategori_form'] ?? 'production',
-            'layout_mode'   => $oldRevision['layout_mode'] ?? 'standard',
-            'catatan_sop'   => $oldRevision['catatan_sop'] ?? null,
-            'preset_config' => $oldRevision['preset_config'] ?? null,
-            'created_at'    => date('Y-m-d H:i:s')
+            'process_code'   => $procCode,
+            'revisi'         => (string)$newRevisiCode,
+            'kategori_form'  => $oldRevision['kategori_form'] ?? 'production',
+            'layout_mode'    => $oldRevision['layout_mode'] ?? 'standard',
+            'catatan_sop'    => $oldRevision['catatan_sop'] ?? null,
+            'preset_config'  => $oldRevision['preset_config'] ?? null,
+            'history_config' => $oldRevision['history_config'] ?? null,
+            'created_at'     => date('Y-m-d H:i:s')
         ]);
         $newRevisionId = (int)$this->formRevModel->getInsertID();
 
@@ -2385,6 +2434,9 @@ class FormBuilder extends BaseController
             'alldata'          => $sampleRows,
             'is_export'        => false,
             'show_finish_cols' => false,
+            'machNo'           => 'MC-01',
+            'dateStart'        => date('Y-m-01'),
+            'dateEnd'          => date('Y-m-t'),
         ]);
 
         return $this->response->setJSON([
@@ -2585,7 +2637,34 @@ class FormBuilder extends BaseController
         }
 
         $rows = [];
-        if ($kategoriForm === 'startup' && $hasSplitAbc) {
+        $histCfgPreview = \App\Libraries\StartupHistoryConfig::resolve($revision, $kategoriForm);
+        $histModePreview = $histCfgPreview['template_mode'] ?? 'default';
+
+        if (in_array($histModePreview, ['monthly_1x', 'monthly_shift'], true)) {
+            $ymNow = date('Y-m');
+            $sampleDays = ($histModePreview === 'monthly_shift') ? [1, 2, 17] : [1, 2, 5];
+            $sampleShifts = ($histModePreview === 'monthly_shift') ? ['A', 'B'] : ['A'];
+            $seq = 0;
+            foreach ($sampleDays as $dDay) {
+                foreach ($sampleShifts as $shCode) {
+                    $row = $baseMeta(99001 + $seq, $seq + 1, $seq % 2);
+                    $dStr = sprintf('%s-%02d', $ymNow, $dDay);
+                    $row['work_date']  = $dStr;
+                    $row['tanggal']    = $dStr;
+                    $row['created_at'] = $dStr . ($shCode === 'A' ? ' 07:30:00' : ' 15:30:00');
+                    $row['updated_at'] = $row['created_at'];
+                    $row['shift']      = $shCode;
+                    $row['supervisor'] = '000528';
+                    foreach ($rawParams as $p) {
+                        if (empty($p['kolom_db'])) continue;
+                        $colDb = strtolower(trim((string)$p['kolom_db']));
+                        $row[$colDb] = $makeLeafSampleVal($p, $seq % 2);
+                    }
+                    $rows[] = $row;
+                    $seq++;
+                }
+            }
+        } elseif ($kategoriForm === 'startup' && $hasSplitAbc) {
             $dayConfigs = [
                 ['num' => 99001, 'date' => date('Y-m-d', strtotime('-1 day')), 'slots' => [
                     ['block' => 1, 'shift' => 'A', 'emp' => '002234', 'sIdx' => 0],
@@ -2717,9 +2796,10 @@ class FormBuilder extends BaseController
         // Hapus parameter lama pada revisi tujuan, lalu salin metadata & pohon parameter dari sumber
         $this->formParamModel->where('revision_id', $targetRevisionId)->delete();
         $this->formRevModel->protect(false)->update($targetRevisionId, [
-            'layout_mode'   => $sourceRev['layout_mode'] ?? 'standard',
-            'catatan_sop'   => $sourceRev['catatan_sop'] ?? null,
-            'preset_config' => $sourceRev['preset_config'] ?? null,
+            'layout_mode'    => $sourceRev['layout_mode'] ?? 'standard',
+            'catatan_sop'    => $sourceRev['catatan_sop'] ?? null,
+            'preset_config'  => $sourceRev['preset_config'] ?? null,
+            'history_config' => $sourceRev['history_config'] ?? null,
         ]);
 
         $this->allocatedParNums = [];
@@ -2814,10 +2894,11 @@ class FormBuilder extends BaseController
 
         $this->formParamModel->where('revision_id', $latestRevId)->delete();
         $this->formRevModel->protect(false)->update($latestRevId, [
-            'kategori_form' => $sourceRev['kategori_form'] ?? $latestRev['kategori_form'],
-            'layout_mode'   => $sourceRev['layout_mode'] ?? 'standard',
-            'catatan_sop'   => $sourceRev['catatan_sop'] ?? null,
-            'preset_config' => $sourceRev['preset_config'] ?? null,
+            'kategori_form'  => $sourceRev['kategori_form'] ?? $latestRev['kategori_form'],
+            'layout_mode'    => $sourceRev['layout_mode'] ?? 'standard',
+            'catatan_sop'    => $sourceRev['catatan_sop'] ?? null,
+            'preset_config'  => $sourceRev['preset_config'] ?? null,
+            'history_config' => $sourceRev['history_config'] ?? null,
         ]);
 
         $restoredCount = 0;
@@ -3092,6 +3173,23 @@ class FormBuilder extends BaseController
         ];
 
         $htmlContent = preg_replace('/<\?(?:php|=)\s*(?:echo\s+)?nl2br\(\s*[\'"](.*?)[\'"]\s*\)\s*;?\s*\?>/is', '$1', $rawSource);
+        // Ekspansi helper renderOkNgSelect / renderStartupCheckSelect sebelum tag PHP dibersihkan agar RESYNC HTML tidak kehilangan parameter dropdown OK/NG
+        $htmlContent = preg_replace_callback(
+            '/<\?(?:php\s+echo|=)\s*(?:renderOkNgSelect|renderStartupCheckSelect)\s*\(\s*[\'"]([a-zA-Z0-9_\[\]]+)[\'"](?:(?!\?>).)*?\)\s*;?\s*\?>/is',
+            static function ($m) {
+                $fieldId = trim($m[1]);
+                if ($fieldId === '' || preg_match('/_unit$/i', $fieldId)) {
+                    return '';
+                }
+                $safeId = htmlspecialchars($fieldId, ENT_QUOTES, 'UTF-8');
+                return '<select id="' . $safeId . '" name="' . $safeId . '" class="form-select text-center">'
+                    . '<option value="-">-</option>'
+                    . '<option value="✔">✔ (OK)</option>'
+                    . '<option value="✖">✖ (NG)</option>'
+                    . '</select>';
+            },
+            $htmlContent
+        );
         $htmlContent = preg_replace('/<\?(?:php|=).*?\?>/is', '', $htmlContent);
         $htmlContent = preg_replace('/<!--.*?-->/is', '', $htmlContent);
 

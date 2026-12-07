@@ -503,7 +503,16 @@ class History extends BaseController
 
             if ($weeklyInfo) {
                 if (!empty($weeklyInfo['approver_qc'])) {
-                    $weeklyInfo['approver_qc'] = $this->resolveNameToEmpId((string) $weeklyInfo['approver_qc']);
+                    $resQc = \App\Libraries\StartupHistoryConfig::resolveEmpId((string) $weeklyInfo['approver_qc']);
+                    if ($resQc !== '') {
+                        $weeklyInfo['approver_qc'] = $resQc;
+                    }
+                }
+                if (!empty($weeklyInfo['approver_production'])) {
+                    $resProd = \App\Libraries\StartupHistoryConfig::resolveEmpId((string) $weeklyInfo['approver_production']);
+                    if ($resProd !== '') {
+                        $weeklyInfo['approver_production'] = $resProd;
+                    }
                 }
             }
         } catch (\Throwable $e) {
@@ -525,7 +534,9 @@ class History extends BaseController
             'namaApprover',
             'revisi',
             'weeklyInfo',
-            'activeRevRow'
+            'activeRevRow',
+            'dateStart',
+            'dateEnd'
         );
     }
 
@@ -584,8 +595,9 @@ class History extends BaseController
             }
 
             if (!empty($rawParams)) {
-                $treeParams = $this->buildTree($rawParams);
-                $katForm    = $activeRevRow['kategori_form'] ?? $typeProcess;
+                $treeParams            = $this->buildTree($rawParams);
+                $context['treeParams'] = $treeParams;
+                $katForm               = $activeRevRow['kategori_form'] ?? $typeProcess;
                 return view('history_table_dynamic', [
                     'process_code'  => $process,
                     'judul_proses'  => $context['judulProses'] ?? $process,
@@ -594,7 +606,12 @@ class History extends BaseController
                     'revision'      => $activeRevRow,
                     'treeParams'    => $treeParams,
                     'alldata'       => $context['alldata'],
-                    'is_export'     => $isExport
+                    'is_export'     => $isExport,
+                    'machNo'        => $context['machNo'] ?? '',
+                    'namaProduk'    => $context['namaProduk'] ?? '',
+                    'noDok'         => $context['noDok'] ?? '',
+                    'dateStart'     => $context['dateStart'] ?? '',
+                    'dateEnd'       => $context['dateEnd'] ?? '',
                 ]);
             }
         }

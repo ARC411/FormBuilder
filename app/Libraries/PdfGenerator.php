@@ -7,7 +7,7 @@ use Dompdf\Options;
 
 class PdfGenerator
 {
-    public function generate(string $htmlString, array $context)
+    public function generate(string $htmlString, array $context, ?string $outputFilePath = null)
     {
         ini_set('memory_limit', '1024M');
         set_time_limit(300);
@@ -15,6 +15,20 @@ class PdfGenerator
         extract($context);
 
         $typeProcess = strtolower(trim((string) ($typeProcess ?? 'production')));
+        $histCfg     = StartupHistoryConfig::resolve($activeRevRow ?? null, $typeProcess);
+        $histMode    = $histCfg['template_mode'] ?? 'default';
+
+        if ($histMode === 'monthly_1x') {
+            $this->generateMonthly1xPdf($context, $histCfg, $outputFilePath);
+            return;
+        }
+        if ($histMode === 'monthly_shift') {
+            $this->generateMonthlyShiftPdf($context, $histCfg, $outputFilePath);
+            return;
+        }
+        if ($histMode === 'horizontal_custom') {
+            $typeProcess = 'startup_horizontal';
+        }
 
         // 1. Pastikan format judul Foregoing sesuai standar "{Nama Proses} Foregoing Check Sheet"
         if ($typeProcess === 'foregoing' && !empty($judulProses)) {
@@ -107,6 +121,28 @@ class PdfGenerator
                 );
                 $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
             }
+
+            // Jika horizontal_custom + show_contents_box aktif, sisipkan kotak legenda di bawah halaman terakhir
+            if ($histMode === 'horizontal_custom' && !empty($histCfg['show_contents_box'])) {
+                $hcTree    = $context['treeParams'] ?? [];
+                $itemsInfo = StartupHistoryConfig::extractItems($hcTree, $histCfg);
+                $legend    = StartupHistoryConfig::buildContentsLegend($itemsInfo, $activeRevRow ?? [], $histCfg);
+                $legHtml   = '<div style="margin-top:6pt; border:0.7pt solid #000; padding:4pt 6pt; font-size:6.8pt;">';
+                $legHtml  .= '<div style="font-weight:bold; border-bottom:0.5pt solid #000; padding-bottom:2pt; margin-bottom:3pt;">'
+                    . htmlspecialchars($legend['title'] ?? 'Contents :', ENT_QUOTES, 'UTF-8') . '</div>';
+                foreach (($legend['entries'] ?? []) as $ent) {
+                    if (!empty($ent['is_raw'])) {
+                        $legHtml .= '<div>' . nl2br(htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')) . '</div>';
+                    } else {
+                        $legHtml .= '<div><strong>' . htmlspecialchars((string)$ent['code'], ENT_QUOTES, 'UTF-8') . '.</strong> '
+                            . htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')
+                            . (!empty($ent['standard']) ? ' <span style="color:#444;">(Standard: ' . htmlspecialchars((string)$ent['standard'], ENT_QUOTES, 'UTF-8') . ')</span>' : '')
+                            . '</div>';
+                    }
+                }
+                $legHtml .= '</div>';
+                $pagesHtml .= $legHtml;
+            }
         }
 
         $customCSS = $this->buildStylesheet($typeProcess);
@@ -125,6 +161,11 @@ class PdfGenerator
         $dompdf->loadHtml($finalHtml, 'UTF-8');
         $dompdf->setPaper('A4', 'landscape');
         $dompdf->render();
+
+        if ($outputFilePath !== null) {
+            file_put_contents($outputFilePath, $dompdf->output());
+            return;
+        }
 
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -460,8 +501,9 @@ class PdfGenerator
 
         for ($i = 0; $i < $targetCols; $i++) {
             if (isset($alldata[$i])) {
-                $opEmpId  = $getVal($alldata[$i], ['empid', 'operator', 'created_by', 'name']);
-                $tdOpData = $doc->createElement('td', htmlspecialchars((string) $opEmpId));
+                $opEmpId    = $getVal($alldata[$i], ['empid', 'operator', 'created_by', 'name']);
+                $resolvedOp = StartupHistoryConfig::resolveEmpId($opEmpId);
+                $tdOpData   = $doc->createElement('td', htmlspecialchars($resolvedOp !== '' ? $resolvedOp : '-'));
             } else {
                 $tdOpData = $doc->createElement('td', '-');
             }
@@ -491,14 +533,18 @@ class PdfGenerator
                     $frm = $getVal($alldata[$i], ['foreman']);
 
                     if ($spv !== '-') {
-                        $appText = trim((string) $spv) . "\n(Supervisor)";
+                        $resSpv  = StartupHistoryConfig::resolveEmpId($spv);
+                        $appText = ($resSpv !== '' ? $resSpv : trim((string) $spv)) . "\n(Supervisor)";
                     } elseif ($ldr !== '-') {
-                        $appText = trim((string) $ldr) . "\n(Leader)";
+                        $resLdr  = StartupHistoryConfig::resolveEmpId($ldr);
+                        $appText = ($resLdr !== '' ? $resLdr : trim((string) $ldr)) . "\n(Leader)";
                     } elseif ($frm !== '-') {
-                        $appText = trim((string) $frm) . "\n(Foreman)";
+                        $resFrm  = StartupHistoryConfig::resolveEmpId($frm);
+                        $appText = ($resFrm !== '' ? $resFrm : trim((string) $frm)) . "\n(Foreman)";
                     } else {
-                        $cleanStatus = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
-                        $appText     = !empty($cleanStatus) ? trim((string) $cleanStatus) : 'Approved';
+                        $cleanStatus   = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
+                        $resolvedClean = !empty($cleanStatus) ? StartupHistoryConfig::resolveEmpId($cleanStatus) : '';
+                        $appText       = $resolvedClean !== '' ? $resolvedClean : (!empty($cleanStatus) ? trim((string) $cleanStatus) : 'Approved');
                     }
 
                     $tdAppData = $doc->createElement('td');
@@ -1047,5 +1093,482 @@ class PdfGenerator
                 <td colspan="2" class="kop-ttd-box" style="width: 17%;">' . $ttdHtml . '</td>
             </tr>
         </table>';
+    }
+
+    /**
+     * EXPORT PDF TEMPLATE A: LOG BULANAN 1-31 (1x/HARI — ALA FF-D2-006 / SL-D2-006 / SL-MK-002)
+     */
+    private function generateMonthly1xPdf(array $context, array $histCfg, ?string $outputFilePath = null): void
+    {
+        $alldata    = $context['alldata'] ?? [];
+        $treeParams = $context['treeParams'] ?? [];
+        $revision   = $context['activeRevRow'] ?? [];
+        $dateStart  = (string)($context['dateStart'] ?? '');
+        $dateEnd    = (string)($context['dateEnd'] ?? '');
+
+        $itemsInfo   = StartupHistoryConfig::extractItems($treeParams, $histCfg);
+        $items       = $itemsInfo['items'] ?? [];
+        $noteItem    = $itemsInfo['note_item'] ?? null;
+        $leftCols    = $histCfg['left_cols'] ?? ['date', 'day'];
+        $rightCols   = $histCfg['right_cols'] ?? ['operator', 'checked'];
+        $legend      = StartupHistoryConfig::buildContentsLegend($itemsInfo, $revision, $histCfg);
+        $checkHdr    = $histCfg['check_item_header'] ?? 'Start Up Check Item';
+        $dayLang     = $histCfg['day_lang'] ?? 'id';
+        $itemCnt     = max(1, count($items));
+        $twoMonths   = !empty($histCfg['two_months_side_by_side']);
+        $showRightCt = !empty($histCfg['show_contents_box']) && (($histCfg['contents_position'] ?? 'right') === 'right');
+
+        $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
+        $monthPairs = $twoMonths ? array_chunk($monthsData, 2) : array_chunk($monthsData, 1);
+
+        $kopHtml = $this->buildKopSuratHtml(
+            (string)($context['namaProduk'] ?? ''),
+            (string)($context['judulProses'] ?? ''),
+            (string)($context['noDok'] ?? ''),
+            (string)($context['machNo'] ?? ''),
+            (string)($context['tglBerlaku'] ?? ''),
+            (string)($context['namaApprover'] ?? ''),
+            (string)($context['revisi'] ?? ''),
+            'startup',
+            $context['weeklyInfo'] ?? null
+        );
+
+        $pagesHtml  = '';
+        $totalPairs = count($monthPairs);
+
+        foreach ($monthPairs as $pIdx => $pair) {
+            $pairNotes = [];
+            foreach ($pair as $mObj) {
+                foreach (($mObj['notes'] ?? []) as $nt) $pairNotes[] = $nt;
+            }
+            $breakCls = ($pIdx < $totalPairs - 1) ? ' page-break' : '';
+
+            $numTables = count($pair);
+            if ($showRightCt) {
+                $tblW = ($numTables >= 2) ? '35%' : '66%';
+                $ctW  = ($numTables >= 2) ? '28%' : '32%';
+            } else {
+                $tblW = ($numTables >= 2) ? '49%' : '100%';
+                $ctW  = '0%';
+            }
+
+            $layoutColsHtml = '';
+            foreach ($pair as $mIdx => $mData) {
+                $thLeft = '';
+                foreach ($leftCols as $lk) {
+                    $thLeft .= '<th rowspan="2">' . htmlspecialchars(StartupHistoryConfig::getColLabel($lk), ENT_QUOTES, 'UTF-8') . '</th>';
+                }
+                $thItems = '';
+                if (!empty($items)) {
+                    foreach ($items as $it) {
+                        $thItems .= '<th>' . htmlspecialchars((string)$it['code'], ENT_QUOTES, 'UTF-8') . '</th>';
+                    }
+                } else {
+                    $thItems .= '<th>-</th>';
+                }
+                $thRight = '';
+                foreach ($rightCols as $rk) {
+                    $thRight .= '<th rowspan="2">' . htmlspecialchars(StartupHistoryConfig::getColLabel($rk), ENT_QUOTES, 'UTF-8') . '</th>';
+                }
+
+                $rowsHtml = '';
+                for ($d = 1; $d <= 31; $d++) {
+                    $slot    = $mData['days'][$d];
+                    $rowObj  = $slot['row'];
+                    $isValid = !empty($slot['valid_date']);
+                    $metaCtx = [
+                        'row_no'         => $d,
+                        'calendar_year'  => $mData['year'],
+                        'calendar_month' => $mData['month'],
+                        'calendar_day'   => $d,
+                        'day_lang'       => $dayLang,
+                        'note_item'      => $noteItem,
+                        'note_text'      => $slot['note_text'] ?? '',
+                    ];
+                    $trCls = !$isValid ? ' class="invalid-day"' : '';
+                    $rowsHtml .= '<tr' . $trCls . '>';
+                    foreach ($leftCols as $lk) {
+                        $val = StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx);
+                        $cls = ($lk === 'date') ? ' class="fw-b"' : '';
+                        $rowsHtml .= '<td' . $cls . '>' . $this->formatPdfCellHtml($val) . '</td>';
+                    }
+                    if (!empty($items)) {
+                        foreach ($items as $idxIt => $it) {
+                            $cell = $slot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false];
+                            $cls  = !empty($cell['is_ng']) ? ' class="ng-cell"' : '';
+                            $rowsHtml .= '<td' . $cls . '>' . $this->formatPdfCellHtml((string)$cell['text']) . '</td>';
+                        }
+                    } else {
+                        $rowsHtml .= '<td></td>';
+                    }
+                    foreach ($rightCols as $rk) {
+                        $val = StartupHistoryConfig::getMetaValue($rk, $rowObj, $metaCtx);
+                        $rowsHtml .= '<td>' . $this->formatPdfCellHtml($val) . '</td>';
+                    }
+                    $rowsHtml .= '</tr>';
+                }
+
+                $padRight = ($mIdx < $numTables - 1 || $showRightCt) ? 'padding-right:5pt;' : '';
+                $layoutColsHtml .= '<td style="width:' . $tblW . '; vertical-align:top; border:none; ' . $padRight . '">'
+                    . '<div class="month-bar">Month : ' . htmlspecialchars($mData['month_name'], ENT_QUOTES, 'UTF-8')
+                    . ' &nbsp;&nbsp;&nbsp; Year : ' . htmlspecialchars((string)$mData['year'], ENT_QUOTES, 'UTF-8') . '</div>'
+                    . '<table class="m-tbl"><thead>'
+                    . '<tr>' . $thLeft . '<th colspan="' . $itemCnt . '">' . htmlspecialchars($checkHdr, ENT_QUOTES, 'UTF-8') . '</th>' . $thRight . '</tr>'
+                    . '<tr>' . $thItems . '</tr>'
+                    . '</thead><tbody>' . $rowsHtml . '</tbody></table>'
+                    . '</td>';
+            }
+
+            if ($showRightCt) {
+                $ctInner = '<div class="ct-title">' . htmlspecialchars($legend['title'] ?? 'Contents :', ENT_QUOTES, 'UTF-8') . '</div>';
+                foreach (($legend['entries'] ?? []) as $ent) {
+                    if (!empty($ent['is_raw'])) {
+                        $ctInner .= '<div class="ct-item">' . nl2br(htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')) . '</div>';
+                    } else {
+                        $ctInner .= '<div class="ct-item"><strong>' . htmlspecialchars((string)$ent['code'], ENT_QUOTES, 'UTF-8') . '.</strong> '
+                            . htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8');
+                        if (!empty($ent['standard'])) {
+                            $ctInner .= '<div class="ct-std">Standard : ' . htmlspecialchars((string)$ent['standard'], ENT_QUOTES, 'UTF-8') . '</div>';
+                        }
+                        $ctInner .= '</div>';
+                    }
+                }
+                if (!empty($legend['sop_extra'])) {
+                    $ctInner .= '<div class="ct-item" style="margin-top:4pt;">' . nl2br(htmlspecialchars((string)$legend['sop_extra'], ENT_QUOTES, 'UTF-8')) . '</div>';
+                }
+                $noteInner = '<div class="ct-title" style="margin-top:8pt;">Note :</div>'
+                    . '<div class="ct-item">' . (!empty($pairNotes) ? nl2br(htmlspecialchars(implode("\n", $pairNotes), ENT_QUOTES, 'UTF-8')) : '&nbsp;') . '</div>';
+
+                $layoutColsHtml .= '<td style="width:' . $ctW . '; vertical-align:top; border:none;">'
+                    . '<div class="ct-box">' . $ctInner . $noteInner . '</div>'
+                    . '</td>';
+            }
+
+            $bottomLegendHtml = '';
+            if (!empty($histCfg['show_contents_box']) && !$showRightCt) {
+                $bottomLegendHtml .= '<div class="ct-box" style="margin-top:4pt;"><div class="ct-title">'
+                    . htmlspecialchars($legend['title'] ?? 'Contents :', ENT_QUOTES, 'UTF-8') . '</div>';
+                foreach (($legend['entries'] ?? []) as $ent) {
+                    $bottomLegendHtml .= '<div class="ct-item"><strong>' . htmlspecialchars((string)$ent['code'], ENT_QUOTES, 'UTF-8') . '.</strong> '
+                        . htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')
+                        . (!empty($ent['standard']) ? ' — Standard: ' . htmlspecialchars((string)$ent['standard'], ENT_QUOTES, 'UTF-8') : '')
+                        . '</div>';
+                }
+                $bottomLegendHtml .= '</div>';
+            }
+
+            $symHtml = '<div class="sym-footer"><strong>Note :</strong><br>';
+            foreach (($legend['symbol_notes'] ?? []) as $sn) {
+                $symHtml .= $this->formatPdfCellHtml((string)$sn) . '<br>';
+            }
+            $symHtml .= '</div>';
+
+            $pagesHtml .= '<div class="page-chunk' . $breakCls . '">'
+                . $kopHtml
+                . '<table style="width:100%; border-collapse:collapse; border:none;"><tr>' . $layoutColsHtml . '</tr></table>'
+                . $bottomLegendHtml
+                . $symHtml
+                . '</div>';
+        }
+
+        $css = $this->buildStylesheet('startup') . '
+        <style>
+            @page { size: A4 landscape; margin: 9pt 11pt 9pt 11pt; }
+            .month-bar { font-size: 7pt; font-weight: bold; margin-bottom: 2pt; }
+            table.m-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; border: 0.7pt solid #000; }
+            table.m-tbl th, table.m-tbl td { border: 0.5pt solid #000; text-align: center; vertical-align: middle; padding: 0.9pt 1.5pt; font-size: 6.2pt; line-height: 1.05; overflow: hidden; }
+            table.m-tbl th { background: #f2f2f2; font-weight: bold; font-size: 6.4pt; }
+            table.m-tbl td.fw-b { font-weight: bold; }
+            table.m-tbl tr.invalid-day td { background: #f3f4f6; color: #aaa; }
+            table.m-tbl td.ng-cell { color: #c00; font-weight: bold; background: #fff0f0; }
+            .ct-box { border: 0.7pt solid #000; padding: 4pt 5pt; font-size: 6.4pt; line-height: 1.25; }
+            .ct-title { font-weight: bold; border-bottom: 0.5pt solid #000; padding-bottom: 2pt; margin-bottom: 3pt; }
+            .ct-item { margin-bottom: 3pt; }
+            .ct-std { padding-left: 8pt; color: #333; }
+            .sym-footer { margin-top: 4pt; font-size: 6pt; line-height: 1.2; }
+        </style>';
+
+        $finalHtml = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
+            . $css . '</head><body>' . $pagesHtml . '</body></html>';
+
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', true);
+        $options->set('isRemoteEnabled', true);
+        $options->set('defaultFont', 'Arial');
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($finalHtml, 'UTF-8');
+        $dompdf->setPaper('A4', 'landscape');
+        $dompdf->render();
+
+        if ($outputFilePath !== null) {
+            file_put_contents($outputFilePath, $dompdf->output());
+            return;
+        }
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        $procName = strtoupper((string)($context['process'] ?? 'REPORT'));
+        $dompdf->stream('Report_' . $procName . '_' . date('Ymd_Hi') . '.pdf', ['Attachment' => true]);
+        exit();
+    }
+
+    /**
+     * EXPORT PDF TEMPLATE B: LOG BULANAN SPLIT x SHIFT A/B/C (ALA FF-CS-002 / FF-VI-002 / FF-LC-002 / FF-TC-002 / FF-MK-004)
+     */
+    private function generateMonthlyShiftPdf(array $context, array $histCfg, ?string $outputFilePath = null): void
+    {
+        $alldata    = $context['alldata'] ?? [];
+        $treeParams = $context['treeParams'] ?? [];
+        $revision   = $context['activeRevRow'] ?? [];
+        $dateStart  = (string)($context['dateStart'] ?? '');
+        $dateEnd    = (string)($context['dateEnd'] ?? '');
+
+        $itemsInfo  = StartupHistoryConfig::extractItems($treeParams, $histCfg);
+        $items      = $itemsInfo['items'] ?? [];
+        $noteItem   = $itemsInfo['note_item'] ?? null;
+        $leftCols   = $histCfg['left_cols'] ?? ['date', 'day', 'shift'];
+        $rightCols  = $histCfg['right_cols'] ?? ['operator', 'checked'];
+        $legend     = StartupHistoryConfig::buildContentsLegend($itemsInfo, $revision, $histCfg);
+        $checkHdr   = $histCfg['check_item_header'] ?? 'Start Up Check Item';
+        $dayLang    = $histCfg['day_lang'] ?? 'id';
+        $splitDay     = max(10, min(25, (int)($histCfg['split_day'] ?? 16)));
+        $shifts       = $histCfg['shifts'] ?? ['A', 'B', 'C'];
+        $shiftCnt     = max(1, count($shifts));
+        $timeLabel    = trim((string)($histCfg['time_label'] ?? '1 kali / Shift'));
+        $itemCnt      = max(1, count($items));
+        $showRightPan = !empty($histCfg['show_contents_box']) && (($histCfg['contents_position'] ?? 'right') === 'right');
+
+        $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
+
+        $kopHtml = $this->buildKopSuratHtml(
+            (string)($context['namaProduk'] ?? ''),
+            (string)($context['judulProses'] ?? ''),
+            (string)($context['noDok'] ?? ''),
+            (string)($context['machNo'] ?? ''),
+            (string)($context['tglBerlaku'] ?? ''),
+            (string)($context['namaApprover'] ?? ''),
+            (string)($context['revisi'] ?? ''),
+            'startup',
+            $context['weeklyInfo'] ?? null
+        );
+
+        $pagesHtml   = '';
+        $totalMonths = count($monthsData);
+
+        $renderEnts = static function (array $list): string {
+            $h = '';
+            foreach ($list as $e) {
+                if (!empty($e['is_raw'])) {
+                    $h .= '<div class="leg-it">' . nl2br(htmlspecialchars((string)$e['title'], ENT_QUOTES, 'UTF-8')) . '</div>';
+                } else {
+                    $h .= '<div class="leg-it"><strong>' . htmlspecialchars((string)$e['code'], ENT_QUOTES, 'UTF-8') . '.</strong> '
+                        . htmlspecialchars((string)$e['title'], ENT_QUOTES, 'UTF-8');
+                    if (!empty($e['standard'])) {
+                        $h .= '<div class="leg-std">Standard : ' . htmlspecialchars((string)$e['standard'], ENT_QUOTES, 'UTF-8') . '</div>';
+                    }
+                    $h .= '</div>';
+                }
+            }
+            return $h;
+        };
+
+        foreach ($monthsData as $mIdx => $mData) {
+            $breakCls = ($mIdx < $totalMonths - 1) ? ' page-break' : '';
+
+            $ranges = [
+                [1, $splitDay],
+                [$splitDay + 1, 31],
+            ];
+
+            $tblWidthPct = $showRightPan ? '36%' : '49.5%';
+            $sideHtmls   = [];
+            foreach ($ranges as $rIdx => $rng) {
+                $thLeft = '';
+                foreach ($leftCols as $lk) {
+                    $thLeft .= '<th rowspan="2">' . htmlspecialchars(StartupHistoryConfig::getColLabel($lk), ENT_QUOTES, 'UTF-8') . '</th>';
+                }
+                $thItems = '';
+                if (!empty($items)) {
+                    foreach ($items as $it) {
+                        $thItems .= '<th>' . htmlspecialchars((string)$it['code'], ENT_QUOTES, 'UTF-8') . '</th>';
+                    }
+                } else {
+                    $thItems .= '<th>-</th>';
+                }
+                $thRight = '';
+                foreach ($rightCols as $rk) {
+                    $thRight .= '<th rowspan="2">' . htmlspecialchars(StartupHistoryConfig::getColLabel($rk), ENT_QUOTES, 'UTF-8') . '</th>';
+                }
+
+                $rowsHtml = '';
+                for ($d = $rng[0]; $d <= $rng[1]; $d++) {
+                    $dayObj  = $mData['days'][$d];
+                    $isValid = !empty($dayObj['valid_date']);
+                    foreach ($shifts as $sIdx => $shCode) {
+                        $sSlot   = $dayObj['shifts'][$shCode] ?? ['row' => null, 'cells' => [], 'note_text' => ''];
+                        $rowObj  = $sSlot['row'];
+                        $metaCtx = [
+                            'row_no'         => $d,
+                            'calendar_year'  => $mData['year'],
+                            'calendar_month' => $mData['month'],
+                            'calendar_day'   => $d,
+                            'calendar_shift' => $shCode,
+                            'day_lang'       => $dayLang,
+                            'note_item'      => $noteItem,
+                            'note_text'      => $sSlot['note_text'] ?? '',
+                        ];
+                        $trCls = !$isValid ? ' class="invalid-day"' : '';
+                        $rowsHtml .= '<tr' . $trCls . '>';
+                        foreach ($leftCols as $lk) {
+                            if (in_array($lk, ['date', 'day', 'no'], true)) {
+                                if ($sIdx === 0) {
+                                    $val = StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx);
+                                    $cls = ($lk === 'date') ? ' class="fw-b"' : '';
+                                    $rowsHtml .= '<td rowspan="' . $shiftCnt . '"' . $cls . '>' . $this->formatPdfCellHtml($val) . '</td>';
+                                }
+                            } else {
+                                $val = StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx);
+                                $cls = ($lk === 'shift') ? ' class="fw-b"' : '';
+                                $rowsHtml .= '<td' . $cls . '>' . $this->formatPdfCellHtml($val) . '</td>';
+                            }
+                        }
+                        if (!empty($items)) {
+                            foreach ($items as $idxIt => $it) {
+                                $cell = $sSlot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false];
+                                $cls  = !empty($cell['is_ng']) ? ' class="ng-cell"' : '';
+                                $rowsHtml .= '<td' . $cls . '>' . $this->formatPdfCellHtml((string)$cell['text']) . '</td>';
+                            }
+                        } else {
+                            $rowsHtml .= '<td></td>';
+                        }
+                        foreach ($rightCols as $rk) {
+                            $val = StartupHistoryConfig::getMetaValue($rk, $rowObj, $metaCtx);
+                            $rowsHtml .= '<td>' . $this->formatPdfCellHtml($val) . '</td>';
+                        }
+                        $rowsHtml .= '</tr>';
+                    }
+                }
+
+                $padR = ($rIdx === 0 || $showRightPan) ? 'padding-right:5pt;' : '';
+                $sideHtmls[] = '<td style="width:' . $tblWidthPct . '; vertical-align:top; border:none; ' . $padR . '">'
+                    . '<table class="ms-tbl"><thead>'
+                    . '<tr>' . $thLeft . '<th colspan="' . $itemCnt . '">' . htmlspecialchars($checkHdr, ENT_QUOTES, 'UTF-8') . '</th>' . $thRight . '</tr>'
+                    . '<tr>' . $thItems . '</tr>'
+                    . '</thead><tbody>' . $rowsHtml . '</tbody></table>'
+                    . '</td>';
+            }
+
+            $entries     = $legend['entries'] ?? [];
+            $bottomTable = '';
+
+            if ($showRightPan) {
+                $panHtml = '<div class="leg-title">' . htmlspecialchars($legend['title'] ?? 'Start up check item :', ENT_QUOTES, 'UTF-8') . '</div>'
+                    . $renderEnts($entries);
+                if (!empty($legend['sop_extra'])) {
+                    $panHtml .= '<div class="leg-it" style="margin-top:3pt;">' . nl2br(htmlspecialchars((string)$legend['sop_extra'], ENT_QUOTES, 'UTF-8')) . '</div>';
+                }
+                $panHtml .= '<div class="leg-title" style="margin-top:6pt; border-top:0.5pt solid #000; padding-top:3pt;">Note :</div>';
+                foreach (($legend['symbol_notes'] ?? []) as $sn) {
+                    $panHtml .= '<div class="leg-it">' . $this->formatPdfCellHtml((string)$sn) . '</div>';
+                }
+                if (!empty($mData['notes'])) {
+                    $panHtml .= '<div class="leg-it"><strong>Catatan:</strong> ' . htmlspecialchars(implode(' | ', $mData['notes']), ENT_QUOTES, 'UTF-8') . '</div>';
+                }
+                $sideHtmls[] = '<td style="width:28%; vertical-align:top; border:none;">'
+                    . '<div class="leg-box">' . $panHtml . '</div>'
+                    . '</td>';
+            } else {
+                $leftBot = '<div class="leg-title">Note :</div>';
+                foreach (($legend['symbol_notes'] ?? []) as $sn) {
+                    $leftBot .= '<div class="leg-it">' . $this->formatPdfCellHtml((string)$sn) . '</div>';
+                }
+                if (!empty($mData['notes'])) {
+                    $leftBot .= '<div class="leg-it"><strong>Catatan:</strong> ' . htmlspecialchars(implode(' | ', $mData['notes']), ENT_QUOTES, 'UTF-8') . '</div>';
+                }
+
+                $rightBot = '';
+                if (!empty($histCfg['show_contents_box']) && !empty($entries)) {
+                    $halfEnt   = (int)ceil(count($entries) / 2);
+                    $leftEnts  = array_slice($entries, 0, $halfEnt);
+                    $rightEnts = array_slice($entries, $halfEnt);
+                    if (!empty($leftEnts)) {
+                        $leftBot .= '<div class="leg-title" style="margin-top:3pt;">' . htmlspecialchars($legend['title'] ?? 'Start up check item :', ENT_QUOTES, 'UTF-8') . '</div>'
+                            . $renderEnts($leftEnts);
+                    }
+                    if (!empty($rightEnts)) {
+                        $rightBot .= '<div class="leg-title">' . htmlspecialchars($legend['title'] ?? 'Start up check item :', ENT_QUOTES, 'UTF-8') . '</div>'
+                            . $renderEnts($rightEnts);
+                    }
+                    if (!empty($legend['sop_extra'])) {
+                        $rightBot .= '<div class="leg-it" style="margin-top:3pt;">' . nl2br(htmlspecialchars((string)$legend['sop_extra'], ENT_QUOTES, 'UTF-8')) . '</div>';
+                    }
+                }
+
+                if ($rightBot === '') {
+                    $bottomTable = '<div class="leg-box" style="margin-top:3pt;">' . $leftBot . '</div>';
+                } else {
+                    $bottomTable = '<table style="width:100%; border-collapse:collapse; margin-top:3pt;"><tr>'
+                        . '<td class="leg-box" style="width:49.5%; vertical-align:top;">' . $leftBot . '</td>'
+                        . '<td style="width:1%; border:none;"></td>'
+                        . '<td class="leg-box" style="width:49.5%; vertical-align:top;">' . $rightBot . '</td>'
+                        . '</tr></table>';
+                }
+            }
+
+            $infoLine = '<div class="ms-meta">Month : ' . htmlspecialchars($mData['month_name'], ENT_QUOTES, 'UTF-8')
+                . ' &nbsp;&nbsp;&nbsp; Year : ' . htmlspecialchars((string)$mData['year'], ENT_QUOTES, 'UTF-8')
+                . ($timeLabel !== '' ? ' &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Time : ' . htmlspecialchars($timeLabel, ENT_QUOTES, 'UTF-8') : '')
+                . '</div>';
+
+            $pagesHtml .= '<div class="page-chunk' . $breakCls . '">'
+                . $kopHtml
+                . $infoLine
+                . '<table style="width:100%; border-collapse:collapse; border:none;"><tr>' . implode('', $sideHtmls) . '</tr></table>'
+                . $bottomTable
+                . '</div>';
+        }
+
+        $css = $this->buildStylesheet('startup') . '
+        <style>
+            @page { size: A4 landscape; margin: 7pt 10pt 7pt 10pt; }
+            .ms-meta { font-size: 6.5pt; font-weight: bold; margin-bottom: 1.5pt; }
+            table.ms-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; border: 0.7pt solid #000; }
+            table.ms-tbl th, table.ms-tbl td { border: 0.45pt solid #000; text-align: center; vertical-align: middle; padding: 0.3pt 1pt; font-size: 5.2pt; line-height: 0.96; overflow: hidden; }
+            table.ms-tbl th { background: #f2f2f2; font-weight: bold; font-size: 5.5pt; padding: 0.8pt; }
+            table.ms-tbl td.fw-b { font-weight: bold; }
+            table.ms-tbl tr.invalid-day td { background: #f3f4f6; color: #aaa; }
+            table.ms-tbl td.ng-cell { color: #c00; font-weight: bold; background: #fff0f0; }
+            .leg-box, td.leg-box { border: 0.6pt solid #000; padding: 3pt 4pt; font-size: 5.8pt; line-height: 1.22; }
+            .leg-title { font-weight: bold; margin-bottom: 2pt; }
+            .leg-it { margin-bottom: 2pt; }
+            .leg-std { padding-left: 8pt; color: #333; }
+        </style>';
+
+        $finalHtml = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
+            . $css . '</head><body>' . $pagesHtml . '</body></html>';
+
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', true);
+        $options->set('isRemoteEnabled', true);
+        $options->set('defaultFont', 'Arial');
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($finalHtml, 'UTF-8');
+        $dompdf->setPaper('A4', 'landscape');
+        $dompdf->render();
+
+        if ($outputFilePath !== null) {
+            file_put_contents($outputFilePath, $dompdf->output());
+            return;
+        }
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        $procName = strtoupper((string)($context['process'] ?? 'REPORT'));
+        $dompdf->stream('Report_' . $procName . '_' . date('Ymd_Hi') . '.pdf', ['Attachment' => true]);
+        exit();
     }
 }

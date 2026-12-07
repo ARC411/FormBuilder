@@ -19,6 +19,7 @@ class FormRevisionModel extends Model
         'layout_mode',
         'catatan_sop',
         'preset_config',
+        'history_config',
         'created_at'
     ];
 }

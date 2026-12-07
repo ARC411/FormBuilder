@@ -171,6 +171,7 @@ $routes->post('form-builder/clone-from', 'FormBuilder::cloneFromProcess');
 $routes->post('form-builder/restore-revisi', 'FormBuilder::restoreRevision');
 $routes->post('form-builder/save-sop-note', 'FormBuilder::saveSopNote');
 $routes->post('form-builder/save-preset-config', 'FormBuilder::savePresetConfig');
+$routes->post('form-builder/save-history-config', 'FormBuilder::saveHistoryConfig');
 $routes->post('form-builder/add-table', 'FormBuilder::addTable');
 $routes->post('form-builder/delete-table', 'FormBuilder::deleteTable');
 $routes->post('form-builder/parse-upload', 'FormBuilder::parseUpload');

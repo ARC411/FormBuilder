@@ -14,9 +14,24 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class ExcelGenerator
 {
-    public function generate(string $htmlString, array $context)
+    public function generate(string $htmlString, array $context, ?string $outputFilePath = null)
     {
-        extract($context); 
+        extract($context);
+
+        $histCfg  = StartupHistoryConfig::resolve($activeRevRow ?? null, (string)($typeProcess ?? ''));
+        $histMode = $histCfg['template_mode'] ?? 'default';
+
+        if ($histMode === 'monthly_1x') {
+            $this->generateMonthly1xExcel($context, $histCfg, $outputFilePath);
+            return;
+        }
+        if ($histMode === 'monthly_shift') {
+            $this->generateMonthlyShiftExcel($context, $histCfg, $outputFilePath);
+            return;
+        }
+        if ($histMode === 'horizontal_custom') {
+            $typeProcess = 'startup_horizontal';
+        }
 
         if (($typeProcess ?? '') === 'foregoing' && !empty($judulProses)) {
             $cleanFg = trim(preg_replace('/^(Foregoing\s+Check\s+Sheet\s+of|Foregoing\s+Check\s+Sheet|Foregoing)\s+/i', '', $judulProses));
@@ -460,8 +475,43 @@ class ExcelGenerator
             }
         }
 
+        // Tambahan: jika mode horizontal_custom dan show_contents_box aktif, sisipkan kotak legenda Contents di bawah tabel
+        if ($histMode === 'horizontal_custom' && !empty($histCfg['show_contents_box'])) {
+            $hcTree    = $context['treeParams'] ?? [];
+            $itemsInfo = StartupHistoryConfig::extractItems($hcTree, $histCfg);
+            $legend    = StartupHistoryConfig::buildContentsLegend($itemsInfo, $activeRevRow ?? [], $histCfg);
+            $legRow    = $lastRow + 2;
+            $sheet->setCellValue('B' . $legRow, $legend['title'] ?? 'Contents :');
+            $sheet->mergeCells('B' . $legRow . ':' . $lastColLetter . $legRow);
+            $sheet->getStyle('B' . $legRow)->getFont()->setBold(true)->setSize(11);
+            $sheet->getStyle('B' . $legRow)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+            $legRow++;
+            foreach (($legend['entries'] ?? []) as $ent) {
+                $lineTxt = !empty($ent['is_raw'])
+                    ? (string)$ent['title']
+                    : ($ent['code'] . '. ' . $ent['title'] . (!empty($ent['standard']) ? ' — Standard: ' . $ent['standard'] : ''));
+                $sheet->setCellValue('B' . $legRow, $lineTxt);
+                $sheet->mergeCells('B' . $legRow . ':' . $lastColLetter . $legRow);
+                $sheet->getStyle('B' . $legRow)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
+                $sheet->getStyle('B' . $legRow)->getFont()->setSize(10);
+                $sheet->getRowDimension($legRow)->setRowHeight(20);
+                $legRow++;
+            }
+            $sheet->getStyle('B' . ($lastRow + 2) . ':' . $lastColLetter . ($legRow - 1))
+                ->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+            $lastRow = $legRow - 1;
+            $sheet->getPageSetup()->setPrintArea('B1:' . $lastColLetter . $lastRow);
+        }
+
         $procClean = strtoupper($process ?? 'DOC');
         $fileName = 'Report_' . $procClean . '_' . date('Ymd_Hi') . '.xlsx';
+
+        if ($outputFilePath !== null) {
+            $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+            $writer->save($outputFilePath);
+            return;
+        }
+
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Disposition: attachment;filename="' . $fileName . '"');
         header('Cache-Control: max-age=0');
@@ -845,11 +895,13 @@ class ExcelGenerator
                     $tdOpLbl->setAttribute('colspan', (string) $identityCols);
                     $opTr->appendChild($tdOpLbl);
 
+        // 2. Render Operator & Checked by dengan resolusi Nama -> EmpID (resmi .130 + fallback lokal)
                     for ($i = 0; $i < $targetCols; $i++) {
                         if (isset($alldata[$i])) {
                             $opKeys = ['empid', 'operator', 'created_by', 'name'];
                             $opEmpId = $getVal($alldata[$i], $opKeys);
-                            $tdOpData = $doc->createElement('td', htmlspecialchars((string) $opEmpId));
+                            $resolvedOp = StartupHistoryConfig::resolveEmpId($opEmpId);
+                            $tdOpData = $doc->createElement('td', htmlspecialchars($resolvedOp !== '' ? $resolvedOp : '-'));
                         } else {
                             $tdOpData = $doc->createElement('td', '-');
                         }
@@ -878,14 +930,18 @@ class ExcelGenerator
                                 $frm = $getVal($alldata[$i], ['foreman']);
                                 
                                 if ($spv !== '-') {
-                                    $appText = trim($spv) . "\n(Supervisor)";
+                                    $resSpv  = StartupHistoryConfig::resolveEmpId($spv);
+                                    $appText = ($resSpv !== '' ? $resSpv : trim((string) $spv)) . "\n(Supervisor)";
                                 } elseif ($ldr !== '-') {
-                                    $appText = trim($ldr) . "\n(Leader)";
+                                    $resLdr  = StartupHistoryConfig::resolveEmpId($ldr);
+                                    $appText = ($resLdr !== '' ? $resLdr : trim((string) $ldr)) . "\n(Leader)";
                                 } elseif ($frm !== '-') {
-                                    $appText = trim($frm) . "\n(Foreman)";
+                                    $resFrm  = StartupHistoryConfig::resolveEmpId($frm);
+                                    $appText = ($resFrm !== '' ? $resFrm : trim((string) $frm)) . "\n(Foreman)";
                                 } else {
-                                    $cleanStatus = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
-                                    $appText = !empty($cleanStatus) ? trim($cleanStatus) : 'Approved';
+                                    $cleanStatus   = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
+                                    $resolvedClean = !empty($cleanStatus) ? StartupHistoryConfig::resolveEmpId($cleanStatus) : '';
+                                    $appText       = $resolvedClean !== '' ? $resolvedClean : (!empty($cleanStatus) ? trim($cleanStatus) : 'Approved');
                                 }
 
                                 $tdAppData = $doc->createElement('td');
@@ -1459,7 +1515,29 @@ class ExcelGenerator
             if (isset($origins[$r][$identityCols + 1])) {
                 $checkCell = $origins[$r][$identityCols + 1];
                 $checkTxt  = trim(strip_tags((string)($checkCell['value'] ?? '')));
-                if (($checkCell['isHeader'] ?? false) && ($r <= 2 || stripos($checkTxt, 'Hasil Start Up') !== false)) {
+                $isDateLike = (bool)preg_match('/\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/', $checkTxt);
+                $isSpanBannerText = (
+                    stripos($checkTxt, 'Hasil Start Up') !== false ||
+                    stripos($checkTxt, 'Hasil Startup') !== false ||
+                    stripos($checkTxt, 'Start Up Check') !== false ||
+                    stripos($checkTxt, 'Hasil Check') !== false ||
+                    stripos($checkTxt, 'Check Result') !== false
+                );
+                $dataRowOriginCount = 0;
+                if (isset($origins[$r])) {
+                    foreach ($origins[$r] as $colK => $cellObj) {
+                        if ($colK > $identityCols) {
+                            $dataRowOriginCount++;
+                        }
+                    }
+                }
+                $totalDataGridCols = max(1, (int)($grid['totalCols'] ?? 0) - $identityCols);
+                $isSingleFullDataSpan = (
+                    $r === 1 &&
+                    $dataRowOriginCount === 1 &&
+                    ($checkCell['colspan'] ?? 1) >= max(2, $totalDataGridCols)
+                );
+                if (($checkCell['isHeader'] ?? false) && !$isDateLike && ($isSpanBannerText || $isSingleFullDataSpan)) {
                     $massiveHeaderCell = $checkCell;
                 }
             }
@@ -1518,7 +1596,7 @@ class ExcelGenerator
                     if (isset($cell['isHeader']) && $cell['isHeader']) {
                         $style->getFont()->setBold(true);
                         $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
-                    } else if ($cleanVal === '✗') {
+                    } else if ($cleanVal === '✗' || $cleanVal === '✖') {
                         $style->getFont()->getColor()->setARGB(\PhpOffice\PhpSpreadsheet\Style\Color::COLOR_RED);
                     }
                     
@@ -1554,11 +1632,1066 @@ class ExcelGenerator
                         }
 
                         $sheet->setCellValue($coord, '-');
-                        $sheet->getStyle($coord)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                        $styleDefPad = $sheet->getStyle($coord);
+                        $styleDefPad->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                        if (!empty($tplFirst['isHeader'])) {
+                            $styleDefPad->getFont()->setBold(true);
+                            $styleDefPad->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                        }
                     }
                     $dataIndex++;
                 }
             }
         }
+    }
+
+    /**
+     * Helper lebar kolom otomatis untuk kolom sistem & item pada template bulanan (semua format Landscape A4).
+     */
+    private function getMonthlyColWidth(string $colKey, bool $isShiftMode = false, bool $wideLandscape = false): float
+    {
+        if ($wideLandscape) {
+            switch ($colKey) {
+                case 'no':          return 6.0;
+                case 'date':        return 7.5;
+                case 'day':         return 8.5;
+                case 'shift':       return 6.5;
+                case 'shift_group': return 12.0;
+                case 'machno':      return 13.0;
+                case 'model':       return 16.0;
+                case 'lotno':       return 15.0;
+                case 'operator':    return 15.5;
+                case 'checked':     return 14.5;
+                case 'status':      return 14.0;
+                case 'time':        return 9.5;
+                case 'note':        return 18.0;
+                default:            return 9.0;
+            }
+        }
+
+        switch ($colKey) {
+            case 'no':          return 5.0;
+            case 'date':        return 6.0;
+            case 'day':         return 7.0;
+            case 'shift':       return 5.5;
+            case 'shift_group': return 10.5;
+            case 'machno':      return 11.0;
+            case 'model':       return 14.0;
+            case 'lotno':       return 13.5;
+            case 'operator':    return $isShiftMode ? 12.5 : 11.5;
+            case 'checked':     return $isShiftMode ? 11.5 : 10.5;
+            case 'status':      return 12.0;
+            case 'time':        return 8.5;
+            case 'note':        return 15.0;
+            default:            return $isShiftMode ? 6.8 : 6.5;
+        }
+    }
+
+    /**
+     * Helper Kop Surat Resmi (PT. FOXCONN / Judul / Doc No + QC | Production) untuk template bulanan Landscape A4.
+     * Pembagian lebar blok Kiri / Tengah / Kanan dihitung berdasarkan LEBAR AKTUAL KOLOM agar teks PT. FOXCONN tidak pernah terpotong.
+     */
+    private function drawMonthlyKopSurat(
+        $sheet,
+        int $startRow,
+        int $lastColIdx,
+        array $context,
+        array $colWidths = []
+    ): void {
+        $namaProduk  = (string)($context['namaProduk'] ?? '');
+        $judulProses = (string)($context['judulProses'] ?? '');
+        $noDok       = (string)($context['noDok'] ?? '-');
+        $machNo      = (string)($context['machNo'] ?? 'ALL MACHINES');
+        $tglBerlaku  = (string)($context['tglBerlaku'] ?? '-');
+        $revisi      = (string)($context['revisi'] ?? '00');
+        $weeklyInfo  = $context['weeklyInfo'] ?? null;
+
+        $r1 = $startRow;
+        $r2 = $startRow + 1;
+        $r3 = $startRow + 2;
+        $r4 = $startRow + 3;
+        $r5 = $startRow + 4;
+
+        // Hitung total lebar aktual kolom B..lastColIdx
+        $totalWidth = 0.0;
+        for ($c = 2; $c <= $lastColIdx; $c++) {
+            $totalWidth += (float)($colWidths[$c] ?? 8.0);
+        }
+
+        // Tentukan batas blok Kiri (minimal ~44 char agar "PT. FOXCONN TECHNOLOGIES INDONESIA" muat utuh, maks 35% total lebar)
+        $targetLeftW = min(max(44.0, $totalWidth * 0.25), $totalWidth * 0.36);
+        $leftStartIdx = 2;
+        $leftEndIdx   = $leftStartIdx;
+        $accLeft      = 0.0;
+        for ($c = $leftStartIdx; $c <= $lastColIdx - 4; $c++) {
+            $accLeft += (float)($colWidths[$c] ?? 8.0);
+            $leftEndIdx = $c;
+            if ($accLeft >= $targetLeftW) {
+                break;
+            }
+        }
+
+        // Tentukan batas blok Kanan (minimal ~36 char agar "Doc No. / Berlaku / QC | Production" muat utuh, maks 28% total lebar)
+        $targetRightW  = min(max(36.0, $totalWidth * 0.22), $totalWidth * 0.30);
+        $rightStartIdx = $lastColIdx;
+        $accRight      = 0.0;
+        for ($c = $lastColIdx; $c >= $leftEndIdx + 2; $c--) {
+            $accRight += (float)($colWidths[$c] ?? 8.0);
+            $rightStartIdx = $c;
+            if ($accRight >= $targetRightW && ($lastColIdx - $rightStartIdx + 1) >= 2) {
+                break;
+            }
+        }
+
+        // Pastikan blok Tengah punya minimal 1 kolom
+        if ($rightStartIdx <= $leftEndIdx + 1) {
+            $leftEndIdx    = max(2, (int)floor(($lastColIdx + 2) / 3));
+            $rightStartIdx = min($lastColIdx - 1, (int)ceil((2 * $lastColIdx + 2) / 3));
+        }
+
+        $midStartIdx   = $leftEndIdx + 1;
+        $midEndIdx     = max($midStartIdx, $rightStartIdx - 1);
+
+        $leftEndLet    = Coordinate::stringFromColumnIndex($leftEndIdx);
+        $midStartLet   = Coordinate::stringFromColumnIndex($midStartIdx);
+        $midEndLet     = Coordinate::stringFromColumnIndex($midEndIdx);
+        $rightStartLet = Coordinate::stringFromColumnIndex($rightStartIdx);
+        $lastColLet    = Coordinate::stringFromColumnIndex($lastColIdx);
+
+        $kopFont = 10.5;
+        $titleSz = 16;
+
+        // Blok Kiri: Perusahaan + Dept + Section + Device + Machine No
+        $sheet->setCellValue("B{$r1}", "PT. FOXCONN TECHNOLOGIES INDONESIA");
+        $sheet->setCellValue("B{$r2}", "Production Engineering Department");
+        $sheet->setCellValue("B{$r3}", "Process Engineering Section");
+        $sheet->setCellValue("B{$r4}", $namaProduk);
+        $sheet->setCellValue("B{$r5}", "MACHINE No : " . $machNo);
+        for ($rr = $r1; $rr <= $r5; $rr++) {
+            if ($leftEndIdx > 2) {
+                $sheet->mergeCells("B{$rr}:{$leftEndLet}{$rr}");
+            }
+            $sheet->getStyle("B{$rr}")->getFont()->setBold(true)->setSize($kopFont);
+            $sheet->getStyle("B{$rr}")->getAlignment()
+                ->setVertical(Alignment::VERTICAL_CENTER)
+                ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                ->setShrinkToFit(true);
+        }
+
+        // Blok Tengah: Judul Check Sheet
+        $sheet->setCellValue("{$midStartLet}{$r1}", $judulProses . "\n(" . $namaProduk . ")");
+        $sheet->mergeCells("{$midStartLet}{$r1}:{$midEndLet}{$r5}");
+        $sheet->getStyle("{$midStartLet}{$r1}")->getFont()->setBold(true)->setSize($titleSz)->setUnderline(true);
+        $sheet->getStyle("{$midStartLet}{$r1}")->getAlignment()
+            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+            ->setVertical(Alignment::VERTICAL_CENTER)
+            ->setWrapText(true);
+
+        // Blok Kanan: Doc No / Revisi / Berlaku / QC | Production (dibagi berdasarkan lebar aktual: ~40% kiri, ~60% kanan)
+        $docNoClean  = $noDok;
+        $revisiClean = str_pad((string)$revisi, 2, '0', STR_PAD_LEFT);
+        if (preg_match('/^(.*?)-(\d+)$/', $noDok, $m)) {
+            $docNoClean = $m[1];
+        }
+
+        $rightTotalW = 0.0;
+        for ($c = $rightStartIdx; $c <= $lastColIdx; $c++) {
+            $rightTotalW += (float)($colWidths[$c] ?? 8.0);
+        }
+        $lblEndIdx = $rightStartIdx;
+        $accLblW   = 0.0;
+        for ($c = $rightStartIdx; $c < $lastColIdx; $c++) {
+            $accLblW += (float)($colWidths[$c] ?? 8.0);
+            $lblEndIdx = $c;
+            if ($accLblW >= ($rightTotalW * 0.38)) {
+                break;
+            }
+        }
+        $valStartIdx = min($lastColIdx, $lblEndIdx + 1);
+        $lblEndLet   = Coordinate::stringFromColumnIndex($lblEndIdx);
+        $valStartLet = Coordinate::stringFromColumnIndex($valStartIdx);
+
+        $infoRows = [
+            $r1 => ['Doc No.', ': ' . $docNoClean],
+            $r2 => ['Revisi', ': ' . $revisiClean],
+            $r3 => ['Berlaku', ': ' . $tglBerlaku],
+        ];
+        foreach ($infoRows as $rr => [$lbl, $val]) {
+            $sheet->setCellValue("{$rightStartLet}{$rr}", $lbl);
+            if ($lblEndIdx > $rightStartIdx) {
+                $sheet->mergeCells("{$rightStartLet}{$rr}:{$lblEndLet}{$rr}");
+            }
+            $sheet->setCellValue("{$valStartLet}{$rr}", $val);
+            if ($lastColIdx > $valStartIdx) {
+                $sheet->mergeCells("{$valStartLet}{$rr}:{$lastColLet}{$rr}");
+            }
+            $sheet->getStyle("{$rightStartLet}{$rr}:{$lastColLet}{$rr}")->getFont()->setBold(true)->setSize(9.5);
+            $sheet->getStyle("{$rightStartLet}{$rr}:{$lastColLet}{$rr}")->getAlignment()
+                ->setVertical(Alignment::VERTICAL_CENTER)
+                ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                ->setShrinkToFit(true);
+        }
+
+        // Baris 4: QC | Production
+        $sheet->setCellValue("{$rightStartLet}{$r4}", "QC");
+        if ($lblEndIdx > $rightStartIdx) {
+            $sheet->mergeCells("{$rightStartLet}{$r4}:{$lblEndLet}{$r4}");
+        }
+        $sheet->setCellValue("{$valStartLet}{$r4}", "Production");
+        if ($lastColIdx > $valStartIdx) {
+            $sheet->mergeCells("{$valStartLet}{$r4}:{$lastColLet}{$r4}");
+        }
+        $sheet->getStyle("{$rightStartLet}{$r4}:{$lastColLet}{$r4}")->getFont()->setBold(true)->setSize(9.5);
+        $sheet->getStyle("{$rightStartLet}{$r4}:{$lastColLet}{$r4}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("{$rightStartLet}{$r4}:{$lastColLet}{$r4}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+
+        // Baris 5: Stempel Approval QC | Production
+        $qcBox = "";
+        if (!empty($weeklyInfo['status_qc']) && in_array(strtolower((string)$weeklyInfo['status_qc']), ['approve', 'approved'])) {
+            $approverQc = !empty($weeklyInfo['approver_qc']) ? $weeklyInfo['approver_qc'] : 'Approved';
+            $dateQc     = !empty($weeklyInfo['date_qc']) ? date('d-m-Y', strtotime($weeklyInfo['date_qc'])) : '';
+            $qcBox      = "Approved by:\n{$approverQc}\n(QC)\n{$dateQc}";
+        }
+        $prodBox = "";
+        if (!empty($weeklyInfo['status_production']) && in_array(strtolower((string)$weeklyInfo['status_production']), ['approve', 'approved'])) {
+            $approverProd = !empty($weeklyInfo['approver_production']) ? $weeklyInfo['approver_production'] : 'Approved';
+            $dateProd     = !empty($weeklyInfo['date_production']) ? date('d-m-Y', strtotime($weeklyInfo['date_production'])) : '';
+            $prodBox      = "Approved by:\n{$approverProd}\n(Prod)\n{$dateProd}";
+        }
+
+        $sheet->setCellValue("{$rightStartLet}{$r5}", $qcBox);
+        if ($lblEndIdx > $rightStartIdx) {
+            $sheet->mergeCells("{$rightStartLet}{$r5}:{$lblEndLet}{$r5}");
+        }
+        $sheet->setCellValue("{$valStartLet}{$r5}", $prodBox);
+        if ($lastColIdx > $valStartIdx) {
+            $sheet->mergeCells("{$valStartLet}{$r5}:{$lastColLet}{$r5}");
+        }
+        $sheet->getStyle("{$rightStartLet}{$r5}:{$lastColLet}{$r5}")->getFont()->setBold(true)->setSize(8.5);
+        $sheet->getStyle("{$rightStartLet}{$r5}:{$lastColLet}{$r5}")->getAlignment()
+            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+            ->setVertical(Alignment::VERTICAL_CENTER)
+            ->setWrapText(true);
+
+        // Border tegas di seluruh blok Kop Surat
+        $sheet->getStyle("B{$r1}:{$lastColLet}{$r5}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        for ($rr = $r1; $rr <= $r4; $rr++) {
+            $sheet->getRowDimension($rr)->setRowHeight(18);
+        }
+        $sheet->getRowDimension($r5)->setRowHeight(38);
+    }
+
+    /**
+     * EXPORT EXCEL TEMPLATE A: LOG BULANAN 1-31 (1x/HARI — ALA FF-D2-006 / SL-D2-006 / SL-MK-002)
+     */
+    private function generateMonthly1xExcel(array $context, array $histCfg, ?string $outputFilePath = null): void
+    {
+        $alldata    = $context['alldata'] ?? [];
+        $treeParams = $context['treeParams'] ?? [];
+        $revision   = $context['activeRevRow'] ?? [];
+        $dateStart  = (string)($context['dateStart'] ?? '');
+        $dateEnd    = (string)($context['dateEnd'] ?? '');
+
+        $itemsInfo   = StartupHistoryConfig::extractItems($treeParams, $histCfg);
+        $items       = $itemsInfo['items'] ?? [];
+        $noteItem    = $itemsInfo['note_item'] ?? null;
+        $leftCols    = $histCfg['left_cols'] ?? ['date', 'day'];
+        $rightCols   = $histCfg['right_cols'] ?? ['operator', 'checked'];
+        $legend      = StartupHistoryConfig::buildContentsLegend($itemsInfo, $revision, $histCfg);
+        $checkHdr    = $histCfg['check_item_header'] ?? 'Start Up Check Item';
+        $dayLang     = $histCfg['day_lang'] ?? 'id';
+        $itemCnt     = max(1, count($items));
+        $blockCols   = count($leftCols) + $itemCnt + count($rightCols);
+        $twoMonths   = !empty($histCfg['two_months_side_by_side']);
+        $showRightCt = !empty($histCfg['show_contents_box']) && (($histCfg['contents_position'] ?? 'right') === 'right');
+
+        $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
+        $monthPairs = $twoMonths ? array_chunk($monthsData, 2) : array_chunk($monthsData, 1);
+
+        $spreadsheet = new Spreadsheet();
+        $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize(9);
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Monthly Start Up');
+
+        // Hitung posisi kolom global (mulai di col B = index 2)
+        $b1Start = 2;
+        $b1End   = $b1Start + $blockCols - 1;
+        $gap1Col = $twoMonths ? ($b1End + 1) : null;
+        $b2Start = $twoMonths ? ($gap1Col + 1) : null;
+        $b2End   = $twoMonths ? ($b2Start + $blockCols - 1) : null;
+        $lastTblCol = $twoMonths ? $b2End : $b1End;
+
+        $gap2Col   = $showRightCt ? ($lastTblCol + 1) : null;
+        $ctStart   = $showRightCt ? ($gap2Col + 1) : null;
+        $ctEnd     = $showRightCt ? ($ctStart + 3) : null; // 4 kolom lebar untuk kotak Contents
+        $lastColIdx = $showRightCt ? $ctEnd : $lastTblCol;
+        $lastColLet = Coordinate::stringFromColumnIndex($lastColIdx);
+
+        // Set lebar kolom & catat ke array $colWidths untuk kalkulasi Kop Surat yang presisi
+        $colWidths = [1 => 1.2];
+        $sheet->getColumnDimension('A')->setWidth(1.2);
+        $setBlockWidths = function (int $startCol) use ($sheet, $leftCols, $items, $rightCols, &$colWidths) {
+            $c = $startCol;
+            foreach ($leftCols as $lk) {
+                $w = $this->getMonthlyColWidth($lk, false, false);
+                $colWidths[$c] = $w;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth($w);
+            }
+            if (!empty($items)) {
+                foreach ($items as $it) {
+                    $w = (mb_strlen((string)$it['code']) > 6) ? 11.0 : 6.8;
+                    $colWidths[$c] = $w;
+                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth($w);
+                }
+            } else {
+                $colWidths[$c] = 7.5;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth(7.5);
+            }
+            foreach ($rightCols as $rk) {
+                $w = $this->getMonthlyColWidth($rk, false, false);
+                $colWidths[$c] = $w;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth($w);
+            }
+        };
+        $setBlockWidths($b1Start);
+        if ($gap1Col !== null) {
+            $colWidths[$gap1Col] = 2.0;
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($gap1Col))->setWidth(2.0);
+            $setBlockWidths($b2Start);
+        }
+        if ($gap2Col !== null) {
+            $colWidths[$gap2Col] = 2.0;
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($gap2Col))->setWidth(2.0);
+            $ctW = [5.0, 15.0, 15.0, 13.0];
+            foreach ($ctW as $off => $cw) {
+                $colWidths[$ctStart + $off] = $cw;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($ctStart + $off))->setWidth($cw);
+            }
+        }
+
+        // AUTO-PROPORSI LANDSCAPE A4 untuk monthly_1x (termasuk jika 1 bulan saja atau sedikit item)
+        $estH1x     = 110 + 18 + 34 + (31 * 15.5) + 48;
+        $targetW1x  = ($estH1x * 1.40) / 5.35;
+        $curW1x     = 0.0;
+        for ($c = 2; $c <= $lastColIdx; $c++) {
+            $curW1x += (float)($colWidths[$c] ?? 0.0);
+        }
+        if ($curW1x > 0 && $curW1x < $targetW1x) {
+            $sc1x = min(2.0, $targetW1x / $curW1x);
+            for ($c = 2; $c <= $lastColIdx; $c++) {
+                if ($c === $gap1Col || $c === $gap2Col) continue;
+                $newW = round(((float)$colWidths[$c]) * $sc1x, 2);
+                $colWidths[$c] = $newW;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c))->setWidth($newW);
+            }
+        }
+
+        $currentRow = 1;
+        $totalPairs = count($monthPairs);
+
+        foreach ($monthPairs as $pIdx => $pair) {
+            $this->drawMonthlyKopSurat($sheet, $currentRow, $lastColIdx, $context, $colWidths);
+            $infoRow = $currentRow + 5;
+            $hdr1Row = $currentRow + 6;
+            $hdr2Row = $currentRow + 7;
+            $dataStartRow = $currentRow + 8;
+            $dataEndRow   = $dataStartRow + 30; // 31 baris
+
+            $sheet->getRowDimension($infoRow)->setRowHeight(18);
+            $sheet->getRowDimension($hdr1Row)->setRowHeight(17);
+            $sheet->getRowDimension($hdr2Row)->setRowHeight(17);
+
+            $pairNotes = [];
+            foreach ($pair as $mObj) {
+                foreach (($mObj['notes'] ?? []) as $nt) $pairNotes[] = $nt;
+            }
+
+            $blockStarts = [$b1Start];
+            if ($twoMonths && count($pair) > 1 && $b2Start !== null) {
+                $blockStarts[] = $b2Start;
+            }
+
+            foreach ($pair as $mIdx => $mData) {
+                $bStart = $blockStarts[$mIdx] ?? $b1Start;
+                $bEnd   = $bStart + $blockCols - 1;
+                $bStartLet = Coordinate::stringFromColumnIndex($bStart);
+                $bEndLet   = Coordinate::stringFromColumnIndex($bEnd);
+
+                // Baris Month & Year
+                $halfIdx  = $bStart + (int)floor($blockCols / 2);
+                $halfPrev = Coordinate::stringFromColumnIndex(max($bStart, $halfIdx - 1));
+                $halfLet  = Coordinate::stringFromColumnIndex($halfIdx);
+                $sheet->setCellValue("{$bStartLet}{$infoRow}", "Month : " . $mData['month_name']);
+                $sheet->mergeCells("{$bStartLet}{$infoRow}:{$halfPrev}{$infoRow}");
+                $sheet->setCellValue("{$halfLet}{$infoRow}", "Year : " . $mData['year']);
+                $sheet->mergeCells("{$halfLet}{$infoRow}:{$bEndLet}{$infoRow}");
+                $sheet->getStyle("{$bStartLet}{$infoRow}:{$bEndLet}{$infoRow}")->getFont()->setBold(true)->setSize(9.5);
+                $sheet->getStyle("{$bStartLet}{$infoRow}:{$bEndLet}{$infoRow}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+
+                // Header 2 tingkat
+                $c = $bStart;
+                foreach ($leftCols as $lk) {
+                    $colLet = Coordinate::stringFromColumnIndex($c++);
+                    $sheet->setCellValue("{$colLet}{$hdr1Row}", StartupHistoryConfig::getColLabel($lk));
+                    $sheet->mergeCells("{$colLet}{$hdr1Row}:{$colLet}{$hdr2Row}");
+                }
+                $itStartLet = Coordinate::stringFromColumnIndex($c);
+                $itEndLet   = Coordinate::stringFromColumnIndex($c + $itemCnt - 1);
+                $sheet->setCellValue("{$itStartLet}{$hdr1Row}", $checkHdr);
+                if ($itemCnt > 1) {
+                    $sheet->mergeCells("{$itStartLet}{$hdr1Row}:{$itEndLet}{$hdr1Row}");
+                }
+                if (!empty($items)) {
+                    foreach ($items as $it) {
+                        $colLet = Coordinate::stringFromColumnIndex($c++);
+                        $sheet->setCellValue("{$colLet}{$hdr2Row}", $it['code']);
+                    }
+                } else {
+                    $colLet = Coordinate::stringFromColumnIndex($c++);
+                    $sheet->setCellValue("{$colLet}{$hdr2Row}", '-');
+                }
+                foreach ($rightCols as $rk) {
+                    $colLet = Coordinate::stringFromColumnIndex($c++);
+                    $sheet->setCellValue("{$colLet}{$hdr1Row}", StartupHistoryConfig::getColLabel($rk));
+                    $sheet->mergeCells("{$colLet}{$hdr1Row}:{$colLet}{$hdr2Row}");
+                }
+
+                $hdrRange = "{$bStartLet}{$hdr1Row}:{$bEndLet}{$hdr2Row}";
+                $sheet->getStyle($hdrRange)->getFont()->setBold(true)->setSize(9);
+                $sheet->getStyle($hdrRange)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                $sheet->getStyle($hdrRange)->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true);
+
+                // Isi 31 baris tanggal 1..31
+                for ($d = 1; $d <= 31; $d++) {
+                    $rCurr   = $dataStartRow + ($d - 1);
+                    $sheet->getRowDimension($rCurr)->setRowHeight(15.5);
+                    $slot    = $mData['days'][$d];
+                    $rowObj  = $slot['row'];
+                    $isValid = !empty($slot['valid_date']);
+                    $metaCtx = [
+                        'row_no'         => $d,
+                        'calendar_year'  => $mData['year'],
+                        'calendar_month' => $mData['month'],
+                        'calendar_day'   => $d,
+                        'day_lang'       => $dayLang,
+                        'note_item'      => $noteItem,
+                        'note_text'      => $slot['note_text'] ?? '',
+                    ];
+
+                    $c = $bStart;
+                    foreach ($leftCols as $lk) {
+                        $colLet = Coordinate::stringFromColumnIndex($c++);
+                        $val = StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx);
+                        $sheet->setCellValue("{$colLet}{$rCurr}", $val);
+                        if ($lk === 'date') {
+                            $sheet->getStyle("{$colLet}{$rCurr}")->getFont()->setBold(true);
+                        }
+                    }
+                    if (!empty($items)) {
+                        foreach ($items as $idxIt => $it) {
+                            $colLet = Coordinate::stringFromColumnIndex($c++);
+                            $cell   = $slot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false];
+                            $sheet->setCellValue("{$colLet}{$rCurr}", $cell['text']);
+                            if (!empty($cell['is_ng'])) {
+                                $sheet->getStyle("{$colLet}{$rCurr}")->getFont()->setBold(true)->getColor()->setARGB('FFDC3545');
+                                $sheet->getStyle("{$colLet}{$rCurr}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFFF0F0');
+                            }
+                        }
+                    } else {
+                        $c++;
+                    }
+                    foreach ($rightCols as $rk) {
+                        $colLet = Coordinate::stringFromColumnIndex($c++);
+                        $val = StartupHistoryConfig::getMetaValue($rk, $rowObj, $metaCtx);
+                        $sheet->setCellValue("{$colLet}{$rCurr}", $val);
+                    }
+
+                    if (!$isValid) {
+                        $sheet->getStyle("{$bStartLet}{$rCurr}:{$bEndLet}{$rCurr}")
+                            ->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF3F4F6');
+                    }
+                }
+
+                $tblRange = "{$bStartLet}{$hdr1Row}:{$bEndLet}{$dataEndRow}";
+                $sheet->getStyle($tblRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+                $sheet->getStyle("{$bStartLet}{$dataStartRow}:{$bEndLet}{$dataEndRow}")->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setShrinkToFit(true);
+            }
+
+            // Kotak Contents & Note di sisi KANAN (ala FF-D2-006)
+            if ($showRightCt && $ctStart !== null && $ctEnd !== null) {
+                $ctStartLet = Coordinate::stringFromColumnIndex($ctStart);
+                $ctEndLet   = Coordinate::stringFromColumnIndex($ctEnd);
+
+                // Bangun teks lengkap Contents
+                $lines = [];
+                foreach (($legend['entries'] ?? []) as $ent) {
+                    if (!empty($ent['is_raw'])) {
+                        $lines[] = (string)$ent['title'];
+                    } else {
+                        $lines[] = $ent['code'] . '. ' . $ent['title'];
+                        if (!empty($ent['standard'])) {
+                            $lines[] = '    Standard : ' . $ent['standard'];
+                        }
+                        $lines[] = '';
+                    }
+                }
+                if (!empty($legend['sop_extra'])) {
+                    $lines[] = $legend['sop_extra'];
+                }
+
+                $noteBoxStart = $dataEndRow - 9; // 10 baris terbawah untuk kotak Note :
+                $ctBodyEnd    = $noteBoxStart - 2;
+
+                // Header Contents
+                $sheet->setCellValue("{$ctStartLet}{$hdr1Row}", $legend['title'] ?? 'Contents :');
+                $sheet->mergeCells("{$ctStartLet}{$hdr1Row}:{$ctEndLet}{$hdr2Row}");
+                $sheet->getStyle("{$ctStartLet}{$hdr1Row}")->getFont()->setBold(true)->setSize(9.5);
+                $sheet->getStyle("{$ctStartLet}{$hdr1Row}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                $sheet->getStyle("{$ctStartLet}{$hdr1Row}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_LEFT);
+
+                // Isi Contents
+                $sheet->setCellValue("{$ctStartLet}{$dataStartRow}", trim(implode("\n", $lines)));
+                $sheet->mergeCells("{$ctStartLet}{$dataStartRow}:{$ctEndLet}{$ctBodyEnd}");
+                $sheet->getStyle("{$ctStartLet}{$dataStartRow}")->getFont()->setSize(8.5);
+                $sheet->getStyle("{$ctStartLet}{$dataStartRow}")->getAlignment()
+                    ->setVertical(Alignment::VERTICAL_TOP)
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setWrapText(true);
+                $sheet->getStyle("{$ctStartLet}{$hdr1Row}:{$ctEndLet}{$ctBodyEnd}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                $sheet->getStyle("{$ctStartLet}{$hdr1Row}:{$ctEndLet}{$hdr2Row}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THIN);
+
+                // Kotak Note di kanan bawah
+                $sheet->setCellValue("{$ctStartLet}{$noteBoxStart}", "Note :");
+                $sheet->mergeCells("{$ctStartLet}{$noteBoxStart}:{$ctEndLet}{$noteBoxStart}");
+                $sheet->getStyle("{$ctStartLet}{$noteBoxStart}")->getFont()->setBold(true)->setSize(9);
+                $sheet->getStyle("{$ctStartLet}{$noteBoxStart}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+
+                $noteBodyRow = $noteBoxStart + 1;
+                $sheet->setCellValue("{$ctStartLet}{$noteBodyRow}", !empty($pairNotes) ? implode("\n", $pairNotes) : '');
+                $sheet->mergeCells("{$ctStartLet}{$noteBodyRow}:{$ctEndLet}{$dataEndRow}");
+                $sheet->getStyle("{$ctStartLet}{$noteBodyRow}")->getFont()->setSize(8.5);
+                $sheet->getStyle("{$ctStartLet}{$noteBodyRow}")->getAlignment()
+                    ->setVertical(Alignment::VERTICAL_TOP)
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setWrapText(true);
+                $sheet->getStyle("{$ctStartLet}{$noteBoxStart}:{$ctEndLet}{$dataEndRow}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                $sheet->getStyle("{$ctStartLet}{$noteBoxStart}:{$ctEndLet}{$noteBoxStart}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THIN);
+            }
+
+            $footerRow = $dataEndRow + 1;
+
+            // Jika show_contents_box = true tapi posisinya di BAWAH
+            if (!empty($histCfg['show_contents_box']) && !$showRightCt) {
+                $sheet->setCellValue("B{$footerRow}", $legend['title'] ?? 'Contents :');
+                $sheet->mergeCells("B{$footerRow}:{$lastColLet}{$footerRow}");
+                $sheet->getStyle("B{$footerRow}")->getFont()->setBold(true)->setSize(9);
+                $sheet->getStyle("B{$footerRow}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                $footerRow++;
+                $ctLines = [];
+                foreach (($legend['entries'] ?? []) as $ent) {
+                    $ctLines[] = !empty($ent['is_raw'])
+                        ? (string)$ent['title']
+                        : ($ent['code'] . '. ' . $ent['title'] . (!empty($ent['standard']) ? ' (Standard: ' . $ent['standard'] . ')' : ''));
+                }
+                $sheet->setCellValue("B{$footerRow}", implode("\n", $ctLines));
+                $sheet->mergeCells("B{$footerRow}:{$lastColLet}{$footerRow}");
+                $sheet->getStyle("B{$footerRow}")->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
+                $sheet->getStyle("B{$footerRow}")->getFont()->setSize(8.5);
+                $sheet->getRowDimension($footerRow)->setRowHeight(max(24, count($ctLines) * 14));
+                $sheet->getStyle("B" . ($footerRow - 1) . ":{$lastColLet}{$footerRow}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                $footerRow++;
+            }
+
+            // Footer Keterangan Simbol (@, *, Note)
+            $sheet->setCellValue("B{$footerRow}", "Note :\n" . implode("\n", $legend['symbol_notes'] ?? []));
+            $sheet->mergeCells("B{$footerRow}:{$lastColLet}{$footerRow}");
+            $sheet->getStyle("B{$footerRow}")->getFont()->setSize(8);
+            $sheet->getStyle("B{$footerRow}")->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
+            $sheet->getRowDimension($footerRow)->setRowHeight(44);
+
+            if ($pIdx < $totalPairs - 1) {
+                $sheet->setBreak("A{$footerRow}", Worksheet::BREAK_ROW);
+            }
+            $currentRow = $footerRow + 2;
+        }
+
+        $finalRow = max(1, $currentRow - 2);
+        $sheet->getSheetView()->setView(SheetView::SHEETVIEW_PAGE_BREAK_PREVIEW);
+        $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
+        $sheet->getPageSetup()->setPaperSize(PageSetup::PAPERSIZE_A4);
+        $sheet->getPageSetup()->setHorizontalCentered(true);
+        $sheet->getPageSetup()->setVerticalCentered(false);
+        $sheet->getPageSetup()->setFitToPage(true);
+        $sheet->getPageSetup()->setFitToWidth(1);
+        $sheet->getPageSetup()->setFitToHeight($totalPairs <= 1 ? 1 : 0);
+        $sheet->getPageSetup()->setPrintArea("B1:{$lastColLet}{$finalRow}");
+        $sheet->getPageMargins()->setTop(0.2)->setRight(0.2)->setLeft(0.2)->setBottom(0.2);
+
+        $procClean = strtoupper((string)($context['process'] ?? 'DOC'));
+        $fileName  = 'Report_' . $procClean . '_' . date('Ymd_Hi') . '.xlsx';
+
+        if ($outputFilePath !== null) {
+            $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+            $writer->save($outputFilePath);
+            return;
+        }
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment;filename="' . $fileName . '"');
+        header('Cache-Control: max-age=0');
+        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+        $writer->save('php://output');
+        exit();
+    }
+
+    /**
+     * EXPORT EXCEL TEMPLATE B: LOG BULANAN SPLIT x SHIFT A/B/C (SEMUA LANDSCAPE A4 PROPORSIONAL — ALA FF-CS-002 / FF-VI-002 / FF-LC-002 / FF-TC-002 / FF-MK-004)
+     */
+    private function generateMonthlyShiftExcel(array $context, array $histCfg, ?string $outputFilePath = null): void
+    {
+        $alldata    = $context['alldata'] ?? [];
+        $treeParams = $context['treeParams'] ?? [];
+        $revision   = $context['activeRevRow'] ?? [];
+        $dateStart  = (string)($context['dateStart'] ?? '');
+        $dateEnd    = (string)($context['dateEnd'] ?? '');
+
+        $itemsInfo    = StartupHistoryConfig::extractItems($treeParams, $histCfg);
+        $items        = $itemsInfo['items'] ?? [];
+        $noteItem     = $itemsInfo['note_item'] ?? null;
+        $leftCols     = $histCfg['left_cols'] ?? ['date', 'day', 'shift'];
+        $rightCols    = $histCfg['right_cols'] ?? ['operator', 'checked'];
+        $legend       = StartupHistoryConfig::buildContentsLegend($itemsInfo, $revision, $histCfg);
+        $checkHdr     = $histCfg['check_item_header'] ?? 'Start Up Check Item';
+        $dayLang      = $histCfg['day_lang'] ?? 'id';
+        $splitDay     = max(10, min(25, (int)($histCfg['split_day'] ?? 16)));
+        $shifts       = $histCfg['shifts'] ?? ['A', 'B', 'C'];
+        $shiftCnt     = max(1, count($shifts));
+        $timeLabel    = trim((string)($histCfg['time_label'] ?? '1 kali / Shift'));
+        $showRightPan = !empty($histCfg['show_contents_box']) && (($histCfg['contents_position'] ?? 'right') === 'right');
+
+        $itemCnt    = max(1, count($items));
+        $blockCols  = count($leftCols) + $itemCnt + count($rightCols);
+
+        $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
+
+        $spreadsheet = new Spreadsheet();
+        $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize(9);
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Monthly Shift Start Up');
+
+        // Kolom Blok Kiri (1..splitDay), spasi, Blok Kanan (splitDay+1..31), opsional Panel Kanan (Start up check item + Note)
+        $b1Start    = 2; // B
+        $b1End      = $b1Start + $blockCols - 1;
+        $gapCol     = $b1End + 1;
+        $b2Start    = $gapCol + 1;
+        $b2End      = $b2Start + $blockCols - 1;
+        $gap2Col    = $showRightPan ? ($b2End + 1) : null;
+        $panStart   = $showRightPan ? ($gap2Col + 1) : null;
+        $panEnd     = $showRightPan ? ($panStart + 3) : null; // 4 kolom panel kanan (~54 char)
+        $lastColIdx = $showRightPan ? $panEnd : $b2End;
+
+        $lastColLet = Coordinate::stringFromColumnIndex($lastColIdx);
+        $b1EndLet   = Coordinate::stringFromColumnIndex($b1End);
+        $b2StartLet = Coordinate::stringFromColumnIndex($b2Start);
+        $b2EndLet   = Coordinate::stringFromColumnIndex($b2End);
+
+        // Jika tanpa panel kanan, lebarkan kolom tabel (wideLandscape=true) agar tetap memenuhi A4 Landscape edge-to-edge (~200 char)!
+        $useWideBlock = !$showRightPan;
+        $colWidths = [1 => 1.2];
+        $sheet->getColumnDimension('A')->setWidth(1.2);
+        $setBlockWidths = function (int $startCol) use ($sheet, $leftCols, $items, $rightCols, $useWideBlock, &$colWidths) {
+            $c = $startCol;
+            foreach ($leftCols as $lk) {
+                $w = $this->getMonthlyColWidth($lk, true, $useWideBlock);
+                $colWidths[$c] = $w;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth($w);
+            }
+            if (!empty($items)) {
+                foreach ($items as $it) {
+                    $baseW = $useWideBlock ? 9.0 : 6.8;
+                    $w = (mb_strlen((string)$it['code']) > 6) ? max(11.0, $baseW + 2.0) : $baseW;
+                    $colWidths[$c] = $w;
+                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth($w);
+                }
+            } else {
+                $w = $useWideBlock ? 9.0 : 6.8;
+                $colWidths[$c] = $w;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth($w);
+            }
+            foreach ($rightCols as $rk) {
+                $w = $this->getMonthlyColWidth($rk, true, $useWideBlock);
+                $colWidths[$c] = $w;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c++))->setWidth($w);
+            }
+        };
+        $setBlockWidths($b1Start);
+        $gapW = $useWideBlock ? 2.5 : 2.0;
+        $colWidths[$gapCol] = $gapW;
+        $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($gapCol))->setWidth($gapW);
+        $setBlockWidths($b2Start);
+
+        if ($showRightPan && $gap2Col !== null && $panStart !== null) {
+            $colWidths[$gap2Col] = 2.0;
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($gap2Col))->setWidth(2.0);
+            $panW = [14.0, 14.0, 14.0, 14.0]; // total 56 char agar rasio Landscape ~1.45:1 sempurna!
+            foreach ($panW as $off => $pw) {
+                $colWidths[$panStart + $off] = $pw;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($panStart + $off))->setWidth($pw);
+            }
+        }
+
+        // AUTO-PROPORSI LANDSCAPE A4 (297 x 210 mm = 1.414 : 1):
+        // Apapun jumlah item ceknya (2 item ala FF-VI-002 atau 5 item ala FF-CS-002), lebarkan proporsional agar Print Preview selalu penuh edge-to-edge!
+        $leftDays    = $splitDay;
+        $rightDays   = 31 - $splitDay;
+        $maxSideRows = max($leftDays, $rightDays) * $shiftCnt;
+        $estHeightPt = 110 + 17 + 32 + ($maxSideRows * 12.8) + ($showRightPan ? 0 : 72);
+        $targetTotalW = ($estHeightPt * 1.41) / 5.35; // ~205-220 Excel width units
+        $curTotalW    = 0.0;
+        for ($c = 2; $c <= $lastColIdx; $c++) {
+            $curTotalW += (float)($colWidths[$c] ?? 0.0);
+        }
+        if ($curTotalW > 0 && $curTotalW < $targetTotalW) {
+            $wScale = min(2.0, $targetTotalW / $curTotalW);
+            for ($c = 2; $c <= $lastColIdx; $c++) {
+                if ($c === $gapCol || $c === $gap2Col) continue;
+                $newW = round(((float)$colWidths[$c]) * $wScale, 2);
+                $colWidths[$c] = $newW;
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c))->setWidth($newW);
+            }
+        }
+
+        $currentRow  = 1;
+        $totalMonths = count($monthsData);
+
+        $formatEntries = static function (array $list): string {
+            $out = [];
+            foreach ($list as $e) {
+                if (!empty($e['is_raw'])) {
+                    $out[] = (string)$e['title'];
+                } else {
+                    $out[] = $e['code'] . '. ' . $e['title'];
+                    if (!empty($e['standard'])) {
+                        $out[] = '    Standard : ' . $e['standard'];
+                    }
+                }
+            }
+            return implode("\n", $out);
+        };
+
+        foreach ($monthsData as $mIdx => $mData) {
+            $this->drawMonthlyKopSurat($sheet, $currentRow, $lastColIdx, $context, $colWidths);
+
+            $infoRow      = $currentRow + 5;
+            $hdr1Row      = $currentRow + 6;
+            $hdr2Row      = $currentRow + 7;
+            $dataStartRow = $currentRow + 8;
+            $maxTableEnd  = $dataStartRow + $maxSideRows - 1;
+
+            // Baris Month, Year, Time
+            $sheet->setCellValue("B{$infoRow}", "Month : " . $mData['month_name'] . "     Year : " . $mData['year']);
+            $sheet->mergeCells("B{$infoRow}:{$b1EndLet}{$infoRow}");
+            $sheet->setCellValue("{$b2StartLet}{$infoRow}", $timeLabel !== '' ? ("Time : " . $timeLabel) : '');
+            $sheet->mergeCells("{$b2StartLet}{$infoRow}:{$b2EndLet}{$infoRow}");
+            $sheet->getStyle("B{$infoRow}:{$b2EndLet}{$infoRow}")->getFont()->setBold(true)->setSize(9.5);
+            $sheet->getStyle("B{$infoRow}:{$b2EndLet}{$infoRow}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getRowDimension($infoRow)->setRowHeight(17);
+            $sheet->getRowDimension($hdr1Row)->setRowHeight(16);
+            $sheet->getRowDimension($hdr2Row)->setRowHeight(16);
+
+            // Render blok kiri (1..splitDay) dan blok kanan (splitDay+1..31)
+            $sides = [
+                ['startCol' => $b1Start, 'endCol' => $b1End, 'fromDay' => 1, 'toDay' => $splitDay],
+                ['startCol' => $b2Start, 'endCol' => $b2End, 'fromDay' => $splitDay + 1, 'toDay' => 31],
+            ];
+
+            foreach ($sides as $side) {
+                $sStart    = $side['startCol'];
+                $sEnd      = $side['endCol'];
+                $sStartLet = Coordinate::stringFromColumnIndex($sStart);
+                $sEndLet   = Coordinate::stringFromColumnIndex($sEnd);
+
+                // Header 2 tingkat
+                $c = $sStart;
+                foreach ($leftCols as $lk) {
+                    $colLet = Coordinate::stringFromColumnIndex($c++);
+                    $sheet->setCellValue("{$colLet}{$hdr1Row}", StartupHistoryConfig::getColLabel($lk));
+                    $sheet->mergeCells("{$colLet}{$hdr1Row}:{$colLet}{$hdr2Row}");
+                }
+                $itStartLet = Coordinate::stringFromColumnIndex($c);
+                $itEndLet   = Coordinate::stringFromColumnIndex($c + $itemCnt - 1);
+                $sheet->setCellValue("{$itStartLet}{$hdr1Row}", $checkHdr);
+                if ($itemCnt > 1) {
+                    $sheet->mergeCells("{$itStartLet}{$hdr1Row}:{$itEndLet}{$hdr1Row}");
+                }
+                if (!empty($items)) {
+                    foreach ($items as $it) {
+                        $colLet = Coordinate::stringFromColumnIndex($c++);
+                        $sheet->setCellValue("{$colLet}{$hdr2Row}", $it['code']);
+                    }
+                } else {
+                    $colLet = Coordinate::stringFromColumnIndex($c++);
+                    $sheet->setCellValue("{$colLet}{$hdr2Row}", '-');
+                }
+                foreach ($rightCols as $rk) {
+                    $colLet = Coordinate::stringFromColumnIndex($c++);
+                    $sheet->setCellValue("{$colLet}{$hdr1Row}", StartupHistoryConfig::getColLabel($rk));
+                    $sheet->mergeCells("{$colLet}{$hdr1Row}:{$colLet}{$hdr2Row}");
+                }
+
+                $hdrRange = "{$sStartLet}{$hdr1Row}:{$sEndLet}{$hdr2Row}";
+                $sheet->getStyle($hdrRange)->getFont()->setBold(true)->setSize(9);
+                $sheet->getStyle($hdrRange)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                $sheet->getStyle($hdrRange)->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true);
+
+                // Isi baris tanggal × shift A/B/C
+                $dayOffset = 0;
+                for ($d = $side['fromDay']; $d <= $side['toDay']; $d++) {
+                    $dayStartR = $dataStartRow + ($dayOffset * $shiftCnt);
+                    $dayEndR   = $dayStartR + $shiftCnt - 1;
+                    $dayObj    = $mData['days'][$d];
+                    $isValid   = !empty($dayObj['valid_date']);
+
+                    foreach ($shifts as $sIdx => $shCode) {
+                        $rCurr = $dayStartR + $sIdx;
+                        $sheet->getRowDimension($rCurr)->setRowHeight(12.8);
+                        $sSlot   = $dayObj['shifts'][$shCode] ?? ['row' => null, 'cells' => [], 'note_text' => ''];
+                        $rowObj  = $sSlot['row'];
+                        $metaCtx = [
+                            'row_no'         => $d,
+                            'calendar_year'  => $mData['year'],
+                            'calendar_month' => $mData['month'],
+                            'calendar_day'   => $d,
+                            'calendar_shift' => $shCode,
+                            'day_lang'       => $dayLang,
+                            'note_item'      => $noteItem,
+                            'note_text'      => $sSlot['note_text'] ?? '',
+                        ];
+
+                        $c = $sStart;
+                        foreach ($leftCols as $lk) {
+                            $colLet = Coordinate::stringFromColumnIndex($c++);
+                            if (in_array($lk, ['date', 'day', 'no'], true)) {
+                                if ($sIdx === 0) {
+                                    $val = StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx);
+                                    $sheet->setCellValue("{$colLet}{$dayStartR}", $val);
+                                    if ($shiftCnt > 1) {
+                                        $sheet->mergeCells("{$colLet}{$dayStartR}:{$colLet}{$dayEndR}");
+                                    }
+                                    if ($lk === 'date') {
+                                        $sheet->getStyle("{$colLet}{$dayStartR}")->getFont()->setBold(true);
+                                    }
+                                }
+                            } else {
+                                $val = StartupHistoryConfig::getMetaValue($lk, $rowObj, $metaCtx);
+                                $sheet->setCellValue("{$colLet}{$rCurr}", $val);
+                                if ($lk === 'shift') {
+                                    $sheet->getStyle("{$colLet}{$rCurr}")->getFont()->setBold(true);
+                                }
+                            }
+                        }
+
+                        if (!empty($items)) {
+                            foreach ($items as $idxIt => $it) {
+                                $colLet = Coordinate::stringFromColumnIndex($c++);
+                                $cell   = $sSlot['cells'][$idxIt] ?? ['text' => '', 'is_ng' => false];
+                                $sheet->setCellValue("{$colLet}{$rCurr}", $cell['text']);
+                                if (!empty($cell['is_ng'])) {
+                                    $sheet->getStyle("{$colLet}{$rCurr}")->getFont()->setBold(true)->getColor()->setARGB('FFDC3545');
+                                    $sheet->getStyle("{$colLet}{$rCurr}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFFF0F0');
+                                }
+                            }
+                        } else {
+                            $c++;
+                        }
+
+                        foreach ($rightCols as $rk) {
+                            $colLet = Coordinate::stringFromColumnIndex($c++);
+                            $val = StartupHistoryConfig::getMetaValue($rk, $rowObj, $metaCtx);
+                            $sheet->setCellValue("{$colLet}{$rCurr}", $val);
+                        }
+                    }
+
+                    if (!$isValid) {
+                        $sheet->getStyle("{$sStartLet}{$dayStartR}:{$sEndLet}{$dayEndR}")
+                            ->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF3F4F6');
+                    }
+
+                    $dayOffset++;
+                }
+
+                $sideEndRow = $dataStartRow + (($side['toDay'] - $side['fromDay'] + 1) * $shiftCnt) - 1;
+                $sheet->getStyle("{$sStartLet}{$hdr1Row}:{$sEndLet}{$sideEndRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+                $sheet->getStyle("{$sStartLet}{$dataStartRow}:{$sEndLet}{$sideEndRow}")->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setShrinkToFit(true);
+            }
+
+            $entries = $legend['entries'] ?? [];
+
+            if ($showRightPan && $panStart !== null && $panEnd !== null) {
+                // PANEL KANAN (Start up check item + Note + Keterangan Simbol) — pas penuh setinggi tabel 48 baris!
+                $panStartLet = Coordinate::stringFromColumnIndex($panStart);
+                $panEndLet   = Coordinate::stringFromColumnIndex($panEnd);
+
+                $noteBoxStart = $maxTableEnd - 15; // 16 baris terbawah untuk Note & Keterangan
+                $ctBodyEnd    = $noteBoxStart - 2;
+
+                // Header Start up check item
+                $sheet->setCellValue("{$panStartLet}{$hdr1Row}", $legend['title'] ?? 'Start up check item :');
+                $sheet->mergeCells("{$panStartLet}{$hdr1Row}:{$panEndLet}{$hdr2Row}");
+                $sheet->getStyle("{$panStartLet}{$hdr1Row}")->getFont()->setBold(true)->setSize(9.5);
+                $sheet->getStyle("{$panStartLet}{$hdr1Row}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                $sheet->getStyle("{$panStartLet}{$hdr1Row}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_LEFT);
+
+                $ctBodyText = trim($formatEntries($entries) . (!empty($legend['sop_extra']) ? ("\n\n" . $legend['sop_extra']) : ''));
+                $sheet->setCellValue("{$panStartLet}{$dataStartRow}", $ctBodyText);
+                $sheet->mergeCells("{$panStartLet}{$dataStartRow}:{$panEndLet}{$ctBodyEnd}");
+                $sheet->getStyle("{$panStartLet}{$dataStartRow}")->getFont()->setSize(9);
+                $sheet->getStyle("{$panStartLet}{$dataStartRow}")->getAlignment()
+                    ->setVertical(Alignment::VERTICAL_TOP)
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setWrapText(true);
+                $sheet->getStyle("{$panStartLet}{$hdr1Row}:{$panEndLet}{$ctBodyEnd}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                $sheet->getStyle("{$panStartLet}{$hdr1Row}:{$panEndLet}{$hdr2Row}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THIN);
+
+                // Kotak Note di kanan bawah
+                $sheet->setCellValue("{$panStartLet}{$noteBoxStart}", "Note :");
+                $sheet->mergeCells("{$panStartLet}{$noteBoxStart}:{$panEndLet}{$noteBoxStart}");
+                $sheet->getStyle("{$panStartLet}{$noteBoxStart}")->getFont()->setBold(true)->setSize(9.5);
+                $sheet->getStyle("{$panStartLet}{$noteBoxStart}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+
+                $noteLines = [];
+                foreach (($legend['symbol_notes'] ?? []) as $sn) $noteLines[] = $sn;
+                if (!empty($mData['notes'])) {
+                    $noteLines[] = '';
+                    $noteLines[] = 'Catatan Transaksi :';
+                    foreach ($mData['notes'] as $nt) $noteLines[] = '- ' . $nt;
+                }
+                $noteBodyRow = $noteBoxStart + 1;
+                $sheet->setCellValue("{$panStartLet}{$noteBodyRow}", implode("\n", $noteLines));
+                $sheet->mergeCells("{$panStartLet}{$noteBodyRow}:{$panEndLet}{$maxTableEnd}");
+                $sheet->getStyle("{$panStartLet}{$noteBodyRow}")->getFont()->setSize(8.5);
+                $sheet->getStyle("{$panStartLet}{$noteBodyRow}")->getAlignment()
+                    ->setVertical(Alignment::VERTICAL_TOP)
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setWrapText(true);
+                $sheet->getStyle("{$panStartLet}{$noteBoxStart}:{$panEndLet}{$maxTableEnd}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                $sheet->getStyle("{$panStartLet}{$noteBoxStart}:{$panEndLet}{$noteBoxStart}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THIN);
+
+                $pageEndRow = $maxTableEnd;
+            } else {
+                // AREA BAWAH (jika posisi legenda di bawah atau show_contents_box = false)
+                $bottomStart = $maxTableEnd + 1;
+
+                $leftBoxLines = ["Note :"];
+                foreach (($legend['symbol_notes'] ?? []) as $sn) $leftBoxLines[] = $sn;
+                if (!empty($mData['notes'])) {
+                    $leftBoxLines[] = "Catatan Transaksi : " . implode(" | ", $mData['notes']);
+                }
+
+                $rightBoxLines = [];
+                if (!empty($histCfg['show_contents_box']) && !empty($entries)) {
+                    $halfEnt   = (int)ceil(count($entries) / 2);
+                    $leftEnts  = array_slice($entries, 0, $halfEnt);
+                    $rightEnts = array_slice($entries, $halfEnt);
+
+                    if (!empty($leftEnts)) {
+                        $leftBoxLines[] = "";
+                        $leftBoxLines[] = ($legend['title'] ?? 'Start up check item :');
+                        $leftBoxLines[] = $formatEntries($leftEnts);
+                    }
+                    if (!empty($rightEnts)) {
+                        $rightBoxLines[] = ($legend['title'] ?? 'Start up check item :');
+                        $rightBoxLines[] = $formatEntries($rightEnts);
+                    }
+                    if (!empty($legend['sop_extra'])) {
+                        $rightBoxLines[] = "";
+                        $rightBoxLines[] = $legend['sop_extra'];
+                    }
+                }
+
+                $leftText  = trim(implode("\n", $leftBoxLines));
+                $rightText = trim(implode("\n", $rightBoxLines));
+
+                if ($rightText === '') {
+                    // Jangan pernah tampilkan kotak kanan kosong! Lebarkan kotak Note penuh dari kiri ke kanan.
+                    $lineCnt   = max(4, substr_count($leftText, "\n") + 2);
+                    $bottomEnd = $bottomStart + 3;
+                    $rowHtEach = max(14.0, ceil(($lineCnt * 13.5) / 4));
+                    for ($rr = $bottomStart; $rr <= $bottomEnd; $rr++) {
+                        $sheet->getRowDimension($rr)->setRowHeight($rowHtEach);
+                    }
+                    $sheet->setCellValue("B{$bottomStart}", $leftText);
+                    $sheet->mergeCells("B{$bottomStart}:{$lastColLet}{$bottomEnd}");
+                    $sheet->getStyle("B{$bottomStart}")->getFont()->setSize(8.5);
+                    $sheet->getStyle("B{$bottomStart}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setHorizontal(Alignment::HORIZONTAL_LEFT)->setWrapText(true);
+                    $sheet->getStyle("B{$bottomStart}:{$lastColLet}{$bottomEnd}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                } else {
+                    $lineCntMax = max(substr_count($leftText, "\n") + 2, substr_count($rightText, "\n") + 2, 5);
+                    $bottomEnd  = $bottomStart + 4;
+                    $rowHtEach  = max(14.5, ceil(($lineCntMax * 13.5) / 5));
+                    for ($rr = $bottomStart; $rr <= $bottomEnd; $rr++) {
+                        $sheet->getRowDimension($rr)->setRowHeight($rowHtEach);
+                    }
+                    $sheet->setCellValue("B{$bottomStart}", $leftText);
+                    $sheet->mergeCells("B{$bottomStart}:{$b1EndLet}{$bottomEnd}");
+                    $sheet->getStyle("B{$bottomStart}")->getFont()->setSize(8.5);
+                    $sheet->getStyle("B{$bottomStart}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setHorizontal(Alignment::HORIZONTAL_LEFT)->setWrapText(true);
+                    $sheet->getStyle("B{$bottomStart}:{$b1EndLet}{$bottomEnd}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+
+                    $sheet->setCellValue("{$b2StartLet}{$bottomStart}", $rightText);
+                    $sheet->mergeCells("{$b2StartLet}{$bottomStart}:{$lastColLet}{$bottomEnd}");
+                    $sheet->getStyle("{$b2StartLet}{$bottomStart}")->getFont()->setSize(8.5);
+                    $sheet->getStyle("{$b2StartLet}{$bottomStart}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setHorizontal(Alignment::HORIZONTAL_LEFT)->setWrapText(true);
+                    $sheet->getStyle("{$b2StartLet}{$bottomStart}:{$lastColLet}{$bottomEnd}")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                }
+
+                $pageEndRow = $bottomEnd;
+            }
+
+            if ($mIdx < $totalMonths - 1) {
+                $sheet->setBreak("A{$pageEndRow}", Worksheet::BREAK_ROW);
+            }
+            $currentRow = $pageEndRow + 2;
+        }
+
+        $finalRow = max(1, $currentRow - 2);
+        $sheet->getSheetView()->setView(SheetView::SHEETVIEW_PAGE_BREAK_PREVIEW);
+        $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
+        $sheet->getPageSetup()->setPaperSize(PageSetup::PAPERSIZE_A4);
+        $sheet->getPageSetup()->setHorizontalCentered(true);
+        $sheet->getPageSetup()->setVerticalCentered(false);
+        $sheet->getPageSetup()->setFitToPage(true);
+        $sheet->getPageSetup()->setFitToWidth(1);
+        $sheet->getPageSetup()->setFitToHeight($totalMonths <= 1 ? 1 : 0);
+        $sheet->getPageSetup()->setPrintArea("B1:{$lastColLet}{$finalRow}");
+        $sheet->getPageMargins()->setTop(0.18)->setRight(0.18)->setLeft(0.18)->setBottom(0.18);
+
+        $procClean = strtoupper((string)($context['process'] ?? 'DOC'));
+        $fileName  = 'Report_' . $procClean . '_' . date('Ymd_Hi') . '.xlsx';
+
+        if ($outputFilePath !== null) {
+            $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+            $writer->save($outputFilePath);
+            return;
+        }
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment;filename="' . $fileName . '"');
+        header('Cache-Control: max-age=0');
+        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+        $writer->save('php://output');
+        exit();
     }
 }
