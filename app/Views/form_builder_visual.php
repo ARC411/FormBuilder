@@ -443,6 +443,31 @@ if (!function_exists('buildHorizontalHeaders')) {
             $vbPrevRowSplit = false;
             ?>
 
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <h6 class="fw-bold text-dark m-0">
+                        <i class="fas fa-list-ul text-primary"></i> Tabel Utama Startup
+                    </h6>
+                    <span class="badge bg-primary">
+                        <i class="fas fa-arrows-alt-v"></i> Menurun (Vertikal Checklist)
+                    </span>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-primary btn-edit-table-type py-0 px-2 fw-semibold"
+                            data-table-index="1"
+                            data-table-name="Tabel Utama Startup"
+                            data-current-type="vertical"
+                            data-kategori="startup"
+                            data-grid-header="Sample / Label"
+                            data-grid-rows="[]"
+                            data-col-mode="suffix"
+                            title="Ubah tipe layout tabel ini (Menurun Vertikal / Mendatar 1 Baris / Matriks Grid 2D) tanpa membuat ulang parameter">
+                        <i class="fas fa-exchange-alt"></i> Edit Tipe Tabel
+                    </button>
+                </div>
+            </div>
+
             <div class="table-responsive">
                 <table class="table table-bordered align-middle text-center">
                     <thead class="table-secondary text-dark">
@@ -592,7 +617,8 @@ if (!function_exists('buildHorizontalHeaders')) {
 
                 $gridRowNames = [];
                 $firstGridLeafIdx = null;
-                $gridHeaderLabel = 'Sample / Label';
+                $gridHeaderLabel = ($kategori_form === 'foregoing') ? 'Pos' : 'Sample / Label';
+                $hasSuffixGridCol = false;
                 foreach ($headerLeaves as $hIdx => $hLeaf) {
                     if (!empty($hLeaf['children']) && !empty($hLeaf['children'][0]['posisi_grid'])) {
                         if ($firstGridLeafIdx === null) {
@@ -605,26 +631,56 @@ if (!function_exists('buildHorizontalHeaders')) {
                             if (!empty($gridChild['posisi_grid']) && !in_array($gridChild['posisi_grid'], $gridRowNames)) {
                                 $gridRowNames[] = $gridChild['posisi_grid'];
                             }
+                            if (!empty($gridChild['kolom_db']) && preg_match('/^par\d+[a-z]$/i', (string)$gridChild['kolom_db'])) {
+                                $hasSuffixGridCol = true;
+                            }
                         }
                     }
                 }
+                $detectedTableType = !empty($gridRowNames) ? 'matrix' : 'horizontal';
+                $detectedColMode   = (!empty($gridRowNames) && !$hasSuffixGridCol) ? 'sequential' : 'suffix';
+                $gridRowsAttrJson  = htmlspecialchars(json_encode($gridRowNames), ENT_QUOTES, 'UTF-8');
+                $tblDisplayName    = $currentTree[0]['nama_parameter'] ?? ('Bagian ' . $tIdx);
                 ?>
 
-                <?php if ($isMultiTable): ?>
-                    <div class="d-flex justify-content-between align-items-center mb-2 mt-4 pt-2 border-top">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 <?= ($isMultiTable && $tIdx > 1) ? 'mt-4 pt-3 border-top' : '' ?>">
+                    <div class="d-flex align-items-center flex-wrap gap-2">
                         <h6 class="fw-bold text-dark m-0">
-                            <i class="fas fa-table text-primary"></i> Tabel <?= $tIdx ?>: <?= esc($currentTree[0]['nama_parameter'] ?? ('Bagian ' . $tIdx)) ?>
+                            <i class="fas fa-table text-primary"></i> Tabel <?= $tIdx ?>: <?= esc($tblDisplayName) ?>
                         </h6>
-                        <div class="d-flex gap-2">
+                        <?php if ($detectedTableType === 'matrix'): ?>
+                            <span class="badge bg-info text-dark">
+                                <i class="fas fa-th"></i> Matriks 2D (<?= count($gridRowNames) ?> Baris)
+                            </span>
+                        <?php else: ?>
+                            <span class="badge bg-secondary">
+                                <i class="fas fa-grip-horizontal"></i> Mendatar (1 Baris)
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary btn-edit-table-type py-0 px-2 fw-semibold"
+                                data-table-index="<?= $tIdx ?>"
+                                data-table-name="<?= esc($tblDisplayName) ?>"
+                                data-current-type="<?= $detectedTableType ?>"
+                                data-kategori="<?= esc($kategori_form) ?>"
+                                data-grid-header="<?= esc($gridHeaderLabel) ?>"
+                                data-grid-rows="<?= $gridRowsAttrJson ?>"
+                                data-col-mode="<?= $detectedColMode ?>"
+                                title="Ubah tipe layout Tabel <?= $tIdx ?> tanpa membuat ulang parameter">
+                            <i class="fas fa-exchange-alt"></i> Edit Tipe Tabel
+                        </button>
+                        <?php if ($isMultiTable): ?>
                             <button type="button" class="btn btn-sm btn-outline-success btn-add-child py-0 px-2" data-id="" data-name="" data-table-index="<?= $tIdx ?>">
                                 <i class="fas fa-plus"></i> Tambah Parameter di Tabel <?= $tIdx ?>
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline-danger btn-delete-table py-0 px-2" data-table-index="<?= $tIdx ?>" data-table-name="<?= esc($currentTree[0]['nama_parameter'] ?? ('Tabel ' . $tIdx)) ?>" title="Hapus Seluruh Tabel <?= $tIdx ?>">
+                            <button type="button" class="btn btn-sm btn-outline-danger btn-delete-table py-0 px-2" data-table-index="<?= $tIdx ?>" data-table-name="<?= esc($tblDisplayName) ?>" title="Hapus Seluruh Tabel <?= $tIdx ?>">
                                 <i class="fas fa-trash-alt"></i> Hapus Tabel <?= $tIdx ?>
                             </button>
-                        </div>
+                        <?php endif; ?>
                     </div>
-                <?php endif; ?>
+                </div>
 
                 <?php if ($kategori_form === 'foregoing' && empty($gridRowNames)): ?>
                     <div class="mb-2 d-flex justify-content-end">

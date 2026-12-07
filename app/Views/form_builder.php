@@ -831,6 +831,89 @@
         </div>
     </div>
 
+    <!-- MODAL 6B: EDIT TIPE TABEL (KONVERSI MENDATAR <-> MATRIKS 2D <-> MENURUN TANPA BUAT ULANG) -->
+    <div class="modal fade" id="modalEditTableType" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <form id="formEditTableType" class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="fas fa-exchange-alt me-1"></i> Edit Tipe Tabel &mdash; <span id="lblEditTableTitle">Tabel 1</span>
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light" style="max-height: 75vh; overflow-y: auto;">
+                    <input type="hidden" id="editTableIndex" value="1">
+                    <input type="hidden" id="editTableCurrentType" value="horizontal">
+                    <input type="hidden" id="editTableKategori" value="production">
+
+                    <div class="alert alert-light border d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 px-3 mb-3 small">
+                        <div>
+                            <i class="fas fa-table text-primary me-1"></i>
+                            <b>Tabel Target:</b> <span id="lblEditTableName" class="text-dark fw-semibold">-</span>
+                        </div>
+                        <div>
+                            <b>Tipe Saat Ini:</b> <span id="badgeEditTableCurrent" class="badge bg-secondary">-</span>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="editTableTargetType" class="form-label fw-bold">Pilih Tipe Layout Tabel Baru:</label>
+                        <select class="form-select" id="editTableTargetType" required>
+                            <option value="horizontal">1. Tabel Mendatar (Single Row / 1 Baris Input) &mdash; Quantity, Lot No, Ringkasan Hasil</option>
+                            <option value="matrix">2. Tabel Matriks Grid 2D (Multi-Baris Sampel) &mdash; Sample 1/2, Front/Back, X/Y/Z/&theta;</option>
+                            <option value="vertical" id="optEditTableVertical">3. Tabel Menurun (Vertikal Checklist Startup) &mdash; Item ke Bawah + Standard</option>
+                        </select>
+                        <small class="text-muted d-block mt-1">Seluruh struktur header, nama parameter, tipe input, dan batas Min/Max akan <b>otomatis dipertahankan</b> saat konversi.</small>
+                    </div>
+
+                    <!-- OPSI KHUSUS SAAT TUJUAN = MATRIKS GRID 2D -->
+                    <div id="boxEditMatrixOptions" class="card p-3 border mb-3 bg-white d-none">
+                        <h6 class="fw-bold text-primary mb-2"><i class="fas fa-th me-1"></i> Konfigurasi Baris Matriks Grid 2D</h6>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-6">
+                                <label for="selEditMatrixTemplate" class="form-label fw-bold small mb-1">Template Cepat Baris Sampel:</label>
+                                <select class="form-select form-select-sm" id="selEditMatrixTemplate">
+                                    <option value="">-- Pilih Template Cepat (Opsional) --</option>
+                                    <option value="samples_2">Sample 1, Sample 2 (2 Sampel &mdash; Wire Bond)</option>
+                                    <option value="front_back">Front 1, Front 2, Back 1, Back 2 (Production LDSM/WB)</option>
+                                    <option value="xyzt">X, Y, Z, &theta; (Standar Foregoing Die Bond)</option>
+                                    <option value="samples_5">Sample 1, Sample 2, Sample 3, Sample 4, Sample 5</option>
+                                    <option value="shifts_abc">Shift A, Shift B, Shift C (3 Shift)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="inpEditGridHeader" class="form-label fw-bold small mb-1">Judul Kolom Label Baris:</label>
+                                <input type="text" class="form-control form-control-sm" id="inpEditGridHeader" value="Sample / Label" placeholder="Contoh: Sample / Label atau Pos">
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label for="inpEditMatrixRows" class="form-label fw-bold small mb-1">Daftar Baris Sampel (pisahkan dengan koma):</label>
+                            <input type="text" class="form-control form-control-sm" id="inpEditMatrixRows" value="Sample 1, Sample 2" placeholder="Contoh: Sample 1, Sample 2 atau X, Y, Z, θ">
+                            <small class="text-muted">Jika tabel ini sudah bertipe Matriks, baris dengan nama yang tetap sama akan menjaga konfigurasi &amp; kodenya.</small>
+                        </div>
+                        <div>
+                            <label for="selEditColCodeMode" class="form-label fw-bold small mb-1">Pola Kode Kolom DB (<code>kolom_db</code>):</label>
+                            <select class="form-select form-select-sm" id="selEditColCodeMode">
+                                <option value="suffix">Suffix huruf per baris (par017a, par017b, ...) &mdash; Rekomendasi (Production / Startup)</option>
+                                <option value="sequential">Kode par berurutan per sel (par017, par018, ...) &mdash; Mode Legacy Foregoing</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="boxEditTableImpactInfo" class="alert alert-info py-2 px-3 small mb-0">
+                        <i class="fas fa-info-circle me-1"></i> Pilih tipe tujuan di atas untuk melihat ringkasan konversi.
+                    </div>
+                </div>
+                <div class="modal-footer bg-white">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary fw-bold px-4" id="btnSubmitEditTableType">
+                        <i class="fas fa-check-circle me-1"></i> Terapkan Tipe Tabel
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- MODAL 7: EXPORT / SALIN HARD CODE PHP (INPUT & HISTORY) -->
     <div class="modal fade" id="modalExportHardcode" tabindex="-1">
         <div class="modal-dialog modal-xl">
@@ -4094,6 +4177,211 @@ $(document).ready(function() {
             error: function(xhr) {
                 console.error("Delete table error:", xhr.responseText);
                 alert('Gagal menghapus tabel! Cek Console.');
+            }
+        });
+    });
+
+    // ==========================================================
+    // FITUR EDIT TIPE TABEL (KONVERSI TANPA BUAT ULANG PARAMETER)
+    // ==========================================================
+
+    function updateEditTableTypeUI() {
+        let curType    = $('#editTableCurrentType').val() || 'horizontal';
+        let targetType = $('#editTableTargetType').val() || 'horizontal';
+        let tIdx       = $('#editTableIndex').val() || '1';
+        let rowsText   = ($('#inpEditMatrixRows').val() || '').trim();
+        let rowCount   = rowsText ? rowsText.split(',').map(s => s.trim()).filter(Boolean).length : 0;
+
+        if (targetType === 'matrix') {
+            $('#boxEditMatrixOptions').removeClass('d-none');
+        } else {
+            $('#boxEditMatrixOptions').addClass('d-none');
+        }
+
+        let infoBox = $('#boxEditTableImpactInfo');
+        infoBox.removeClass('alert-info alert-warning alert-success');
+
+        if (targetType === 'matrix') {
+            if (curType === 'matrix') {
+                infoBox.addClass('alert-info').html(
+                    '<i class="fas fa-sync-alt me-1"></i> <b>Perbarui Konfigurasi Matriks Tabel ' + tIdx + ':</b> ' +
+                    'Baris sampel akan diselaraskan menjadi <b>' + rowCount + ' baris</b> (' + $('<div>').text(rowsText || '-').html() + '). ' +
+                    'Sel pada baris yang namanya tetap sama tidak akan hilang.'
+                );
+            } else {
+                infoBox.addClass('alert-success').html(
+                    '<i class="fas fa-magic me-1"></i> <b>Konversi ke Matriks Grid 2D (Tabel ' + tIdx + '):</b> ' +
+                    'Seluruh kolom header, grup bertingkat, tipe input, dan batas Min/Max akan dipertahankan lalu otomatis digandakan menjadi <b>' + rowCount + ' baris sampel</b>.'
+                );
+            }
+        } else if (targetType === 'horizontal') {
+            if (curType === 'matrix') {
+                infoBox.addClass('alert-warning').html(
+                    '<i class="fas fa-compress-arrows-alt me-1"></i> <b>Konversi Matriks 2D &rarr; Mendatar 1 Baris (Tabel ' + tIdx + '):</b> ' +
+                    'Seluruh kolom header tetap utuh dan diringkas menjadi <b>1 baris input</b> (mengambil tipe input &amp; batas Min/Max dari baris sampel pertama). Baris sampel ke-2 dst. akan dihapus dari struktur tabel ini.'
+                );
+            } else if (curType === 'vertical') {
+                infoBox.addClass('alert-success').html(
+                    '<i class="fas fa-arrows-alt-h me-1"></i> <b>Ubah Arah Startup Menurun &rarr; Mendatar (1 Baris):</b> ' +
+                    'Seluruh parameter akan tetap utuh dan langsung tampil sebagai tabel horizontal mendatar.'
+                );
+            } else {
+                infoBox.addClass('alert-info').html(
+                    '<i class="fas fa-info-circle me-1"></i> Tabel ' + tIdx + ' saat ini sudah bertipe <b>Mendatar (1 Baris)</b>. Pilih <b>Matriks Grid 2D</b> jika ingin mengubahnya menjadi multi-baris sampel.'
+                );
+            }
+        } else if (targetType === 'vertical') {
+            if (curType === 'vertical') {
+                infoBox.addClass('alert-info').html(
+                    '<i class="fas fa-info-circle me-1"></i> Form Startup ini saat ini sudah bertipe <b>Menurun (Vertikal Checklist)</b>.'
+                );
+            } else {
+                infoBox.addClass('alert-warning').html(
+                    '<i class="fas fa-arrows-alt-v me-1"></i> <b>Ubah ke Menurun (Vertikal Checklist Startup):</b> ' +
+                    'Seluruh parameter akan disatukan ke tampilan vertikal checklist Startup (jika ada baris matriks reguler akan diringkas jadi 1 baris per item).'
+                );
+            }
+        }
+    }
+
+    $(document).on('click', '.btn-edit-table-type', function() {
+        if (!currentRevisionId) {
+            alert('Pilih dan muat form terlebih dahulu!');
+            return;
+        }
+        let btn       = $(this);
+        let tIdx      = btn.data('table-index') || 1;
+        let tName     = btn.data('table-name') || ('Tabel ' + tIdx);
+        let curType   = (btn.data('current-type') || 'horizontal').toString();
+        let kategori  = (btn.data('kategori') || '').toString().toLowerCase();
+        let gridHdr   = btn.data('grid-header') || (kategori === 'foregoing' ? 'Pos' : 'Sample / Label');
+        let colMode   = btn.data('col-mode') || 'suffix';
+        let gridRows  = btn.attr('data-grid-rows') || '[]';
+        let parsedRows = [];
+        try { parsedRows = JSON.parse(gridRows); } catch (e) { parsedRows = []; }
+
+        let isStartup = (kategori === 'startup' || kategori === 'startup_horizontal');
+        $('#editTableIndex').val(tIdx);
+        $('#editTableCurrentType').val(curType);
+        $('#editTableKategori').val(kategori);
+
+        $('#lblEditTableTitle').text('Tabel ' + tIdx);
+        $('#lblEditTableName').text('Tabel ' + tIdx + ': ' + tName);
+
+        let curBadgeMap = {
+            horizontal: { text: 'Mendatar (1 Baris)', cls: 'bg-secondary' },
+            matrix:     { text: 'Matriks Grid 2D (' + parsedRows.length + ' Baris)', cls: 'bg-info text-dark' },
+            vertical:   { text: 'Menurun (Vertikal Checklist)', cls: 'bg-primary' }
+        };
+        let bInfo = curBadgeMap[curType] || curBadgeMap.horizontal;
+        $('#badgeEditTableCurrent').attr('class', 'badge ' + bInfo.cls).text(bInfo.text);
+
+        // Tampilkan opsi Vertikal hanya untuk form kategori Startup
+        if (isStartup) {
+            $('#optEditTableVertical').removeClass('d-none').prop('disabled', false);
+        } else {
+            $('#optEditTableVertical').addClass('d-none').prop('disabled', true);
+        }
+
+        // Pre-fill konfigurasi matriks yang paling masuk akal
+        let defaultRows = parsedRows.length > 0
+            ? parsedRows.join(', ')
+            : (kategori === 'foregoing' ? 'X, Y, Z, θ' : 'Sample 1, Sample 2');
+        $('#selEditMatrixTemplate').val('');
+        $('#inpEditMatrixRows').val(defaultRows);
+        $('#inpEditGridHeader').val(gridHdr);
+        $('#selEditColCodeMode').val(colMode);
+
+        // Default arah tujuan otomatis ke tipe lawan agar langsung siap klik
+        let suggestedTarget = (curType === 'matrix') ? 'horizontal' : (curType === 'vertical' ? 'horizontal' : 'matrix');
+        $('#editTableTargetType').val(suggestedTarget);
+
+        updateEditTableTypeUI();
+        $('#modalEditTableType').modal('show');
+    });
+
+    $('#editTableTargetType').on('change', updateEditTableTypeUI);
+    $('#inpEditMatrixRows').on('input', updateEditTableTypeUI);
+
+    $('#selEditMatrixTemplate').on('change', function() {
+        let val = $(this).val();
+        if (val === 'samples_2') {
+            $('#inpEditMatrixRows').val('Sample 1, Sample 2');
+            $('#inpEditGridHeader').val('Sample / Label');
+        } else if (val === 'front_back') {
+            $('#inpEditMatrixRows').val('Front 1, Front 2, Back 1, Back 2');
+            $('#inpEditGridHeader').val('Sample / Label');
+        } else if (val === 'xyzt') {
+            $('#inpEditMatrixRows').val('X, Y, Z, θ');
+            $('#inpEditGridHeader').val('Pos');
+        } else if (val === 'samples_5') {
+            $('#inpEditMatrixRows').val('Sample 1, Sample 2, Sample 3, Sample 4, Sample 5');
+            $('#inpEditGridHeader').val('Sample / Label');
+        } else if (val === 'shifts_abc') {
+            $('#inpEditMatrixRows').val('Shift A, Shift B, Shift C');
+            $('#inpEditGridHeader').val('Shift');
+        }
+        updateEditTableTypeUI();
+    });
+
+    $('#formEditTableType').on('submit', function(e) {
+        e.preventDefault();
+        let tIdx       = $('#editTableIndex').val() || 1;
+        let curType    = $('#editTableCurrentType').val() || 'horizontal';
+        let targetType = $('#editTableTargetType').val();
+
+        if (targetType === 'matrix' && !$('#inpEditMatrixRows').val().trim()) {
+            alert('Daftar baris sampel Matriks Grid 2D wajib diisi!');
+            return;
+        }
+
+        if (curType === 'matrix' && targetType !== 'matrix') {
+            if (!confirm('Konfirmasi: Tabel ' + tIdx + ' akan diringkas menjadi 1 baris per kolom (baris sampel ke-2 dst. akan dihapus dari struktur tabel ini, tetapi seluruh kolom header & pengaturan baris pertama tetap dipertahankan).\n\nLanjutkan?')) {
+                return;
+            }
+        }
+
+        let payload = {
+            revision_id: currentRevisionId,
+            table_index: tIdx,
+            target_type: targetType
+        };
+
+        if (targetType === 'matrix') {
+            payload.matrix_rows       = $('#inpEditMatrixRows').val().trim();
+            payload.grid_header_label = $('#inpEditGridHeader').val().trim() || 'Sample / Label';
+            payload.col_code_mode     = $('#selEditColCodeMode').val() || 'suffix';
+        }
+
+        let btn = $('#btnSubmitEditTableType');
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Mengubah Tipe...');
+
+        $.ajax({
+            url: "<?= base_url('form-builder/edit-table-type') ?>",
+            type: "POST",
+            data: payload,
+            dataType: "json",
+            success: function(res) {
+                btn.prop('disabled', false).html('<i class="fas fa-check-circle me-1"></i> Terapkan Tipe Tabel');
+                if (res && res.status === 'success') {
+                    $('#modalEditTableType').modal('hide');
+                    if (window.currentRevision) {
+                        if (res.new_kategori) window.currentRevision.kategori_form = res.new_kategori;
+                        if (res.new_layout_mode) window.currentRevision.layout_mode = res.new_layout_mode;
+                    }
+                    if (res.new_kategori === 'startup' || res.new_kategori === 'startup_horizontal') {
+                        $('#fbStartupLayoutSelect').val(res.new_kategori);
+                    }
+                    alert(res.message);
+                    loadTableData(false);
+                } else {
+                    alert((res && res.message) ? res.message : 'Gagal mengubah tipe tabel.');
+                }
+            },
+            error: function(xhr) {
+                btn.prop('disabled', false).html('<i class="fas fa-check-circle me-1"></i> Terapkan Tipe Tabel');
+                console.error("Edit table type error:", xhr.responseText);
+                alert('Gagal mengubah tipe tabel! Cek Console.');
             }
         });
     });
