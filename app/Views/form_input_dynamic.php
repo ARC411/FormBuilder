@@ -332,7 +332,7 @@ if (!function_exists('opRenderHeaderTitle')) {
                 return esc($prefix) . '<span id="lbl_'.$domId.'" class="fw-bold text-danger">-</span>' . esc($suffix) . $reqStar;
             }
         }
-        return esc($node['nama_parameter']) . $reqStar;
+        return nl2br(esc($node['nama_parameter'])) . $reqStar;
     }
 }
 
@@ -442,12 +442,14 @@ if (!function_exists('opBuildHorizontalHeaders')) {
             $colspan  = opCountLeaves($node, true);
             $subDepth = opGetSubtreeDepth($node, true);
             $rowspan  = max(1, ($maxDepth - $level) - ($subDepth - 1));
+            $startLeaf = count($headerLeaves);
 
             $headerRows[$level][] = [
-                'name'      => $node['nama_parameter'],
-                'colspan'   => $colspan,
-                'rowspan'   => $rowspan,
-                'node_data' => $node
+                'name'       => $node['nama_parameter'],
+                'colspan'    => $colspan,
+                'rowspan'    => $rowspan,
+                'start_leaf' => $startLeaf,
+                'node_data'  => $node
             ];
 
             if ($isHeaderLeaf) {
@@ -491,19 +493,29 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
         $cntProses = 3;
     }
 } elseif ($kategori_form !== 'startup' && !empty($treeParams)) {
+    $maxSuffixRows = 0;
     foreach ($treeParams as $node) {
         $checkQueue = [$node];
         while (!empty($checkQueue)) {
             $curr = array_shift($checkQueue);
             if (!empty($curr['children'])) {
                 if (!empty($curr['children'][0]['posisi_grid'])) {
+                    $colRowCnt = 0;
+                    $colHasSfx = false;
                     foreach ($curr['children'] as $gridChild) {
-                        if (!empty($gridChild['posisi_grid']) && !in_array($gridChild['posisi_grid'], $allGridRowNames)) {
-                            $allGridRowNames[] = $gridChild['posisi_grid'];
+                        if (!empty($gridChild['posisi_grid'])) {
+                            $colRowCnt++;
+                            if (!in_array($gridChild['posisi_grid'], $allGridRowNames)) {
+                                $allGridRowNames[] = $gridChild['posisi_grid'];
+                            }
                         }
-                        if (!empty($gridChild['kolom_db']) && preg_match('/^par\d+[a-z]$/i', $gridChild['kolom_db'])) {
+                        if (!empty($gridChild['kolom_db']) && preg_match('/^par\d+[a-z]$/i', (string)$gridChild['kolom_db'])) {
                             $hasSuffixCols = true;
+                            $colHasSfx = true;
                         }
+                    }
+                    if ($colHasSfx && $colRowCnt > $maxSuffixRows) {
+                        $maxSuffixRows = $colRowCnt;
                     }
                 } else {
                     foreach ($curr['children'] as $ch) {
@@ -513,8 +525,8 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
             }
         }
     }
-    if (!empty($allGridRowNames) && $hasSuffixCols) {
-        $cntProses = count($allGridRowNames);
+    if ($hasSuffixCols && $maxSuffixRows > 1) {
+        $cntProses = $maxSuffixRows;
     }
 }
 ?>
@@ -674,10 +686,11 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                             <?php if ($cell['type'] === 'no'): ?>
                                 <td rowspan="<?= $cell['rowspan'] ?>" class="fw-bold"><?= $cell['no'] ?></td>
                             <?php elseif ($cell['type'] === 'param'): ?>
-                                <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>">
+                                <?php $isMultiParamOp = str_contains((string)($cell['node_data']['nama_parameter'] ?? ''), "\n"); ?>
+                                <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>"<?= $isMultiParamOp ? ' class="text-start" style="line-height: 1.45;"' : '' ?>>
                                     <?= opRenderHeaderTitle($cell['node_data']) ?>
                                     <?php if (!empty($cell['std'])): ?>
-                                        <div class="text-muted small"><?= esc($cell['std']) ?></div>
+                                        <div class="text-muted small"><?= nl2br(esc($cell['std'])) ?></div>
                                     <?php endif; ?>
                                 </td>
                             <?php elseif ($cell['type'] === 'submatrix_hdr1'): ?>
@@ -708,10 +721,11 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                                 $smCells   = \App\Libraries\SubMatrixHelper::mapRowCells($smRowNode, $smCols);
                                 $compactCls = (count($smCols) >= 5) ? 'submatrix-compact-td' : '';
                                 ?>
-                                <td colspan="<?= $cell['std_colspan'] ?>" class="fw-semibold">
-                                    <?= esc($smRowNode['nama_parameter'] ?? '-') ?>
+                                <?php $isMultiSmOp = str_contains((string)($smRowNode['nama_parameter'] ?? ''), "\n"); ?>
+                                <td colspan="<?= $cell['std_colspan'] ?>" class="fw-semibold <?= $isMultiSmOp ? 'text-start' : '' ?>"<?= $isMultiSmOp ? ' style="line-height: 1.4;"' : '' ?>>
+                                    <?= nl2br(esc($smRowNode['nama_parameter'] ?? '-')) ?>
                                     <?php if (!empty($smRowNode['standar_nilai'])): ?>
-                                        <div class="text-muted small fw-normal"><?= esc($smRowNode['standar_nilai']) ?></div>
+                                        <div class="text-muted small fw-normal"><?= nl2br(esc($smRowNode['standar_nilai'])) ?></div>
                                     <?php endif; ?>
                                 </td>
                                 <?php foreach ($smCols as $cIdx => $colDef): ?>
@@ -771,23 +785,13 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
             opBuildHorizontalHeaders($currentTree, 0, $headerRows, $headerLeaves, $headerMaxDepth);
             ksort($headerRows);
 
-            $tableGridRowNames = [];
-            $firstGridLeafIdx = null;
-            $gridHeaderLabel = 'Sample / Label';
-            foreach ($headerLeaves as $hIdx => $hLeaf) {
-                if (!empty($hLeaf['children']) && !empty($hLeaf['children'][0]['posisi_grid'])) {
-                    if ($firstGridLeafIdx === null) $firstGridLeafIdx = $hIdx;
-                    foreach ($hLeaf['children'] as $gridChild) {
-                        if (!empty($gridChild['standar_nilai'])) {
-                            $gridHeaderLabel = $gridChild['standar_nilai'];
-                        }
-                        if (!empty($gridChild['posisi_grid']) && !in_array($gridChild['posisi_grid'], $tableGridRowNames)) {
-                            $tableGridRowNames[] = $gridChild['posisi_grid'];
-                        }
-                    }
-                }
-            }
-            $totalTableCols = count($headerLeaves) + (!empty($tableGridRowNames) ? 1 : 0);
+            $defaultGridHdr  = ($kategori_form === 'foregoing') ? 'Pos' : 'Sample / Label';
+            $gridAnalysis    = \App\Libraries\GridBlockHelper::analyzeTable($headerLeaves, $defaultGridHdr);
+            $hasAnyGrid      = !empty($gridAnalysis['has_any_grid']);
+            $gridTotalRows   = max(1, (int)($gridAnalysis['total_rows'] ?? 1));
+            $colSpecs        = $gridAnalysis['col_specs'] ?? [];
+            $labelColsBefore = $gridAnalysis['label_cols_before'] ?? [];
+            $totalTableCols  = count($headerLeaves) + \App\Libraries\GridBlockHelper::countExtraLabelCols($gridAnalysis);
             ?>
 
             <table class="table table-striped-columns table-bordered align-middle text-center mb-4" style="white-space: nowrap;">
@@ -799,34 +803,34 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                             </th>
                         </tr>
                     <?php endif; ?>
+                    <?php $emittedLabelCols = []; ?>
                     <?php foreach ($headerRows as $level => $row): ?>
                         <tr>
                             <?php
-                            $runningCol = 0;
-                            $labelInserted = false;
                             foreach ($row as $col):
-                                if (!empty($tableGridRowNames) && $level === 0 && !$labelInserted && $runningCol === $firstGridLeafIdx):
-                                    $labelInserted = true;
+                                $sLeaf    = (int)($col['start_leaf'] ?? 0);
+                                $origSpan = (int)$col['colspan'];
+                                if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf])):
+                                    $emittedLabelCols[$sLeaf] = true;
+                                    $lblMeta = $labelColsBefore[$sLeaf];
                             ?>
-                                    <th class="input-form align-middle" rowspan="<?= $headerMaxDepth ?>"><?= esc($gridHeaderLabel) ?></th>
+                                    <th class="input-form align-middle" rowspan="<?= max(1, $headerMaxDepth - $level) ?>"><?= esc($lblMeta['header_label']) ?></th>
                             <?php
                                 endif;
+                                $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan);
                             ?>
-                                <th class="input-form align-middle" colspan="<?= $col['colspan'] ?>" rowspan="<?= $col['rowspan'] ?>">
+                                <th class="input-form align-middle" colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>">
                                     <?= opRenderHeaderTitle($col['node_data']) ?>
-                                    <?php if (!empty($col['node_data']['standar_nilai']) && ($col['node_data']['tipe_input'] ?? '') !== 'header_only'): ?>
-                                        <br><small class="fw-normal"><?= esc($col['node_data']['standar_nilai']) ?></small>
+                                    <?php if (!empty($col['node_data']['standar_nilai']) && ($col['node_data']['tipe_input'] ?? '') !== 'header_only' && $col['node_data']['standar_nilai'] !== \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER): ?>
+                                        <br><small class="fw-normal"><?= nl2br(esc($col['node_data']['standar_nilai'])) ?></small>
                                     <?php endif; ?>
                                 </th>
-                            <?php
-                                $runningCol += $col['colspan'];
-                            endforeach;
-                            ?>
+                            <?php endforeach; ?>
                         </tr>
                     <?php endforeach; ?>
                 </thead>
                 <tbody>
-                    <?php if (empty($tableGridRowNames)): ?>
+                    <?php if (!$hasAnyGrid): ?>
                         <tr>
                             <?php foreach ($headerLeaves as $leaf): ?>
                                 <td>
@@ -835,36 +839,42 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                             <?php endforeach; ?>
                         </tr>
                     <?php else: ?>
-                        <?php foreach ($tableGridRowNames as $rIdx => $rowName): ?>
-                            <tr data-grid-row="<?= esc($rowName) ?>">
+                        <?php for ($vRow = 0; $vRow < $gridTotalRows; $vRow++): ?>
+                            <tr data-grid-vrow="<?= $vRow ?>">
                                 <?php foreach ($headerLeaves as $hIdx => $hLeaf): ?>
-                                    <?php if ($hIdx === $firstGridLeafIdx): ?>
-                                        <th scope="row" class="align-middle"><?= esc($rowName) ?></th>
+                                    <?php
+                                    if (isset($labelColsBefore[$hIdx]['slot_map'][$vRow])):
+                                        $lblSlot = $labelColsBefore[$hIdx]['slot_map'][$vRow];
+                                        $lblSpan = (int)$lblSlot['rowspan'];
+                                    ?>
+                                        <th scope="row"<?= $lblSpan > 1 ? ' rowspan="' . $lblSpan . '"' : '' ?> class="align-middle"><?= esc($lblSlot['label']) ?></th>
                                     <?php endif; ?>
 
-                                    <?php if (empty($hLeaf['children'])): ?>
-                                        <?php if ($rIdx === 0): ?>
-                                            <td rowspan="<?= count($tableGridRowNames) ?>" class="align-middle">
-                                                <?= opRenderActiveInput($hLeaf, $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap, $hLeaf['nama_parameter'] ?? '') ?>
-                                            </td>
-                                        <?php endif; ?>
-                                    <?php else: ?>
-                                        <?php
-                                        $matchedCell = null;
-                                        foreach ($hLeaf['children'] as $gChild) {
-                                            if ($gChild['posisi_grid'] === $rowName) {
-                                                $matchedCell = $gChild;
-                                                break;
-                                            }
-                                        }
-                                        ?>
-                                        <td>
-                                            <?= $matchedCell ? opRenderActiveInput($matchedCell, $kategori_form, $alldata ?? null, $rIdx, $exclusiveMap, $dynamicStdTargetMap, $hLeaf['nama_parameter'] ?? '') : '-' ?>
+                                    <?php
+                                    $spec = $colSpecs[$hIdx] ?? null;
+                                    if ($spec && isset($spec['slot_map'][$vRow])):
+                                        $slot     = $spec['slot_map'][$vRow];
+                                        $rSpan    = (int)$slot['rowspan'];
+                                        $cellNode = $slot['node'];
+                                        $cColDb   = (string)($cellNode['kolom_db'] ?? '');
+                                        $cIsSfx   = ($cColDb !== '' && preg_match('/^par\d+[a-z]$/i', $cColDb));
+                                        $dataRIdx = $cIsSfx ? (int)$slot['row_idx'] : 0;
+                                        $inpHtml  = opRenderActiveInput($cellNode, $kategori_form, $alldata ?? null, $dataRIdx, $exclusiveMap, $dynamicStdTargetMap, $hLeaf['nama_parameter'] ?? '');
+                                    ?>
+                                        <td<?= $rSpan > 1 ? ' rowspan="' . $rSpan . '"' : '' ?> class="align-middle">
+                                            <?php if (!empty($spec['is_grid']) && ($spec['label_mode'] ?? '') === 'inline' && ($slot['label'] ?? '') !== ''): ?>
+                                                <div class="d-flex align-items-center justify-content-center gap-1">
+                                                    <span class="fw-bold text-secondary small flex-shrink-0" style="min-width:18px;"><?= esc($slot['label']) ?></span>
+                                                    <div class="flex-grow-1"><?= $inpHtml ?></div>
+                                                </div>
+                                            <?php else: ?>
+                                                <?= $inpHtml ?>
+                                            <?php endif; ?>
                                         </td>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
                             </tr>
-                        <?php endforeach; ?>
+                        <?php endfor; ?>
                     <?php endif; ?>
                 </tbody>
             </table>

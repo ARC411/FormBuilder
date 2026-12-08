@@ -156,11 +156,13 @@
                                 <option value="startup">Menurun (Vertikal)</option>
                                 <option value="startup_horizontal">Mendatar (Horizontal)</option>
                             </select>
-                            <button type="button" class="btn btn-primary btn-sm fw-bold text-nowrap" id="btnOpenHistoryConfig" title="Atur Template Kalender Bulanan (FF-D2-006 / FF-CS-002) & Kolom Sistem Kiri/Kanan di History, Excel, dan PDF">
-                                <i class="fas fa-columns"></i> Template &amp; Kolom History
-                                <span id="badgeHistoryConfigMode" class="badge bg-warning text-dark ms-1">Default</span>
-                            </button>
                         </div>
+
+                        <!-- PENGATURAN TEMPLATE & KOLOM SISTEM HISTORY (TERSEDIA UNTUK STARTUP, PRODUCTION, & FOREGOING) -->
+                        <button type="button" class="btn btn-primary btn-sm fw-bold text-nowrap" id="btnOpenHistoryConfig" title="Atur Template & Kolom Sistem Kiri/Kanan Output History, Excel, dan PDF sesuai kategori form">
+                            <i class="fas fa-columns"></i> Template &amp; Kolom History
+                            <span id="badgeHistoryConfigMode" class="badge bg-warning text-dark ms-1">Default</span>
+                        </button>
 
                         <!-- FILTER & PENGATUR STANDAR MODEL UNIVERSAL -->
                         <div id="foregoingModelBar" class="d-none d-flex align-items-center gap-1 bg-light p-1 rounded border border-primary me-1">
@@ -419,116 +421,202 @@
             </div>
         </div>
     </div>
-    <!-- MODAL 5B: PENGATURAN TEMPLATE & KOLOM SISTEM OUTPUT HISTORY (WEB, EXCEL, PDF) -->
+    <!-- MODAL 5B: PENGATURAN TEMPLATE & KOLOM SISTEM OUTPUT HISTORY (WEB, EXCEL, PDF) — STARTUP, PRODUCTION, FOREGOING -->
     <div class="modal fade" id="modalHistoryConfig" tabindex="-1">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <form id="formHistoryConfig" class="modal-content">
                 <div class="modal-header bg-primary text-white">
-                    <h5 class="modal-title fw-bold">
-                        <i class="fas fa-columns me-1"></i> Pengaturan Template &amp; Kolom Sistem History (Web, Excel &amp; PDF)
+                    <h5 class="modal-title fw-bold d-flex align-items-center flex-wrap gap-2">
+                        <span><i class="fas fa-columns me-1"></i> Pengaturan Template &amp; Kolom Sistem History (Web, Excel &amp; PDF)</span>
+                        <span id="hcModalCategoryBadge" class="badge bg-warning text-dark">STARTUP</span>
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body bg-light">
-                        <div class="alert alert-info py-2 px-3 small mb-3">
+                <div class="modal-body bg-light" style="max-height: 75vh; overflow-y: auto;">
+                        <div class="alert alert-info py-2 px-3 small mb-3" id="hcModalIntroAlert">
                             <i class="fas fa-info-circle me-1"></i>
                             Pengaturan ini hanya mengatur <b>format tampilan History Web, Export Excel, dan Export PDF</b> tanpa mengubah cara operator mengisi form input.
-                            Pilih salah satu <b>Preset Template</b> di bawah untuk mengisi kolom rekomendasi otomatis, lalu Anda tetap bebas mencentang/menghapus kolom sistem di Kiri maupun Kanan.
+                            Pilih salah satu <b>Preset Template</b> di bawah sesuai kategori form, lalu Anda tetap bebas mencentang/menghapus kolom sistem di Kiri maupun Kanan.
                         </div>
 
-                        <!-- 1. PILIH PRESET TEMPLATE -->
-                        <label class="form-label fw-bold mb-2">1. Pilih Preset Template Output:</label>
-                        <div class="row g-2 mb-3" id="hcPresetCards">
-                            <div class="col-md-3">
-                                <label class="card h-100 p-2 border hc-preset-card" data-mode="default" style="cursor:pointer;">
-                                    <div class="form-check">
-                                        <input class="form-check-input hc-mode-radio" type="radio" name="hc_template_mode" id="hcModeDefault" value="default">
-                                        <span class="form-check-label fw-bold text-dark">Default Sistem</span>
-                                    </div>
-                                    <small class="text-muted mt-1">Mengikuti Arah Startup bawaan (Vertikal 7 hari atau Horizontal 6 kolom lama).</small>
-                                </label>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="card h-100 p-2 border hc-preset-card" data-mode="monthly_1x" style="cursor:pointer;">
-                                    <div class="form-check">
-                                        <input class="form-check-input hc-mode-radio" type="radio" name="hc_template_mode" id="hcModeMonthly1x" value="monthly_1x">
-                                        <span class="form-check-label fw-bold text-primary">Log Bulanan 1–31 (1x/Hari)</span>
-                                    </div>
-                                    <small class="text-muted mt-1">Pola <b>FF-D2-006 / SL-D2-006 / SL-MK-002</b>: 2 bulan berdampingan (1–31) + kotak <code>Contents:</code> di kanan.</small>
-                                </label>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="card h-100 p-2 border hc-preset-card" data-mode="monthly_shift" style="cursor:pointer;">
-                                    <div class="form-check">
-                                        <input class="form-check-input hc-mode-radio" type="radio" name="hc_template_mode" id="hcModeMonthlyShift" value="monthly_shift">
-                                        <span class="form-check-label fw-bold text-success">Log Bulanan Split &times; Shift A/B/C</span>
-                                    </div>
-                                    <small class="text-muted mt-1">Pola <b>FF-CS-002 / FF-VI-002 / FF-LC-002 / FF-TC-002 / FF-MK-004</b>: Split 1–16 | 17–31 &times; 3 Shift + legenda di bawah.</small>
-                                </label>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="card h-100 p-2 border hc-preset-card" data-mode="horizontal_custom" style="cursor:pointer;">
-                                    <div class="form-check">
-                                        <input class="form-check-input hc-mode-radio" type="radio" name="hc_template_mode" id="hcModeHorizCustom" value="horizontal_custom">
-                                        <span class="form-check-label fw-bold text-dark">Mendatar Custom (Transaksi)</span>
-                                    </div>
-                                    <small class="text-muted mt-1">Tabel daftar per submit (tanpa kalender 1–31), bebas pilih kolom sistem Kiri &amp; Kanan.</small>
-                                </label>
+                        <!-- SWITCHER 2 KATEGORI KHUSUS STARTUP: MENURUN VS MENDATAR -->
+                        <div id="hcStartupDirSwitcher" class="card border-info mb-3 d-none">
+                            <div class="card-body py-2 px-3 bg-white d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                <div class="small fw-bold text-dark">
+                                    <i class="fas fa-exchange-alt text-info me-1"></i> Kategori Output Startup:
+                                </div>
+                                <div class="btn-group btn-group-sm" role="group" aria-label="Pilih Kategori Startup">
+                                    <button type="button" class="btn btn-outline-primary fw-bold hc-startup-cat-btn" data-startup-cat="startup_vertical">
+                                        <i class="fas fa-arrows-alt-v me-1"></i> Startup Menurun (Vertikal)
+                                    </button>
+                                    <button type="button" class="btn btn-outline-success fw-bold hc-startup-cat-btn" data-startup-cat="startup_horizontal">
+                                        <i class="fas fa-arrows-alt-h me-1"></i> Startup Mendatar (Horizontal / Bulanan)
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
-                        <!-- 2. LIVE PREVIEW SUSUNAN KOLOM -->
+                        <!-- 1. PILIH PRESET TEMPLATE (DINAMIS SESUAI KATEGORI: STARTUP MENURUN / STARTUP MENDATAR / PRODUCTION / FOREGOING) -->
+                        <div class="fw-bold small mb-2 text-dark">1. Pilih Preset Template Output (<span id="hcPresetCatLabel">Startup</span>):</div>
+                        <div class="row g-2 mb-3" id="hcPresetCards"></div>
+
+                        <!-- 2. LIVE PREVIEW SUSUNAN KOLOM / BARIS -->
                         <div class="card border-secondary mb-3">
                             <div class="card-body py-2 px-3 bg-white">
-                                <div class="small fw-bold text-muted mb-1"><i class="fas fa-eye text-primary me-1"></i> Preview Susunan Kolom Tabel Output:</div>
+                                <div class="small fw-bold text-muted mb-1"><i class="fas fa-eye text-primary me-1"></i> Preview Susunan Tabel Output:</div>
                                 <div id="hcLiveColPreview" class="d-flex flex-wrap align-items-center gap-1"></div>
                             </div>
                         </div>
 
-                        <!-- 3. KONFIGURASI KOLOM KIRI / KANAN & OPSI DETAIL (MUNCUL SAAT BUKAN DEFAULT) -->
+                        <!-- 3A. KONFIGURASI KHUSUS STARTUP MENURUN (VERTIKAL) -->
+                        <div id="hcVerticalOptionsWrap" class="d-none">
+                            <div class="row g-3 mb-3">
+                                <!-- BARIS INFO ATAS (HEADER TANGGAL) -->
+                                <div class="col-md-6">
+                                    <div class="card h-100 border-primary">
+                                        <div class="card-header py-2 bg-primary bg-opacity-10 fw-bold text-primary small">
+                                            <i class="fas fa-arrow-up me-1"></i> 2A. Baris Info Header ATAS (Area Tanggal)
+                                        </div>
+                                        <div class="card-body py-2 bg-white">
+                                            <div class="row g-2 small">
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vhdr-row" type="checkbox" value="date" id="hcVH_date" checked disabled><label class="form-check-label fw-semibold" for="hcVH_date">Date (Tanggal — Wajib)</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vhdr-row" type="checkbox" value="day" id="hcVH_day"><label class="form-check-label fw-semibold" for="hcVH_day">Day (Nama Hari di Tanggal)</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vhdr-row" type="checkbox" value="shift_group" id="hcVH_shift_group"><label class="form-check-label" for="hcVH_shift_group">Shift / Group</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vhdr-row" type="checkbox" value="machno" id="hcVH_machno"><label class="form-check-label" for="hcVH_machno">Mch. No. (Di Header Kolom)</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vhdr-row" type="checkbox" value="model" id="hcVH_model"><label class="form-check-label" for="hcVH_model">Model</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vhdr-row" type="checkbox" value="lotno" id="hcVH_lotno"><label class="form-check-label" for="hcVH_lotno">Lot No.</label></div>
+                                                </div>
+                                            </div>
+                                            <div class="text-muted mt-2" style="font-size:0.75rem;">
+                                                <i class="fas fa-lightbulb text-warning"></i> Baris info yang dicentang tampil di bawah baris tanggal pada tiap kolom hasil pemeriksaan.
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- BARIS SISTEM BAWAH (FOOTER TABEL) -->
+                                <div class="col-md-6">
+                                    <div class="card h-100 border-success">
+                                        <div class="card-header py-2 bg-success bg-opacity-10 fw-bold text-success small">
+                                            <i class="fas fa-arrow-down me-1"></i> 2B. Baris Sistem BAWAH (Footer Tabel)
+                                        </div>
+                                        <div class="card-body py-2 bg-white">
+                                            <div class="row g-2 small">
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vftr-row" type="checkbox" value="operator" id="hcVF_operator"><label class="form-check-label fw-semibold" for="hcVF_operator">Operator (EMP ID)</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vftr-row" type="checkbox" value="checked" id="hcVF_checked"><label class="form-check-label fw-semibold" for="hcVF_checked">Checked (Approver / Role)</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vftr-row" type="checkbox" value="status" id="hcVF_status"><label class="form-check-label" for="hcVF_status">Status Approval</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vftr-row" type="checkbox" value="time" id="hcVF_time"><label class="form-check-label" for="hcVF_time">Time (Jam Input)</label></div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="form-check"><input class="form-check-input hc-vftr-row" type="checkbox" value="note" id="hcVF_note"><label class="form-check-label fw-semibold" for="hcVF_note">Note # (Catatan Bawah)</label></div>
+                                                </div>
+                                            </div>
+                                            <div class="text-muted mt-2" style="font-size:0.75rem;">
+                                                <i class="fas fa-check-circle text-success"></i> Standar pabrik: <b>Operator</b>, <b>Checked</b>, dan <b>Note #</b>. Tambahkan <b>Status Approval</b> &amp; <b>Time</b> bila perlu (ala Burn In / Die Bonding).
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 3. PENGATURAN LABEL HEADER STARTUP MENURUN -->
+                            <div class="card border-secondary">
+                                <div class="card-header py-2 bg-white fw-bold small">
+                                    <i class="fas fa-sliders-h text-primary me-1"></i> 3. Pengaturan Label Header Tabel Menurun
+                                </div>
+                                <div class="card-body bg-white py-2 small">
+                                    <div class="row g-3">
+                                        <div class="col-md-4">
+                                            <label for="hcVertItemHeader" class="form-label fw-bold mb-1">Judul Kolom Item:</label>
+                                            <input type="text" class="form-control form-control-sm" id="hcVertItemHeader" value="Start Up Check Item" placeholder="Start Up Check Item">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label for="hcVertResultHeader" class="form-label fw-bold mb-1">Judul Kolom Hasil (Kanan):</label>
+                                            <input type="text" class="form-control form-control-sm" id="hcVertResultHeader" value="Hasil Start Up Check" placeholder="Hasil Start Up Check">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label for="hcVertDayLang" class="form-label fw-bold mb-1">Bahasa Hari (bila Day aktif):</label>
+                                            <select class="form-select form-select-sm" id="hcVertDayLang">
+                                                <option value="id">Indonesia (Sen, Sel, Rab...)</option>
+                                                <option value="en">English (Mon, Tue, Wed...)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3B. KONFIGURASI KOLOM KIRI / KANAN & OPSI DETAIL (MENDATAR: STARTUP MENDATAR / PRODUCTION / FOREGOING) -->
                         <div id="hcCustomOptionsWrap">
                             <div class="row g-3 mb-3">
                                 <!-- KOLOM SISTEM KIRI -->
                                 <div class="col-md-6">
                                     <div class="card h-100 border-primary">
                                         <div class="card-header py-2 bg-primary bg-opacity-10 fw-bold text-primary small">
-                                            <i class="fas fa-arrow-left me-1"></i> 2A. Kolom Sistem Sebelah KIRI (Sebelum Check Item)
+                                            <i class="fas fa-arrow-left me-1"></i> 2A. Kolom Sistem Sebelah KIRI (Sebelum Parameter)
                                         </div>
                                         <div class="card-body py-2 bg-white">
                                             <div class="row g-2 small">
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="no" id="hcL_no"><label class="form-check-label" for="hcL_no">No. (Nomor Urut)</label></div>
                                                 </div>
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="operator" id="hcL_operator"><label class="form-check-label fw-semibold" for="hcL_operator" id="lblHcL_operator">Operator (di Kiri)</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="shift_group" id="hcL_shift_group"><label class="form-check-label fw-semibold" for="hcL_shift_group">Shift/Group</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="production">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="operator_finish" id="hcL_operator_finish"><label class="form-check-label fw-semibold text-primary" for="hcL_operator_finish">Operator Finish</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="production">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="shift_group_finish" id="hcL_shift_group_finish"><label class="form-check-label text-primary" for="hcL_shift_group_finish">Shift/Group Finish</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="machno" id="hcL_machno"><label class="form-check-label fw-semibold" for="hcL_machno">Mch. No. (Di Tabel)</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="model" id="hcL_model"><label class="form-check-label fw-semibold" for="hcL_model">Model</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="lotno" id="hcL_lotno"><label class="form-check-label fw-semibold" for="hcL_lotno">Lot No.</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="date" id="hcL_date"><label class="form-check-label fw-semibold" for="hcL_date">Date (Tanggal)</label></div>
                                                 </div>
-                                                <div class="col-6">
-                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="day" id="hcL_day"><label class="form-check-label fw-semibold" for="hcL_day">Day (Hari Auto)</label></div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="day" id="hcL_day"><label class="form-check-label" for="hcL_day">Day (Hari Auto)</label></div>
                                                 </div>
-                                                <div class="col-6">
-                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="shift" id="hcL_shift"><label class="form-check-label fw-semibold" for="hcL_shift">Shift (A / B / C)</label></div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="shift" id="hcL_shift"><label class="form-check-label" for="hcL_shift">Shift (A / B / C)</label></div>
                                                 </div>
-                                                <div class="col-6">
-                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="shift_group" id="hcL_shift_group"><label class="form-check-label" for="hcL_shift_group">Shift/Group</label></div>
+                                                <div class="col-6 hc-col-opt" data-cats="production">
+                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="time_in_out" id="hcL_time_in_out"><label class="form-check-label fw-semibold text-primary" for="hcL_time_in_out">Time (IN / OUT)</label></div>
                                                 </div>
-                                                <div class="col-6">
-                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="machno" id="hcL_machno"><label class="form-check-label" for="hcL_machno">Mch. No. (Di Tabel)</label></div>
-                                                </div>
-                                                <div class="col-6">
-                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="model" id="hcL_model"><label class="form-check-label" for="hcL_model">Model</label></div>
-                                                </div>
-                                                <div class="col-6">
-                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="lotno" id="hcL_lotno"><label class="form-check-label" for="hcL_lotno">Lot No.</label></div>
-                                                </div>
-                                                <div class="col-6">
-                                                    <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="operator" id="hcL_operator"><label class="form-check-label" for="hcL_operator">Operator (di Kiri)</label></div>
-                                                </div>
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-left-col" type="checkbox" value="status" id="hcL_status"><label class="form-check-label" for="hcL_status">Status Approval (di Kiri)</label></div>
                                                 </div>
                                             </div>
-                                            <div class="text-muted mt-2" style="font-size:0.75rem;">
-                                                <i class="fas fa-lightbulb text-warning"></i> Pada template bulanan, <b>Mch. No.</b> otomatis tampil di <b>Kop Surat atas</b> (tidak perlu dicentang di tabel).
+                                            <div class="text-muted mt-2" id="hcLeftColHint" style="font-size:0.75rem;">
+                                                <i class="fas fa-lightbulb text-warning"></i> Pilih kolom identitas transaksi yang ingin tampil di sisi kiri sebelum kolom parameter.
                                             </div>
                                         </div>
                                     </div>
@@ -538,40 +626,70 @@
                                 <div class="col-md-6">
                                     <div class="card h-100 border-success">
                                         <div class="card-header py-2 bg-success bg-opacity-10 fw-bold text-success small">
-                                            <i class="fas fa-arrow-right me-1"></i> 2B. Kolom Sistem Sebelah KANAN (Sesudah Check Item)
+                                            <i class="fas fa-arrow-right me-1"></i> 2B. Kolom Sistem Sebelah KANAN (Sesudah Parameter)
                                         </div>
                                         <div class="card-body py-2 bg-white">
                                             <div class="row g-2 small">
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-right-col" type="checkbox" value="operator" id="hcR_operator"><label class="form-check-label fw-semibold" for="hcR_operator">Operator (EMP ID)</label></div>
                                                 </div>
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="production">
+                                                    <div class="form-check"><input class="form-check-input hc-right-col" type="checkbox" value="operator_finish" id="hcR_operator_finish"><label class="form-check-label text-primary" for="hcR_operator_finish">Operator Finish (EMP ID)</label></div>
+                                                </div>
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-right-col" type="checkbox" value="checked" id="hcR_checked"><label class="form-check-label fw-semibold" for="hcR_checked">Checked (Approver / &check;)</label></div>
                                                 </div>
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-right-col" type="checkbox" value="status" id="hcR_status"><label class="form-check-label" for="hcR_status">Status Approval</label></div>
                                                 </div>
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-right-col" type="checkbox" value="time" id="hcR_time"><label class="form-check-label" for="hcR_time">Time (Jam Input)</label></div>
                                                 </div>
-                                                <div class="col-6">
+                                                <div class="col-6 hc-col-opt" data-cats="startup,production,foregoing">
                                                     <div class="form-check"><input class="form-check-input hc-right-col" type="checkbox" value="note" id="hcR_note"><label class="form-check-label" for="hcR_note">Note (Kolom Catatan)</label></div>
                                                 </div>
                                             </div>
-                                            <div class="text-muted mt-3" style="font-size:0.75rem;">
-                                                <i class="fas fa-check-circle text-success"></i> Rekomendasi standar pabrik (<code>FF-D2-006</code> &amp; <code>FF-CS-002</code>): centang <b>Operator</b> dan <b>Checked</b> di sebelah kanan.
+                                            <div class="text-muted mt-3" id="hcRightColHint" style="font-size:0.75rem;">
+                                                <i class="fas fa-check-circle text-success"></i> Centang kolom yang ingin ditampilkan di ujung kanan tabel (misalnya <b>Operator</b>, <b>Checked</b>, atau <b>Note</b>).
                                             </div>
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
-                            <!-- 3. PENGATURAN KODE HURUF, LEGENDA CONTENTS & TATA LETAK -->
-                            <div class="card border-secondary">
+                            <!-- 3. OPSI TAMBAHAN KHUSUS PRODUCTION / FOREGOING -->
+                            <div id="hcNonStartupDetailCard" class="card border-secondary d-none">
                                 <div class="card-header py-2 bg-white fw-bold small">
-                                    <i class="fas fa-sliders-h text-primary me-1"></i> 3. Pengaturan Kode Huruf, Kotak Legenda (<code>Contents :</code>) &amp; Tata Letak
+                                    <i class="fas fa-sliders-h text-primary me-1"></i> 3. Pengaturan Tambahan &amp; Proteksi Struktur Parameter
+                                </div>
+                                <div class="card-body bg-white py-2 small">
+                                    <div class="alert alert-success py-2 px-3 mb-2 small">
+                                        <i class="fas fa-shield-alt me-1"></i>
+                                        <b>Struktur Parameter Tetap Utuh 100%:</b> Seluruh header bertingkat, baris <b>Matriks 2D</b> (<code>X, Y, Z, &theta;</code> / <code>Sample 1, Sample 2</code>),
+                                        serta pengaturan <b>Lipat / Tumpuk Tabel</b> tetap dipertahankan di tengah tabel — hanya kolom sistem Kiri &amp; Kanan yang menyesuaikan pilihan Anda di atas.
+                                    </div>
+                                    <div class="row g-2 align-items-center">
+                                        <div class="col-md-4">
+                                            <label for="hcDayLangNonStartup" class="form-label fw-bold mb-1">Bahasa Kolom Day (jika dicentang):</label>
+                                            <select class="form-select form-select-sm" id="hcDayLangNonStartup">
+                                                <option value="id">Indonesia (Sen, Sel, Rab...)</option>
+                                                <option value="en">English (Mon, Tue, Wed...)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 3. PENGATURAN KODE HURUF, LEGENDA CONTENTS & TATA LETAK (KHUSUS STARTUP MENDATAR / BULANAN) -->
+                            <div id="hcStartupDetailCard" class="card border-secondary">
+                                <div class="card-header py-2 bg-white fw-bold small">
+                                    <i class="fas fa-sliders-h text-primary me-1"></i> 3. Pengaturan Kode Huruf, Kotak Legenda (<code>Contents :</code>) &amp; Tata Letak (Khusus Mendatar / Bulanan)
                                 </div>
                                 <div class="card-body bg-white py-3">
+                                    <div class="alert alert-light border py-2 px-3 mb-3 small text-muted">
+                                        <i class="fas fa-info-circle text-primary me-1"></i>
+                                        <b>Kegunaan bagian ini:</b> Jika parameter Startup Mendatar banyak/panjang, aktifkan <b>Kode Huruf (<code>A@</code>, <code>B@</code>, <code>C*</code>)</b> agar header kolom ringkas &amp; muat 1 halaman, lalu nyalakan <b>Kotak Legenda (<code>Contents :</code>)</b> agar kepanjangan tiap huruf + standar nilainya otomatis dicetak di samping atau bawah tabel.
+                                    </div>
                                     <div class="row g-3 small">
                                         <div class="col-md-6">
                                             <div class="form-check form-switch mb-2">
@@ -584,11 +702,11 @@
                                             </div>
                                         </div>
                                         <div class="col-md-3">
-                                            <label class="form-label fw-bold mb-1">Judul Grup Check Item:</label>
+                                            <label for="hcCheckItemHeader" class="form-label fw-bold mb-1">Judul Grup Check Item:</label>
                                             <input type="text" class="form-control form-control-sm" id="hcCheckItemHeader" value="Start Up Check Item" placeholder="Start Up Check Item">
                                         </div>
                                         <div class="col-md-3">
-                                            <label class="form-label fw-bold mb-1">Bahasa Kolom Day:</label>
+                                            <label for="hcDayLang" class="form-label fw-bold mb-1">Bahasa Kolom Day:</label>
                                             <select class="form-select form-select-sm" id="hcDayLang">
                                                 <option value="id">Indonesia (Sen, Sel, Rab...)</option>
                                                 <option value="en">English (Mon, Tue, Wed...)</option>
@@ -596,18 +714,18 @@
                                         </div>
 
                                         <div class="col-md-4">
-                                            <label class="form-label fw-bold mb-1">Judul Kotak Legenda:</label>
+                                            <label for="hcContentsTitle" class="form-label fw-bold mb-1">Judul Kotak Legenda:</label>
                                             <input type="text" class="form-control form-control-sm" id="hcContentsTitle" value="Contents :" placeholder="Contents : / Start up check item :">
                                         </div>
                                         <div class="col-md-4">
-                                            <label class="form-label fw-bold mb-1">Posisi Kotak Legenda:</label>
+                                            <label for="hcContentsPosition" class="form-label fw-bold mb-1">Posisi Kotak Legenda:</label>
                                             <select class="form-select form-select-sm" id="hcContentsPosition">
                                                 <option value="right">Samping Kanan Tabel (ala FF-D2-006)</option>
                                                 <option value="bottom">Di Bawah Tabel (ala FF-CS-002)</option>
                                             </select>
                                         </div>
                                         <div class="col-md-4">
-                                            <label class="form-label fw-bold mb-1">Keterangan Waktu (Kop Surat):</label>
+                                            <label for="hcTimeLabel" class="form-label fw-bold mb-1">Keterangan Waktu (Kop Surat):</label>
                                             <input type="text" class="form-control form-control-sm" id="hcTimeLabel" placeholder="Contoh: 1 kali / Shift atau 1 kali / Hari">
                                         </div>
 
@@ -625,7 +743,7 @@
                                         <!-- KHUSUS MONTHLY SHIFT -->
                                         <div class="col-md-6 d-none" id="hcMonthlyShiftOnly">
                                             <div class="p-2 border rounded bg-light">
-                                                <label class="form-label fw-bold mb-1">Batas Tanggal Blok Kiri (Split Bulan):</label>
+                                                <label for="hcSplitDay" class="form-label fw-bold mb-1">Batas Tanggal Blok Kiri (Split Bulan):</label>
                                                 <div class="input-group input-group-sm" style="max-width: 240px;">
                                                     <span class="input-group-text">Tgl 1 s/d</span>
                                                     <input type="number" class="form-control" id="hcSplitDay" min="10" max="25" value="16">
@@ -1575,10 +1693,10 @@ $(document).ready(function() {
                         $('#startupLayoutBar').removeClass('d-none');
                         $('#fbStartupLayoutSelect').val(kat);
                         $('#docTypeSelect').val(kat);
-                        updateHistoryConfigBadge(response.revision.history_config || null);
                     } else {
                         $('#startupLayoutBar').addClass('d-none');
                     }
+                    updateHistoryConfigBadge(response.revision.history_config || null, kat);
 
                     loadModelsForFormBuilder();
                 } else {
@@ -1636,6 +1754,71 @@ $(document).ready(function() {
         }
     }
 
+    function formatSingleLineParam(str, maxLen) {
+        let s = String(str || '').replace(/\r\n|\r/g, '\n');
+        let parts = s.split('\n').map(function(l) { return l.trim(); }).filter(Boolean);
+        let joined = parts.join(' / ');
+        if (maxLen && joined.length > maxLen) {
+            return joined.substring(0, maxLen - 1) + '…';
+        }
+        return joined;
+    }
+
+    function formatNodePreviewLabel(str) {
+        let s = String(str || '').replace(/\r\n|\r/g, '\n').trim();
+        if (!s) return 'Parameter Baru';
+        let lines = s.split('\n');
+        let firstNonEmpty = '';
+        for (let i = 0; i < lines.length; i++) {
+            if (lines[i].trim() !== '') {
+                firstNonEmpty = lines[i].trim();
+                break;
+            }
+        }
+        if (!firstNonEmpty) firstNonEmpty = 'Parameter Baru';
+        if (firstNonEmpty.length > 68) {
+            firstNonEmpty = firstNonEmpty.substring(0, 67) + '…';
+        }
+        if (lines.length >= 2) {
+            return firstNonEmpty + ' (+' + (lines.length - 1) + ' baris)';
+        }
+        return firstNonEmpty;
+    }
+
+    function autoResizeParamTextarea(el) {
+        if (!el) return;
+        let $el = $(el);
+        el.style.height = 'auto';
+        if (el.scrollHeight > 0) {
+            el.style.height = Math.max(31, el.scrollHeight) + 'px';
+        }
+        if ($el.hasClass('inp-node-name')) {
+            let val = String($el.val() || '').replace(/\r\n|\r/g, '\n');
+            let lineCount = val.trim() === '' ? 0 : val.split('\n').length;
+            let badge = $el.closest('.node-name-field-wrap').find('.badge-line-count').first();
+            if (badge.length) {
+                if (lineCount >= 2) {
+                    badge.text(lineCount + ' baris bertumpuk').removeClass('d-none');
+                } else {
+                    badge.addClass('d-none').text('');
+                }
+            }
+        }
+    }
+
+    function insertTextAtCursor(textareaEl, textToInsert) {
+        if (!textareaEl) return;
+        let start = textareaEl.selectionStart !== undefined ? textareaEl.selectionStart : textareaEl.value.length;
+        let end   = textareaEl.selectionEnd !== undefined ? textareaEl.selectionEnd : textareaEl.value.length;
+        let val   = textareaEl.value || '';
+        textareaEl.value = val.substring(0, start) + textToInsert + val.substring(end);
+        let nextPos = start + textToInsert.length;
+        textareaEl.selectionStart = nextPos;
+        textareaEl.selectionEnd   = nextPos;
+        textareaEl.focus();
+        $(textareaEl).trigger('input');
+    }
+
     function getExistingTablesSummary() {
         let map = {};
         let maxIdx = 0;
@@ -1656,9 +1839,10 @@ $(document).ready(function() {
                 let nonGridKids = (n.children || []).filter(function(c) { return !c.posisi_grid; });
                 let gridKids    = (n.children || []).filter(function(c) { return !!c.posisi_grid; });
                 let hasColDb    = !!(n.kolom_db && String(n.kolom_db).trim() !== '');
-                let fullPath    = prefix ? (prefix + ' -> ' + n.nama_parameter) : n.nama_parameter;
+                let singleName  = formatSingleLineParam(n.nama_parameter || 'Parameter', 60);
+                let fullPath    = prefix ? (prefix + ' -> ' + singleName) : singleName;
                 if (!hasColDb && gridKids.length === 0) {
-                    outArr.push({ id: parseInt(n.id, 10), name: n.nama_parameter, path: fullPath });
+                    outArr.push({ id: parseInt(n.id, 10), name: singleName, path: fullPath });
                 }
                 if (nonGridKids.length > 0) {
                     collectGroups(nonGridKids, fullPath, outArr);
@@ -1672,7 +1856,7 @@ $(document).ready(function() {
             if (!map[tIdx]) {
                 map[tIdx] = {
                     tableIndex: tIdx,
-                    name: rootNode.nama_parameter || ('Bagian ' + tIdx),
+                    name: formatSingleLineParam(rootNode.nama_parameter, 45) || ('Bagian ' + tIdx),
                     roots: [],
                     gridRowsSet: new Set()
                 };
@@ -1766,7 +1950,8 @@ $(document).ready(function() {
                 let nTbl = rootTblIdx || parseInt(n.table_index, 10) || 1;
                 if (filterTblNum > 0 && nTbl !== filterTblNum) return;
 
-                let fullPath = prefix ? (prefix + ' -> ' + n.nama_parameter) : n.nama_parameter;
+                let singleLabel = formatSingleLineParam(n.nama_parameter || 'Parameter', 60);
+                let fullPath = prefix ? (prefix + ' -> ' + singleLabel) : singleLabel;
                 let opt = $('<option>').val(String(n.id)).text(fullPath);
                 if (String(n.id) === String(selectedParentId)) {
                     opt.prop('selected', true);
@@ -1818,7 +2003,7 @@ $(document).ready(function() {
         function walk(nodes, prefix) {
             (nodes || []).forEach(function(n) {
                 if (excludeId && String(n.id) === excludeId) return;
-                let curName = (n.nama_parameter || '').trim();
+                let curName = formatSingleLineParam(n.nama_parameter || '', 50);
                 let fullPath = prefix ? (prefix + ' ➔ ' + curName) : curName;
 
                 let hasGridKids = (Array.isArray(n.children) && n.children.length > 0 && n.children[0].posisi_grid);
@@ -2061,14 +2246,17 @@ $(document).ready(function() {
         let cells = Array.isArray(rowObj.children) ? rowObj.children : [];
 
         let card = $('<div class="border rounded bg-white p-2 mb-2 sm-data-row" data-row-id="' + smEscAttr(rId) + '">' +
-            '<div class="row g-2 align-items-center">' +
-                '<div class="col-md-5"><input type="text" class="form-control form-control-sm inp-sm-row-name fw-semibold" placeholder="Nama Baris (Cth: SEARCH HEIGHT / POWER / Holder 1)" value="' + smEscAttr(rName) + '"></div>' +
-                '<div class="col-md-3"><input type="text" class="form-control form-control-sm inp-sm-row-std" placeholder="Ket. Standar / Unit (Opsional)" value="' + smEscAttr(rStd) + '"></div>' +
+            '<div class="row g-2 align-items-start">' +
+                '<div class="col-md-5"><textarea rows="1" class="form-control form-control-sm inp-sm-row-name param-multiline-input fw-semibold" style="resize:vertical; overflow:hidden; line-height:1.35;" placeholder="Nama Baris (Enter untuk multi-baris)"></textarea></div>' +
+                '<div class="col-md-3"><textarea rows="1" class="form-control form-control-sm inp-sm-row-std param-multiline-input" style="resize:vertical; overflow:hidden; line-height:1.35;" placeholder="Ket. Standar / Unit (Opsional)"></textarea></div>' +
                 '<div class="col-md-3"><button type="button" class="btn btn-sm btn-outline-secondary w-100 btn-sm-toggle-cells"><i class="fas fa-sliders-h"></i> Min/Max (' + columns.length + ' Sel)</button></div>' +
                 '<div class="col-md-1 text-end"><button type="button" class="btn btn-sm btn-outline-danger btn-sm-del-row" title="Hapus Baris"><i class="fas fa-trash-alt"></i></button></div>' +
             '</div>' +
             '<div class="sm-row-cells-panel mt-2 p-2 bg-light border rounded d-none">' + renderSmRowCellsGridHtml(columns, cells) + '</div>' +
         '</div>');
+
+        card.find('.inp-sm-row-name').val(rName);
+        card.find('.inp-sm-row-std').val(rStd);
 
         return card;
     }
@@ -2090,6 +2278,105 @@ $(document).ready(function() {
             });
             rCard.find('.btn-sm-toggle-cells').html('<i class="fas fa-sliders-h"></i> Min/Max (' + cols.length + ' Sel)');
             rCard.find('.sm-row-cells-panel').html(renderSmRowCellsGridHtml(cols, existingCells));
+        });
+    }
+
+    const MR_QUICK_PRESETS = {
+        num_12: {
+            label_mode: 'inline',
+            header_label: '',
+            rows: ['1.', '2.']
+        },
+        num_34: {
+            label_mode: 'inline',
+            header_label: '',
+            rows: ['3.', '4.']
+        },
+        vis_peel: {
+            label_mode: 'left_col',
+            header_label: 'Check',
+            rows: ['Visual Insp', 'Peel Test']
+        },
+        xyrs_inline: {
+            label_mode: 'inline',
+            header_label: '',
+            rows: ['X.', 'Y.', 'r.', 's.']
+        },
+        xyzq_left: {
+            label_mode: 'left_col',
+            header_label: 'Pos',
+            rows: ['X', 'Y', 'Z', 'θ']
+        },
+        sample_12: {
+            label_mode: 'left_col',
+            header_label: 'Sample',
+            rows: ['Sample 1', 'Sample 2']
+        }
+    };
+
+    function detectTableGridPreset(tableIndex) {
+        let targetIdx = parseInt(tableIndex) || 1;
+        let tree = window.currentTreeParams || [];
+        let found = null;
+        function walk(nodes) {
+            if (!Array.isArray(nodes) || found) return;
+            for (let i = 0; i < nodes.length; i++) {
+                let n = nodes[i];
+                let tIdx = parseInt(n.table_index || 1);
+                if (tIdx !== targetIdx) continue;
+                if (Array.isArray(n.children) && n.children.length > 0 && n.children[0].posisi_grid) {
+                    let firstStd = String(n.children[0].standar_nilai || '').trim();
+                    let isInline = (firstStd === '__INLINE__');
+                    let rows = [];
+                    n.children.forEach(function(ch) {
+                        if (ch.posisi_grid) rows.push(String(ch.posisi_grid));
+                    });
+                    if (rows.length > 0) {
+                        found = {
+                            label_mode: isInline ? 'inline' : 'left_col',
+                            header_label: isInline ? '' : (firstStd || 'Pos'),
+                            rows: rows
+                        };
+                        return;
+                    }
+                } else if (Array.isArray(n.children) && n.children.length > 0) {
+                    walk(n.children);
+                }
+            }
+        }
+        walk(tree);
+        return found;
+    }
+
+    function createMrRowHtml(rowObj) {
+        rowObj = rowObj || {};
+        let rId  = rowObj.id || '';
+        let rLbl = rowObj.label || '';
+        let rDb  = rowObj.kolom_db || '';
+        return '<div class="row g-1 align-items-center mb-1 mr-row-item" data-row-id="' + smEscAttr(rId) + '">' +
+            '<div class="col-md-6">' +
+                '<input type="text" class="form-control form-control-sm inp-mr-label fw-semibold" placeholder="Label baris, cth: 1. / Visual Insp / X." value="' + smEscAttr(rLbl) + '">' +
+            '</div>' +
+            '<div class="col-md-4">' +
+                '<input type="text" class="form-control form-control-sm font-monospace inp-mr-kolomdb" placeholder="Auto (parXXX)" value="' + smEscAttr(rDb) + '">' +
+            '</div>' +
+            '<div class="col-md-2 text-end">' +
+                '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 btn-mr-del-row" title="Hapus Baris"><i class="fas fa-times"></i></button>' +
+            '</div>' +
+        '</div>';
+    }
+
+    function applyMrPresetToBox(mrBox, preset) {
+        if (!preset || !Array.isArray(preset.rows)) return;
+        let lblMode = (preset.label_mode === 'inline') ? 'inline' : 'left_col';
+        mrBox.find('.sel-mr-label-mode').val(lblMode);
+        mrBox.find('.wrap-mr-header-label').toggleClass('d-none', lblMode === 'inline');
+        if (lblMode !== 'inline') {
+            mrBox.find('.inp-mr-header-label').val(preset.header_label || 'Pos');
+        }
+        let cont = mrBox.find('.mr-rows-container').empty();
+        preset.rows.forEach(function(lbl) {
+            cont.append(createMrRowHtml({ id: '', label: lbl, kolom_db: '' }));
         });
     }
 
@@ -2123,6 +2410,13 @@ $(document).ready(function() {
         let isSubMatrix    = !!(matrixCfg && Array.isArray(matrixCfg.columns) && matrixCfg.columns.length > 0);
         let isStartupVert  = !!(window.currentRevision && window.currentRevision.kategori_form === 'startup');
         let showSubMatOpt  = (level === 1 && (isStartupVert || isSubMatrix));
+        let showMultiRowOpt = !isStartupVert;
+
+        let mrCellsInit    = Array.isArray(nodeData.multi_row_cells) ? nodeData.multi_row_cells : [];
+        let rowMode        = (nodeData.row_mode === 'multi' || nodeData.is_grid_column || mrCellsInit.length > 0) ? 'multi' : 'single';
+        let mrLabelMode    = nodeData.multi_row_label_mode || 'left_col';
+        let mrHeaderLabel  = (nodeData.multi_row_header_label !== undefined && nodeData.multi_row_header_label !== null) ? nodeData.multi_row_header_label : 'Pos';
+        let tableGridPreset = showMultiRowOpt ? detectTableGridPreset(tableIndex) : null;
 
         let badgeColors = ['primary', 'success', 'warning text-dark', 'info text-dark', 'danger', 'dark'];
         let badgeColor  = badgeColors[(level - 1) % badgeColors.length];
@@ -2145,7 +2439,7 @@ $(document).ready(function() {
             <div class="card-header py-2 bg-white d-flex justify-content-between align-items-center">
                 <div>
                     <span class="badge bg-${badgeColor} me-2">Tingkat ${level}</span>
-                    <strong class="node-header-preview">${namaParam ? namaParam : 'Parameter Baru'}</strong>
+                    <strong class="node-header-preview">Parameter Baru</strong>
                     ${dbBadgeHtml}
                 </div>
                 <div class="d-flex gap-2">
@@ -2157,10 +2451,17 @@ $(document).ready(function() {
             </div>
 
             <div class="card-body py-3">
-                <div class="row g-2 mb-2">
-                    <div class="${level === 1 ? 'col-md-5' : 'col-md-10'}">
-                        <label class="form-label fw-bold small mb-1">Nama Kolom / Parameter (Tingkat ${level}) <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control form-control-sm inp-node-name" placeholder="Contoh: Quantity / @ Transfer Air Pressure / In / Out" value="${namaParam}" required>
+                <div class="row g-2 mb-2 align-items-start">
+                    <div class="${level === 1 ? 'col-md-5' : 'col-md-10'} node-name-field-wrap">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                            <label class="form-label fw-bold small mb-0">Nama Kolom / Parameter (Tingkat ${level}) *</label>
+                            <div class="d-flex align-items-center gap-1">
+                                <span class="badge bg-info text-dark badge-line-count d-none" style="font-size:10px;"></span>
+                                <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1 btn-insert-newline" style="font-size:11px;" title="Tambah baris baru di bawah (sama dengan tombol Enter)">+ Baris</button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 btn-insert-blankline" style="font-size:11px;" title="Tambah jarak baris kosong (untuk Note / Keterangan bertumpuk)">+ Spasi Baris</button>
+                            </div>
+                        </div>
+                        <textarea rows="1" class="form-control form-control-sm inp-node-name param-multiline-input" style="resize:vertical; overflow:hidden; line-height:1.4;" placeholder="Ketik nama parameter... Tekan Enter untuk membuat teks bertumpuk (multi-baris)" required></textarea>
                     </div>
                     ${level === 1 ? `
                     <div class="col-md-5">
@@ -2283,6 +2584,61 @@ $(document).ready(function() {
                 </div>
 
                 <div class="node-leaf-settings p-3 rounded bg-light border">
+                    ${showMultiRowOpt ? `
+                    <div class="p-2 mb-2 rounded border box-rowmode-bar ${isHeaderOnly ? 'd-none' : ''}" style="background:#f5f0ff; border-color:#c9b8f5 !important;">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-5">
+                                <label class="form-label fw-bold small mb-1" style="color:#4b2991;">
+                                    <i class="fas fa-layer-group me-1"></i> Pola Baris Kolom Ini
+                                </label>
+                                <select class="form-select form-select-sm sel-node-row-mode fw-semibold">
+                                    <option value="single" ${rowMode !== 'multi' ? 'selected' : ''}>1 Baris Biasa (Standar — 1 sel per transaksi)</option>
+                                    <option value="multi" ${rowMode === 'multi' ? 'selected' : ''}>Multi-Baris / Matriks (Ala Foregoing: 1./2., X/Y/r/s, Visual Insp/Peel Test)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-7">
+                                <div class="small text-muted" style="line-height:1.35;">
+                                    Pilih <b>Multi-Baris</b> jika kolom ini bertingkat beberapa baris dalam 1 transaksi (bisa dicampur dengan kolom 1-baris biasa di tabel yang sama — tinggi baris otomatis sejajar!).
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="box-multirow-config mt-2 pt-2 border-top ${rowMode === 'multi' ? '' : 'd-none'}" style="border-color:#d8ccf7 !important;">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2">
+                                <div class="small fw-bold" style="color:#4b2991;"><i class="fas fa-bolt me-1"></i> Preset Cepat:</div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    ${tableGridPreset ? `<button type="button" class="btn btn-xs btn-success py-0 px-2 btn-mr-apply-table-preset" title="Samakan persis dengan pola baris kolom Multi-Baris yang sudah ada di tabel ini"><i class="fas fa-copy me-1"></i>Ikuti Tabel Ini (${smEscAttr(tableGridPreset.rows.join(', '))})</button>` : ''}
+                                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-mr-apply-preset" data-preset="num_12">1., 2. (Inline)</button>
+                                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-mr-apply-preset" data-preset="num_34">3., 4. (Inline)</button>
+                                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-mr-apply-preset" data-preset="vis_peel">Visual Insp / Peel Test</button>
+                                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-mr-apply-preset" data-preset="xyrs_inline">X., Y., r., s. (Inline)</button>
+                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 btn-mr-apply-preset" data-preset="xyzq_left">X, Y, Z, θ (Label Kiri)</button>
+                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 btn-mr-apply-preset" data-preset="sample_12">Sample 1, 2 (Label Kiri)</button>
+                                </div>
+                            </div>
+
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-7">
+                                    <label class="form-label fw-bold small mb-1">Posisi Label Baris</label>
+                                    <select class="form-select form-select-sm sel-mr-label-mode">
+                                        <option value="inline" ${mrLabelMode === 'inline' ? 'selected' : ''}>Di Dalam Sel / Inline (Cth: 1. [input] / 2. [input], X. / Y. / r. / s.) — Tanpa kolom ekstra</option>
+                                        <option value="left_col" ${mrLabelMode !== 'inline' ? 'selected' : ''}>Kolom Label Kiri Terpisah (Cth: Visual Insp / Peel Test atau Pos: X, Y, Z, θ)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-5 wrap-mr-header-label ${mrLabelMode === 'inline' ? 'd-none' : ''}">
+                                    <label class="form-label fw-bold small mb-1">Judul Kolom Label Kiri</label>
+                                    <input type="text" class="form-control form-control-sm inp-mr-header-label" placeholder="Cth: Pos, Sample, Check" value="${smEscAttr(mrHeaderLabel)}">
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <div class="small fw-bold text-dark"><i class="fas fa-list-ol text-primary me-1"></i> Daftar Sub-Baris &amp; Kode Kolom DB (Kosongkan kode agar Auto parXXX):</div>
+                                <button type="button" class="btn btn-xs btn-primary py-0 px-2 btn-mr-add-row"><i class="fas fa-plus"></i> Tambah Baris</button>
+                            </div>
+                            <div class="mr-rows-container"></div>
+                        </div>
+                    </div>` : ''}
+
                     <div class="row g-2 align-items-center mb-2">
                         <div class="col-md-4">
                             <label class="form-label fw-bold small mb-1">Bentuk Isian Operator</label>
@@ -2300,11 +2656,12 @@ $(document).ready(function() {
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-bold small mb-1">Isi Teks Statis / Keterangan Standar</label>
-                            <input type="text" class="form-control form-control-sm inp-node-standar" placeholder="Contoh: 7 ~ 10V / Measure Voltage" value="${standarNilai}">
+                            <textarea rows="1" class="form-control form-control-sm inp-node-standar param-multiline-input" style="resize:vertical; overflow:hidden; line-height:1.4;" placeholder="Contoh: 7 ~ 10V / Measure Voltage (Enter untuk multi-baris)"></textarea>
                         </div>
-                        <div class="col-md-2">
+                        <div class="col-md-2 wrap-single-kolomdb">
                             <label class="form-label fw-bold small mb-1" title="Kosongkan agar sistem memilih slot parXXX kosong secara otomatis">Kode Kolom DB</label>
-                            <input type="text" class="form-control form-control-sm font-monospace inp-node-kolomdb" placeholder="Auto (parXXX)" value="${kolomDb}">
+                            <input type="text" class="form-control form-control-sm font-monospace inp-node-kolomdb ${rowMode === 'multi' ? 'd-none' : ''}" placeholder="Auto (parXXX)" value="${kolomDb}">
+                            <div class="small text-muted fst-italic mr-kolomdb-hint ${rowMode === 'multi' ? '' : 'd-none'}" style="font-size:11px;">Diatur per baris di atas</div>
                         </div>
                         <div class="col-md-2 pt-2">
                             <div class="form-check mb-1">
@@ -2433,6 +2790,15 @@ $(document).ready(function() {
 
         let card = $(cardHtml);
 
+        // Isi nilai nama & standar via .val() agar aman untuk karakter kutip dan teks bertumpuk (\n)
+        let inpNameEl = card.find('.inp-node-name').first();
+        let inpStdEl  = card.find('.inp-node-standar').first();
+        inpNameEl.val(namaParam);
+        inpStdEl.val(standarNilai);
+        card.children('.card-header').find('.node-header-preview').text(formatNodePreviewLabel(namaParam));
+        autoResizeParamTextarea(inpNameEl[0]);
+        autoResizeParamTextarea(inpStdEl[0]);
+
         // Isi daftar parameter untuk fitur Target Evaluasi Auto-Judgment
         let evalBox = card.find('.box-auto-judgment-extra').first();
         let evalChecklist = evalBox.find('.eval-checklist-container').first();
@@ -2475,6 +2841,21 @@ $(document).ready(function() {
             dynContainer.append(createDynamicStdRowHtml('350 um', '350', 2.8));
             dynContainer.append(createDynamicStdRowHtml('450 um', '450', 3.6));
             dynContainer.append(createDynamicStdRowHtml('850 um', '850', 8.7));
+        }
+
+        let mrRowsCont = card.find('.mr-rows-container').first();
+        if (mrRowsCont.length > 0) {
+            if (mrCellsInit.length > 0) {
+                mrCellsInit.forEach(function(rc) {
+                    mrRowsCont.append(createMrRowHtml(rc));
+                });
+            } else {
+                mrRowsCont.append(createMrRowHtml({ label: '1.', kolom_db: '' }));
+                mrRowsCont.append(createMrRowHtml({ label: '2.', kolom_db: '' }));
+            }
+            if (tableGridPreset) {
+                card.find('.btn-mr-apply-table-preset').first().data('tablePreset', tableGridPreset);
+            }
         }
 
         let childrenContainer = card.find('.node-children-container').first();
@@ -2551,9 +2932,57 @@ $(document).ready(function() {
         }
     }
 
+    // Event handlers untuk Mode Multi-Baris Per-Parameter
+    $(document).on('change', '.sel-node-row-mode', function() {
+        let leaf = $(this).closest('.node-leaf-settings');
+        let isMulti = ($(this).val() === 'multi');
+        leaf.find('.box-multirow-config').first().toggleClass('d-none', !isMulti);
+        leaf.find('.inp-node-kolomdb').first().toggleClass('d-none', isMulti);
+        leaf.find('.mr-kolomdb-hint').first().toggleClass('d-none', !isMulti);
+    });
+
+    $(document).on('change', '.sel-mr-label-mode', function() {
+        let mrBox = $(this).closest('.box-multirow-config');
+        let isInline = ($(this).val() === 'inline');
+        mrBox.find('.wrap-mr-header-label').first().toggleClass('d-none', isInline);
+    });
+
+    $(document).on('click', '.btn-mr-apply-preset', function() {
+        let key = $(this).data('preset');
+        let preset = MR_QUICK_PRESETS[key];
+        if (!preset) return;
+        applyMrPresetToBox($(this).closest('.box-multirow-config'), preset);
+    });
+
+    $(document).on('click', '.btn-mr-apply-table-preset', function() {
+        let preset = $(this).data('tablePreset');
+        if (!preset) return;
+        applyMrPresetToBox($(this).closest('.box-multirow-config'), preset);
+    });
+
+    $(document).on('click', '.btn-mr-add-row', function() {
+        let mrBox = $(this).closest('.box-multirow-config');
+        let cont = mrBox.find('.mr-rows-container').first();
+        let nextNum = cont.find('.mr-row-item').length + 1;
+        cont.append(createMrRowHtml({ id: '', label: nextNum + '.', kolom_db: '' }));
+    });
+
+    $(document).on('click', '.btn-mr-del-row', function() {
+        let cont = $(this).closest('.mr-rows-container');
+        if (cont.find('.mr-row-item').length <= 1) {
+            alert('Minimal harus ada 1 baris pada mode Multi-Baris.');
+            return;
+        }
+        $(this).closest('.mr-row-item').remove();
+    });
+
     // Event handlers untuk Sub-Matriks Designer
     $(document).on('change', '.chk-node-submatrix', function() {
-        syncCardMode($(this).closest('.tree-node-card'));
+        let card = $(this).closest('.tree-node-card');
+        syncCardMode(card);
+        card.find('.param-multiline-input').each(function() {
+            autoResizeParamTextarea(this);
+        });
     });
 
     $(document).on('click', '.btn-sm-apply-tpl', function() {
@@ -2642,9 +3071,29 @@ $(document).ready(function() {
         });
     });
 
+    $(document).on('input', '.param-multiline-input', function() {
+        autoResizeParamTextarea(this);
+    });
+
     $(document).on('input', '.inp-node-name', function() {
-        let val = $(this).val().trim();
-        $(this).closest('.tree-node-card').children('.card-header').find('.node-header-preview').text(val || 'Parameter Baru');
+        let val = $(this).val();
+        $(this).closest('.tree-node-card').children('.card-header').find('.node-header-preview').text(formatNodePreviewLabel(val));
+    });
+
+    $(document).on('click', '.btn-insert-newline', function() {
+        let ta = $(this).closest('.node-name-field-wrap').find('.inp-node-name').first()[0];
+        insertTextAtCursor(ta, '\n');
+    });
+
+    $(document).on('click', '.btn-insert-blankline', function() {
+        let ta = $(this).closest('.node-name-field-wrap').find('.inp-node-name').first()[0];
+        insertTextAtCursor(ta, '\n\n');
+    });
+
+    $('#modalForm').on('shown.bs.modal', function() {
+        $(this).find('.param-multiline-input').each(function() {
+            autoResizeParamTextarea(this);
+        });
     });
 
     $(document).on('change', '.sel-node-tipe', function() {
@@ -2655,6 +3104,7 @@ $(document).ready(function() {
         leaf.children('.box-number-extra').toggleClass('d-none', val !== 'number');
         leaf.children('.box-dropdown-custom-extra').toggleClass('d-none', val !== 'dropdown_custom');
         leaf.children('.box-auto-judgment-extra').toggleClass('d-none', val !== 'auto_judgment');
+        leaf.children('.box-rowmode-bar').toggleClass('d-none', val === 'header_only');
 
         if (val === 'auto_judgment') {
             leaf.find('.chk-node-readonly').prop('checked', true);
@@ -2747,9 +3197,34 @@ $(document).ready(function() {
         let parentLevel = parseInt(parentCard.attr('data-level')) || 1;
         let parentTableIndex = parseInt(parentCard.attr('data-table-index')) || 1;
         let childrenContainer = parentCard.children('.card-body').children('.node-children-container');
-        let nextOrder = childrenContainer.children('.tree-node-card').length + 1;
+        let existingSubs = childrenContainer.children('.tree-node-card');
+        let nextOrder = existingSubs.length + 1;
 
-        let newChildCard = createNodeCard({ urutan: nextOrder, tipe_input: 'number', table_index: parentTableIndex }, parentLevel + 1, false);
+        let newCfg = { urutan: nextOrder, tipe_input: 'number', table_index: parentTableIndex };
+        // Jika saudara sebelumnya di grup yang sama adalah kolom Multi-Baris, salin pola barisnya (tanpa id & kolom_db) agar hemat klik!
+        if (existingSubs.length > 0) {
+            let prevCard = existingSubs.last();
+            let prevSubCount = prevCard.children('.card-body').children('.node-children-container').children('.tree-node-card').length;
+            if (prevSubCount === 0) {
+                let prevLeaf = prevCard.children('.card-body').children('.node-leaf-settings');
+                let prevMode = prevLeaf.find('.sel-node-row-mode').first().val();
+                let prevTipe = prevLeaf.find('.sel-node-tipe').first().val();
+                if (prevTipe) newCfg.tipe_input = prevTipe;
+                if (prevMode === 'multi') {
+                    newCfg.row_mode = 'multi';
+                    newCfg.multi_row_label_mode = prevLeaf.find('.sel-mr-label-mode').first().val() || 'left_col';
+                    newCfg.multi_row_header_label = (prevLeaf.find('.inp-mr-header-label').first().val() || '').trim();
+                    let copiedRows = [];
+                    prevLeaf.find('.mr-rows-container .mr-row-item').each(function() {
+                        let rLbl = ($(this).find('.inp-mr-label').val() || '').trim();
+                        if (rLbl !== '') copiedRows.push({ id: '', label: rLbl, kolom_db: '' });
+                    });
+                    if (copiedRows.length > 0) newCfg.multi_row_cells = copiedRows;
+                }
+            }
+        }
+
+        let newChildCard = createNodeCard(newCfg, parentLevel + 1, false);
         childrenContainer.append(newChildCard);
         syncCardMode(parentCard);
     });
@@ -2875,8 +3350,38 @@ $(document).ready(function() {
         let jenisElemen   = (hasChildren || selTipe === 'header_only') ? 'header' : 'input';
         let tipeInput     = hasChildren ? null : selTipe;
         let standarNilai  = leafSettings.find('.inp-node-standar').first().val().trim();
+        let rowModeSel    = leafSettings.find('.sel-node-row-mode').first();
+        let rowMode       = null;
+        let mrLabelMode   = null;
+        let mrHeaderLabel = null;
+        let mrCells       = null;
+
+        if (!hasChildren && jenisElemen === 'input' && rowModeSel.length > 0) {
+            rowMode = rowModeSel.val() === 'multi' ? 'multi' : 'single';
+            if (rowMode === 'multi') {
+                mrLabelMode   = leafSettings.find('.sel-mr-label-mode').first().val() === 'inline' ? 'inline' : 'left_col';
+                mrHeaderLabel = (leafSettings.find('.inp-mr-header-label').first().val() || '').trim();
+                mrCells = [];
+                leafSettings.find('.mr-rows-container .mr-row-item').each(function(idx) {
+                    let rLbl = ($(this).find('.inp-mr-label').val() || '').trim();
+                    let rDb  = ($(this).find('.inp-mr-kolomdb').val() || '').trim();
+                    let rId  = $(this).attr('data-row-id') || null;
+                    if (rLbl !== '') {
+                        mrCells.push({
+                            id: rId ? parseInt(rId) : null,
+                            label: rLbl,
+                            kolom_db: rDb !== '' ? rDb : null
+                        });
+                    }
+                });
+                if (mrCells.length === 0) {
+                    mrCells.push({ id: null, label: '1.', kolom_db: null });
+                }
+            }
+        }
+
         let manualKolomDb = (leafSettings.find('.inp-node-kolomdb').first().val() || '').trim();
-        if (jenisElemen === 'input') {
+        if (jenisElemen === 'input' && rowMode !== 'multi') {
             kolomDb = manualKolomDb !== '' ? manualKolomDb : null;
         } else {
             kolomDb = null;
@@ -2946,6 +3451,10 @@ $(document).ready(function() {
             step_value: stepValue,
             rentang_ganda: rentangGanda,
             target_evaluasi: targetEvaluasi,
+            row_mode: rowMode,
+            multi_row_label_mode: mrLabelMode,
+            multi_row_header_label: mrHeaderLabel,
+            multi_row_cells: mrCells,
             children: childrenData
         };
     }
@@ -2976,7 +3485,7 @@ $(document).ready(function() {
         populateCleanParentDropdown([], parentId, tableIndex);
         $('#boxPindahInduk').addClass('d-none');
 
-        $('#lblNamaInduk').text(parentName);
+        $('#lblNamaInduk').text(formatSingleLineParam(parentName, 80));
         $('#infoIndukBox').removeClass('d-none');
 
         $('#treeBuilderRoot').empty().append(createNodeCard({ urutan: 1, tipe_input: 'number', table_index: tableIndex }, 1, true));
@@ -3434,69 +3943,302 @@ $(document).ready(function() {
     });
 
     // ==========================================================
-    // PENGATURAN TEMPLATE & KOLOM SISTEM HISTORY (OPSI 2)
+    // PENGATURAN TEMPLATE & KOLOM SISTEM HISTORY (STARTUP MENURUN, STARTUP MENDATAR, PRODUCTION, FOREGOING)
     // ==========================================================
-    const HC_PRESETS = {
-        default: {
-            template_mode: 'default',
-            left_cols: ['no', 'date', 'machno', 'shift_group', 'operator', 'status'],
-            right_cols: [],
-            use_letter_codes: false,
-            show_contents_box: false,
-            contents_title: 'Contents :',
-            contents_position: 'bottom',
-            split_day: 16,
-            two_months_side_by_side: false,
-            day_lang: 'id',
-            check_item_header: 'Start Up Check Item',
-            time_label: ''
+    const HC_VERTICAL_MODES   = ['vertical_standard', 'vertical_full', 'vertical_compact', 'vertical_custom'];
+    const HC_HORIZONTAL_MODES = ['monthly_1x', 'monthly_shift', 'horizontal_custom'];
+    let hcActiveCategory      = 'startup_vertical';
+
+    function getHcCategoryGroup(rawKat) {
+        let k = String(rawKat || '').toLowerCase().trim();
+        if (k === 'production') return 'production';
+        if (k === 'foregoing') return 'foregoing';
+        if (k === 'startup_horizontal') return 'startup_horizontal';
+        return 'startup_vertical';
+    }
+
+    function isHcStartupForm(rawKat) {
+        let k = String(rawKat || '').toLowerCase().trim();
+        return (k === 'startup' || k === 'startup_horizontal' || k === 'startup_vertical');
+    }
+
+    function getCurrentRawKategori() {
+        return String((window.currentRevision && window.currentRevision.kategori_form) ? window.currentRevision.kategori_form : ($('#docTypeSelect').val() || 'startup')).toLowerCase().trim();
+    }
+
+    function getCurrentHcCategoryGroup() {
+        let rawKat = getCurrentRawKategori();
+        if (!isHcStartupForm(rawKat)) {
+            return getHcCategoryGroup(rawKat);
+        }
+        return (hcActiveCategory === 'startup_horizontal') ? 'startup_horizontal' : 'startup_vertical';
+    }
+
+    const HC_CATEGORY_META = {
+        startup_vertical: {
+            label: 'Startup Menurun',
+            badgeText: 'KATEGORI: STARTUP MENURUN',
+            badgeCls: 'bg-info text-dark',
+            isVertical: true,
+            leftHint: '',
+            rightHint: '',
+            cards: [
+                {
+                    mode: 'default',
+                    title: 'Default Menurun (Standar)',
+                    titleCls: 'text-dark',
+                    desc: 'Standar vertikal 7 hari: Tanggal di atas, parameter turun ke bawah, <b>Operator, Checked, &amp; Note #</b> di bawah.'
+                },
+                {
+                    mode: 'vertical_full',
+                    title: 'Menurun Lengkap (+ Status &amp; Jam)',
+                    titleCls: 'text-primary',
+                    desc: 'Pola <b>Burn In / Die Bonding</b>: Tanggal + Hari di atas; <b>Operator, Checked, Status Approval, Time, &amp; Note #</b> di bawah.'
+                },
+                {
+                    mode: 'vertical_compact',
+                    title: 'Menurun Ringkas (Operator &amp; Note)',
+                    titleCls: 'text-success',
+                    desc: 'Hemat tinggi halaman (tanpa Checked/Status/Time), hanya menampilkan baris <b>Operator</b> &amp; <b>Note #</b> di bawah.'
+                },
+                {
+                    mode: 'vertical_custom',
+                    title: 'Custom Baris Menurun',
+                    titleCls: 'text-dark',
+                    desc: 'Bebas pilih baris info atas (<b>Hari, Shift/Group, Mch. No., Model, Lot No.</b>) &amp; baris footer bawah.'
+                }
+            ],
+            presets: {
+                default: {
+                    template_mode: 'default',
+                    vertical_header_rows: ['date'],
+                    vertical_footer_rows: ['operator', 'checked', 'note'],
+                    check_item_header: 'Start Up Check Item',
+                    vertical_result_header: 'Hasil Start Up Check',
+                    day_lang: 'id'
+                },
+                vertical_standard: {
+                    template_mode: 'vertical_standard',
+                    vertical_header_rows: ['date'],
+                    vertical_footer_rows: ['operator', 'checked', 'note'],
+                    check_item_header: 'Start Up Check Item',
+                    vertical_result_header: 'Hasil Start Up Check',
+                    day_lang: 'id'
+                },
+                vertical_full: {
+                    template_mode: 'vertical_full',
+                    vertical_header_rows: ['date', 'day'],
+                    vertical_footer_rows: ['operator', 'checked', 'status', 'time', 'note'],
+                    check_item_header: 'Start Up Check Item',
+                    vertical_result_header: 'Hasil Start Up Check',
+                    day_lang: 'id'
+                },
+                vertical_compact: {
+                    template_mode: 'vertical_compact',
+                    vertical_header_rows: ['date'],
+                    vertical_footer_rows: ['operator', 'note'],
+                    check_item_header: 'Start Up Check Item',
+                    vertical_result_header: 'Hasil Start Up Check',
+                    day_lang: 'id'
+                },
+                vertical_custom: {
+                    template_mode: 'vertical_custom',
+                    vertical_header_rows: ['date', 'day'],
+                    vertical_footer_rows: ['operator', 'checked', 'note'],
+                    check_item_header: 'Start Up Check Item',
+                    vertical_result_header: 'Hasil Start Up Check',
+                    day_lang: 'id'
+                }
+            }
         },
-        monthly_1x: {
-            template_mode: 'monthly_1x',
-            left_cols: ['date', 'day'],
-            right_cols: ['operator', 'checked'],
-            use_letter_codes: true,
-            show_contents_box: true,
-            contents_title: 'Contents :',
-            contents_position: 'right',
-            split_day: 16,
-            two_months_side_by_side: true,
-            day_lang: 'id',
-            check_item_header: 'Start Up Check Item',
-            time_label: '1 kali / Hari'
+        startup_horizontal: {
+            label: 'Startup Mendatar',
+            badgeText: 'KATEGORI: STARTUP MENDATAR',
+            badgeCls: 'bg-success text-white',
+            isVertical: false,
+            leftHint: '<i class="fas fa-lightbulb text-warning"></i> Pada template bulanan Startup, <b>Mch. No.</b> otomatis tampil di <b>Kop Surat atas</b> (tidak perlu dicentang di tabel).',
+            rightHint: '<i class="fas fa-check-circle text-success"></i> Rekomendasi standar pabrik (<code>FF-D2-006</code> &amp; <code>FF-CS-002</code>): centang <b>Operator</b> dan <b>Checked</b> di sebelah kanan.',
+            cards: [
+                {
+                    mode: 'default',
+                    title: 'Default Startup Mendatar',
+                    titleCls: 'text-dark',
+                    desc: 'Standar horizontal 6 kolom sistem (<code>No. | Date | Mch. No. | Shift/Group | Operator | Status</code>) &rarr; Parameter.'
+                },
+                {
+                    mode: 'monthly_1x',
+                    title: 'Log Bulanan 1–31 (1x/Hari)',
+                    titleCls: 'text-primary',
+                    desc: 'Pola <b>FF-D2-006 / SL-D2-006 / SL-MK-002</b>: 2 bulan berdampingan (1–31) + kotak <code>Contents:</code> di kanan.'
+                },
+                {
+                    mode: 'monthly_shift',
+                    title: 'Log Bulanan Split &times; Shift A/B/C',
+                    titleCls: 'text-success',
+                    desc: 'Pola <b>FF-CS-002 / FF-VI-002 / FF-LC-002 / FF-TC-002</b>: Split 1–16 | 17–31 &times; 3 Shift + legenda.'
+                },
+                {
+                    mode: 'horizontal_custom',
+                    title: 'Mendatar Custom (Transaksi)',
+                    titleCls: 'text-dark',
+                    desc: 'Tabel daftar per submit (tanpa kalender 1–31), bebas pilih kolom sistem Kiri &amp; Kanan.'
+                }
+            ],
+            presets: {
+                default: {
+                    template_mode: 'default',
+                    left_cols: ['no', 'date', 'machno', 'shift_group', 'operator', 'status'],
+                    right_cols: [],
+                    use_letter_codes: false, show_contents_box: false, contents_title: 'Contents :', contents_position: 'bottom',
+                    split_day: 16, two_months_side_by_side: false, day_lang: 'id', check_item_header: 'Start Up Check Item', time_label: ''
+                },
+                monthly_1x: {
+                    template_mode: 'monthly_1x',
+                    left_cols: ['date', 'day'],
+                    right_cols: ['operator', 'checked'],
+                    use_letter_codes: true, show_contents_box: true, contents_title: 'Contents :', contents_position: 'right',
+                    split_day: 16, two_months_side_by_side: true, day_lang: 'id', check_item_header: 'Start Up Check Item', time_label: '1 kali / Hari'
+                },
+                monthly_shift: {
+                    template_mode: 'monthly_shift',
+                    left_cols: ['date', 'day', 'shift'],
+                    right_cols: ['operator', 'checked'],
+                    use_letter_codes: true, show_contents_box: true, contents_title: 'Start up check item :', contents_position: 'right',
+                    split_day: 16, two_months_side_by_side: false, day_lang: 'id', check_item_header: 'Start Up Check Item', time_label: '1 kali / Shift'
+                },
+                horizontal_custom: {
+                    template_mode: 'horizontal_custom',
+                    left_cols: ['no', 'date', 'day', 'shift'],
+                    right_cols: ['operator', 'checked'],
+                    use_letter_codes: false, show_contents_box: false, contents_title: 'Contents :', contents_position: 'bottom',
+                    split_day: 16, two_months_side_by_side: false, day_lang: 'id', check_item_header: 'Start Up Check Item', time_label: ''
+                }
+            }
         },
-        monthly_shift: {
-            template_mode: 'monthly_shift',
-            left_cols: ['date', 'day', 'shift'],
-            right_cols: ['operator', 'checked'],
-            use_letter_codes: true,
-            show_contents_box: true,
-            contents_title: 'Start up check item :',
-            contents_position: 'right',
-            split_day: 16,
-            two_months_side_by_side: false,
-            day_lang: 'id',
-            check_item_header: 'Start Up Check Item',
-            time_label: '1 kali / Shift'
+        production: {
+            label: 'Production',
+            badgeText: 'KATEGORI: PRODUCTION',
+            badgeCls: 'bg-warning text-dark',
+            leftHint: '<i class="fas fa-lightbulb text-warning"></i> Centang <b>Operator Finish</b> &amp; <b>Shift/Group Finish</b> untuk proses 2-shift / estafet lot, atau aktifkan <b>Time (IN / OUT)</b> untuk jam mulai-selesai.',
+            rightHint: '<i class="fas fa-check-circle text-success"></i> Rekomendasi lembar Production/QC: tambahkan <b>Checked</b> atau <b>Note</b> di sisi kanan agar kolom tanda tangan/approval rapi.',
+            cards: [
+                {
+                    mode: 'default',
+                    title: 'Default Production',
+                    titleCls: 'text-dark',
+                    desc: 'Standar sistem: <code>No. | Operator | Shift/Group | Mch. No. | Model | Lot No. | Date | Time (IN/OUT)</code> &rarr; Parameter.'
+                },
+                {
+                    mode: 'prod_start_finish',
+                    title: 'Start &amp; Finish (2 Operator)',
+                    titleCls: 'text-primary',
+                    desc: 'Menampilkan <b>Operator Start</b>, <b>Operator Finish</b>, <b>Shift/Group Finish</b>, <b>Time IN/OUT</b> + <b>Checked</b> di kanan.'
+                },
+                {
+                    mode: 'prod_compact_qc',
+                    title: 'Ringkas / QC Inspection',
+                    titleCls: 'text-success',
+                    desc: 'Hemat lebar (tanpa Time IN/OUT) cocok untuk form QC lebar seperti <code>WBQC / VI / DB2QC</code>, <b>Operator &amp; Checked</b> di kanan.'
+                },
+                {
+                    mode: 'horizontal_custom',
+                    title: 'Custom Kolom Production',
+                    titleCls: 'text-dark',
+                    desc: 'Bebas pilih &amp; kombinasikan sendiri kolom sistem Kiri &amp; Kanan tanpa mengubah struktur parameter Form Builder.'
+                }
+            ],
+            presets: {
+                default: {
+                    template_mode: 'default',
+                    left_cols: ['no', 'operator', 'shift_group', 'machno', 'model', 'lotno', 'date', 'time_in_out'],
+                    right_cols: [],
+                    day_lang: 'id', check_item_header: 'Production Control Item'
+                },
+                prod_start_finish: {
+                    template_mode: 'prod_start_finish',
+                    left_cols: ['no', 'operator', 'shift_group', 'operator_finish', 'shift_group_finish', 'machno', 'model', 'lotno', 'date', 'time_in_out'],
+                    right_cols: ['checked'],
+                    day_lang: 'id', check_item_header: 'Production Control Item'
+                },
+                prod_compact_qc: {
+                    template_mode: 'prod_compact_qc',
+                    left_cols: ['no', 'date', 'shift_group', 'machno', 'model', 'lotno'],
+                    right_cols: ['operator', 'checked'],
+                    day_lang: 'id', check_item_header: 'Inspection Item'
+                },
+                horizontal_custom: {
+                    template_mode: 'horizontal_custom',
+                    left_cols: ['no', 'operator', 'shift_group', 'machno', 'model', 'lotno', 'date', 'time_in_out'],
+                    right_cols: ['checked'],
+                    day_lang: 'id', check_item_header: 'Production Control Item'
+                }
+            }
         },
-        horizontal_custom: {
-            template_mode: 'horizontal_custom',
-            left_cols: ['no', 'date', 'day', 'shift'],
-            right_cols: ['operator', 'checked'],
-            use_letter_codes: false,
-            show_contents_box: false,
-            contents_title: 'Contents :',
-            contents_position: 'bottom',
-            split_day: 16,
-            two_months_side_by_side: false,
-            day_lang: 'id',
-            check_item_header: 'Start Up Check Item',
-            time_label: ''
+        foregoing: {
+            label: 'Foregoing',
+            badgeText: 'KATEGORI: FOREGOING',
+            badgeCls: 'bg-success text-white',
+            leftHint: '<i class="fas fa-lightbulb text-warning"></i> Seluruh kolom identitas kiri otomatis di-<i>merge</i> vertikal mengikuti jumlah baris Matriks 2D (<code>X, Y, Z, &theta;</code> / <code>Sample</code>).',
+            rightHint: '<i class="fas fa-check-circle text-success"></i> Kolom kanan (<b>Operator</b>, <b>Checked</b>, <b>Note</b>) juga otomatis di-<i>merge</i> sejajar per lot pada Web, Excel, &amp; PDF.',
+            cards: [
+                {
+                    mode: 'default',
+                    title: 'Default Foregoing',
+                    titleCls: 'text-dark',
+                    desc: 'Standar sistem: <code>No. | Mch. No. | Model | Lot No. | Operator | Shift/Group | Date</code> &rarr; <code>Pos</code> &amp; Parameter.'
+                },
+                {
+                    mode: 'fg_standard_checked',
+                    title: 'Foregoing + Checked Kanan',
+                    titleCls: 'text-primary',
+                    desc: 'Tanggal &amp; Shift di kiri (<code>No. | Date | Shift/Group | Mch. No. | Model | Lot No.</code>), <b>Operator &amp; Checked</b> di kanan.'
+                },
+                {
+                    mode: 'fg_compact',
+                    title: 'Foregoing Ringkas (Per Mesin)',
+                    titleCls: 'text-success',
+                    desc: 'Hemat lebar tanpa kolom <code>Mch. No.</code> di tabel (cukup di Kop Surat), dilengkapi <b>Operator, Checked, &amp; Note</b> di kanan.'
+                },
+                {
+                    mode: 'horizontal_custom',
+                    title: 'Custom Kolom Foregoing',
+                    titleCls: 'text-dark',
+                    desc: 'Bebas pilih kolom sistem Kiri &amp; Kanan dengan tetap menjaga baris Matriks 2D (<code>Pos</code>) dan header bertingkat.'
+                }
+            ],
+            presets: {
+                default: {
+                    template_mode: 'default',
+                    left_cols: ['no', 'machno', 'model', 'lotno', 'operator', 'shift_group', 'date'],
+                    right_cols: [],
+                    day_lang: 'id', check_item_header: 'Foregoing Check Item'
+                },
+                fg_standard_checked: {
+                    template_mode: 'fg_standard_checked',
+                    left_cols: ['no', 'date', 'shift_group', 'machno', 'model', 'lotno'],
+                    right_cols: ['operator', 'checked'],
+                    day_lang: 'id', check_item_header: 'Foregoing Check Item'
+                },
+                fg_compact: {
+                    template_mode: 'fg_compact',
+                    left_cols: ['no', 'date', 'shift', 'model', 'lotno'],
+                    right_cols: ['operator', 'checked', 'note'],
+                    day_lang: 'id', check_item_header: 'Foregoing Check Item'
+                },
+                horizontal_custom: {
+                    template_mode: 'horizontal_custom',
+                    left_cols: ['no', 'machno', 'model', 'lotno', 'operator', 'shift_group', 'date'],
+                    right_cols: ['checked'],
+                    day_lang: 'id', check_item_header: 'Foregoing Check Item'
+                }
+            }
         }
     };
 
     const HC_COL_LABELS = {
         no: 'No.', date: 'Date', day: 'Day', shift: 'Shift', shift_group: 'Shift/Group',
+        operator_finish: 'Operator Finish', shift_group_finish: 'Shift/Group Finish',
+        time_in_out: 'Time (IN | OUT)',
         machno: 'Mch. No.', model: 'Model', lotno: 'Lot No.', operator: 'Operator',
         checked: 'Checked', status: 'Status Approval', time: 'Time', note: 'Note'
     };
@@ -3507,73 +4249,262 @@ $(document).ready(function() {
         try { return JSON.parse(raw); } catch (e) { return null; }
     }
 
-    function updateHistoryConfigBadge(rawCfg) {
-        let cfg = parseHistoryConfigSafe(rawCfg);
+    function updateHistoryConfigBadge(rawCfg, rawKat) {
+        let cfg  = parseHistoryConfigSafe(rawCfg);
         let mode = (cfg && cfg.template_mode) ? cfg.template_mode : 'default';
         let badge = $('#badgeHistoryConfigMode');
-        if (mode === 'monthly_1x') {
-            badge.text('Bulanan 1-31').removeClass('bg-secondary bg-warning text-dark').addClass('bg-light text-primary');
+        badge.removeClass('bg-secondary bg-warning bg-light bg-success bg-info text-dark text-primary text-white');
+
+        if (mode === 'vertical_standard') {
+            badge.text('Menurun Standar').addClass('bg-info text-dark');
+        } else if (mode === 'vertical_full') {
+            badge.text('Menurun Lengkap').addClass('bg-light text-primary');
+        } else if (mode === 'vertical_compact') {
+            badge.text('Menurun Ringkas').addClass('bg-success text-white');
+        } else if (mode === 'vertical_custom') {
+            badge.text('Menurun Custom').addClass('bg-warning text-dark');
+        } else if (mode === 'monthly_1x') {
+            badge.text('Bulanan 1-31').addClass('bg-light text-primary');
         } else if (mode === 'monthly_shift') {
-            badge.text('Split Shift A/B/C').removeClass('bg-secondary bg-warning text-dark').addClass('bg-success text-white');
+            badge.text('Split Shift A/B/C').addClass('bg-success text-white');
+        } else if (mode === 'prod_start_finish') {
+            badge.text('Start & Finish').addClass('bg-light text-primary');
+        } else if (mode === 'prod_compact_qc') {
+            badge.text('Ringkas / QC').addClass('bg-success text-white');
+        } else if (mode === 'fg_standard_checked') {
+            badge.text('Checked Kanan').addClass('bg-light text-primary');
+        } else if (mode === 'fg_compact') {
+            badge.text('Ringkas').addClass('bg-success text-white');
         } else if (mode === 'horizontal_custom') {
-            badge.text('Custom Kolom').removeClass('bg-secondary bg-success text-white').addClass('bg-warning text-dark');
+            badge.text('Custom Kolom').addClass('bg-warning text-dark');
         } else {
-            badge.text('Default').removeClass('bg-light text-primary bg-success text-white').addClass('bg-warning text-dark');
+            badge.text('Default').addClass('bg-warning text-dark');
         }
     }
 
-    function applyHistoryConfigToModal(cfg) {
-        let mode = (cfg && cfg.template_mode && HC_PRESETS[cfg.template_mode]) ? cfg.template_mode : 'default';
-        let merged = Object.assign({}, HC_PRESETS[mode], cfg || {});
+    function renderHcCategoryChrome(catGrp) {
+        hcActiveCategory = catGrp;
+        let meta = HC_CATEGORY_META[catGrp] || HC_CATEGORY_META.startup_vertical;
+        let isStartupForm = isHcStartupForm(getCurrentRawKategori());
+
+        $('#hcStartupDirSwitcher').toggleClass('d-none', !isStartupForm);
+        if (isStartupForm) {
+            $('.hc-startup-cat-btn').each(function() {
+                let cKey = $(this).data('startup-cat');
+                let isAct = (cKey === catGrp);
+                if (cKey === 'startup_vertical') {
+                    $(this).toggleClass('btn-primary text-white', isAct).toggleClass('btn-outline-primary', !isAct);
+                } else {
+                    $(this).toggleClass('btn-success text-white', isAct).toggleClass('btn-outline-success', !isAct);
+                }
+            });
+        }
+
+        $('#hcModalCategoryBadge')
+            .attr('class', 'badge ' + meta.badgeCls)
+            .text(meta.badgeText);
+        $('#hcPresetCatLabel').text(meta.label);
+        if (meta.leftHint) $('#hcLeftColHint').html(meta.leftHint);
+        if (meta.rightHint) $('#hcRightColHint').html(meta.rightHint);
+
+        // Render 4 kartu preset khusus kategori ini (tanpa <span> di dalam <label> agar bebas overlap CSS)
+        let cardsWrap = $('#hcPresetCards');
+        cardsWrap.empty();
+        meta.cards.forEach(function(c, idx) {
+            let radioId = 'hcModeCard_' + catGrp + '_' + idx;
+            let cardHtml =
+                '<div class="col-md-3">' +
+                    '<div class="card h-100 p-2 border hc-preset-card" data-mode="' + c.mode + '" style="cursor:pointer;">' +
+                        '<div class="form-check mb-1">' +
+                            '<input class="form-check-input hc-mode-radio" type="radio" name="hc_template_mode" id="' + radioId + '" value="' + c.mode + '">' +
+                            '<label class="form-check-label fw-bold ' + c.titleCls + '" for="' + radioId + '" style="cursor:pointer;">' + c.title + '</label>' +
+                        '</div>' +
+                        '<small class="text-muted">' + c.desc + '</small>' +
+                    '</div>' +
+                '</div>';
+            cardsWrap.append(cardHtml);
+        });
+
+        // Untuk Startup Menurun, panel Kiri/Kanan disembunyikan dan diganti panel Vertikal
+        let optCatKey = (catGrp === 'startup_horizontal') ? 'startup' : catGrp;
+        $('.hc-col-opt').each(function() {
+            let cats = String($(this).attr('data-cats') || '').split(',');
+            let visible = !meta.isVertical && cats.includes(optCatKey);
+            $(this).toggleClass('d-none', !visible);
+            if (!visible) {
+                $(this).find('input[type="checkbox"]').prop('checked', false);
+            }
+        });
+
+        // Sesuaikan label "Operator" pada Production
+        $('#lblHcL_operator').text(catGrp === 'production' ? 'Operator / Operator Start' : 'Operator (di Kiri)');
+
+        // Tampilkan panel opsi detail yang sesuai kategori
+        let isStartupHoriz = (catGrp === 'startup_horizontal');
+        $('#hcStartupDetailCard').toggleClass('d-none', !isStartupHoriz);
+        $('#hcNonStartupDetailCard').toggleClass('d-none', isStartupHoriz || !!meta.isVertical);
+    }
+
+    function applyHistoryConfigToModal(cfg, catGrp) {
+        catGrp = catGrp || getCurrentHcCategoryGroup();
+        let meta    = HC_CATEGORY_META[catGrp] || HC_CATEGORY_META.startup_vertical;
+        let presets = meta.presets;
+        let rawMode = (cfg && cfg.template_mode) ? cfg.template_mode : 'default';
+        // Petakan vertical_standard ke kartu Default Menurun di UI
+        let uiMode  = (catGrp === 'startup_vertical' && rawMode === 'vertical_standard') ? 'default' : rawMode;
+        let mode    = presets[uiMode] ? uiMode : 'default';
+        let merged  = Object.assign({}, presets[rawMode] || presets[mode], cfg || {});
 
         $('input.hc-mode-radio[value="' + mode + '"]').prop('checked', true);
         $('.hc-preset-card').removeClass('border-primary border-2 shadow-sm bg-white');
         $('.hc-preset-card[data-mode="' + mode + '"]').addClass('border-primary border-2 shadow-sm bg-white');
 
         let isDefault = (mode === 'default');
+        if (meta.isVertical) {
+            $('#hcCustomOptionsWrap').addClass('d-none');
+            $('#hcVerticalOptionsWrap').toggleClass('d-none', isDefault);
+
+            // Isi checkbox header & footer khusus Startup Menurun
+            $('.hc-vhdr-row').prop('checked', false);
+            $('#hcVH_date').prop('checked', true).prop('disabled', true);
+            (merged.vertical_header_rows || ['date']).forEach(function(k) {
+                let el = $('#hcVH_' + k);
+                if (el.length) el.prop('checked', true);
+            });
+
+            $('.hc-vftr-row').prop('checked', false);
+            (merged.vertical_footer_rows || ['operator', 'checked', 'note']).forEach(function(k) {
+                let el = $('#hcVF_' + k);
+                if (el.length) el.prop('checked', true);
+            });
+
+            $('#hcVertItemHeader').val(merged.check_item_header || 'Start Up Check Item');
+            $('#hcVertResultHeader').val(merged.vertical_result_header || 'Hasil Start Up Check');
+            $('#hcVertDayLang').val(merged.day_lang || 'id');
+
+            renderHcLivePreview(catGrp);
+            return;
+        }
+
+        $('#hcVerticalOptionsWrap').addClass('d-none');
         $('#hcCustomOptionsWrap').toggleClass('d-none', isDefault);
         $('#hcMonthly1xOnly').toggleClass('d-none', mode !== 'monthly_1x');
         $('#hcMonthlyShiftOnly').toggleClass('d-none', mode !== 'monthly_shift');
 
-        // Isi checkbox kiri & kanan
+        // Isi checkbox kiri & kanan (hanya yang terlihat untuk kategori aktif)
         $('.hc-left-col').prop('checked', false).prop('disabled', false);
         (merged.left_cols || []).forEach(function(k) {
-            $('#hcL_' + k).prop('checked', true);
+            let el = $('#hcL_' + k);
+            if (el.length && !el.closest('.hc-col-opt').hasClass('d-none')) {
+                el.prop('checked', true);
+            }
         });
-        if (mode === 'monthly_1x' || mode === 'monthly_shift') {
+        if (catGrp === 'startup_horizontal' && (mode === 'monthly_1x' || mode === 'monthly_shift')) {
             $('#hcL_date').prop('checked', true).prop('disabled', true);
         }
-        if (mode === 'monthly_shift') {
+        if (catGrp === 'startup_horizontal' && mode === 'monthly_shift') {
             $('#hcL_shift').prop('checked', true).prop('disabled', true);
         }
 
         $('.hc-right-col').prop('checked', false);
         (merged.right_cols || []).forEach(function(k) {
-            $('#hcR_' + k).prop('checked', true);
+            let el = $('#hcR_' + k);
+            if (el.length && !el.closest('.hc-col-opt').hasClass('d-none')) {
+                el.prop('checked', true);
+            }
         });
 
         $('#hcUseLetterCodes').prop('checked', !!merged.use_letter_codes);
         $('#hcShowContentsBox').prop('checked', !!merged.show_contents_box);
-        $('#hcCheckItemHeader').val(merged.check_item_header || 'Start Up Check Item');
+        $('#hcCheckItemHeader').val(merged.check_item_header || presets[mode].check_item_header || 'Start Up Check Item');
         $('#hcContentsTitle').val(merged.contents_title || 'Contents :');
         $('#hcContentsPosition').val(merged.contents_position || 'bottom');
         $('#hcDayLang').val(merged.day_lang || 'id');
+        $('#hcDayLangNonStartup').val(merged.day_lang || 'id');
         $('#hcTimeLabel').val(merged.time_label || '');
         $('#hcTwoMonthsSideBySide').prop('checked', merged.two_months_side_by_side !== false);
         $('#hcSplitDay').val(merged.split_day || 16);
 
-        renderHcLivePreview();
+        renderHcLivePreview(catGrp);
     }
 
     function collectHistoryConfigFromModal() {
-        let mode = $('input.hc-mode-radio:checked').val() || 'default';
+        let catGrp = getCurrentHcCategoryGroup();
+        let rawKat = getCurrentRawKategori();
+        let mode   = $('input.hc-mode-radio:checked').val() || 'default';
+
+        if (catGrp === 'startup_vertical') {
+            if (mode === 'default') {
+                // Jika form aslinya startup_horizontal tetapi user sengaja memilih tab Menurun Default, simpan vertical_standard agar output benar-benar Menurun
+                if (rawKat === 'startup_horizontal') {
+                    return Object.assign({}, HC_CATEGORY_META.startup_vertical.presets.vertical_standard);
+                }
+                return { template_mode: 'default' };
+            }
+            let vHdr = ['date'];
+            $('.hc-vhdr-row:checked').each(function() {
+                let v = $(this).val();
+                if (v && !vHdr.includes(v)) vHdr.push(v);
+            });
+            let vFtr = [];
+            $('.hc-vftr-row:checked').each(function() {
+                let v = $(this).val();
+                if (v && !vFtr.includes(v)) vFtr.push(v);
+            });
+            return {
+                template_mode: mode,
+                vertical_header_rows: vHdr,
+                vertical_footer_rows: vFtr,
+                check_item_header: ($('#hcVertItemHeader').val() || '').trim() || 'Start Up Check Item',
+                vertical_result_header: ($('#hcVertResultHeader').val() || '').trim() || 'Hasil Start Up Check',
+                day_lang: $('#hcVertDayLang').val() || 'id',
+                use_letter_codes: false,
+                show_contents_box: false,
+                show_empty_calendar_days: false
+            };
+        }
+
         if (mode === 'default') {
+            // Jika form aslinya startup (Menurun) tetapi user sengaja memilih tab Mendatar Default, simpan horizontal_custom 6 kolom standar agar output benar-benar Mendatar
+            if (catGrp === 'startup_horizontal' && rawKat === 'startup') {
+                return {
+                    template_mode: 'horizontal_custom',
+                    left_cols: ['no', 'date', 'machno', 'shift_group', 'operator', 'status'],
+                    right_cols: [],
+                    use_letter_codes: false,
+                    show_contents_box: false,
+                    check_item_header: 'Start Up Check Item',
+                    day_lang: 'id',
+                    show_empty_calendar_days: false
+                };
+            }
             return { template_mode: 'default' };
         }
+
         let leftCols = [];
-        $('.hc-left-col:checked').each(function() { leftCols.push($(this).val()); });
+        $('.hc-left-col:checked').each(function() {
+            if (!$(this).closest('.hc-col-opt').hasClass('d-none')) {
+                leftCols.push($(this).val());
+            }
+        });
         let rightCols = [];
-        $('.hc-right-col:checked').each(function() { rightCols.push($(this).val()); });
+        $('.hc-right-col:checked').each(function() {
+            if (!$(this).closest('.hc-col-opt').hasClass('d-none')) {
+                rightCols.push($(this).val());
+            }
+        });
+
+        if (catGrp !== 'startup_horizontal') {
+            return {
+                template_mode: mode,
+                left_cols: leftCols,
+                right_cols: rightCols,
+                use_letter_codes: false,
+                show_contents_box: false,
+                day_lang: $('#hcDayLangNonStartup').val() || 'id',
+                show_empty_calendar_days: false
+            };
+        }
 
         return {
             template_mode: mode,
@@ -3593,47 +4524,89 @@ $(document).ready(function() {
         };
     }
 
-    function renderHcLivePreview() {
+    function renderHcLivePreview(catGrp) {
+        catGrp = catGrp || getCurrentHcCategoryGroup();
         let cfg = collectHistoryConfigFromModal();
         let box = $('#hcLiveColPreview');
         box.empty();
 
-        if (cfg.template_mode === 'default') {
-            let curKat = (window.currentRevision && window.currentRevision.kategori_form) ? window.currentRevision.kategori_form : $('#fbStartupLayoutSelect').val();
-            if (curKat === 'startup_horizontal') {
-                ['No.', 'Date', 'Mch. No.', 'Shift/Group', 'Operator', 'Status Approval'].forEach(function(l) {
-                    box.append('<span class="badge bg-secondary">' + l + '</span>');
-                });
-                box.append('<span class="badge bg-info text-dark">Parameter Form Builder &rarr;</span>');
+        if (catGrp === 'startup_vertical') {
+            let vHdrs = (cfg.template_mode === 'default') ? ['date'] : (cfg.vertical_header_rows || ['date']);
+            let vFtrs = (cfg.template_mode === 'default') ? ['operator', 'checked', 'note'] : (cfg.vertical_footer_rows || []);
+            let itemH = (cfg.template_mode === 'default') ? 'Start Up Check Item' : (cfg.check_item_header || 'Start Up Check Item');
+            let resH  = (cfg.template_mode === 'default') ? 'Hasil Start Up Check' : (cfg.vertical_result_header || 'Hasil Start Up Check');
+
+            box.append('<span class="badge bg-secondary">No</span>');
+            box.append('<span class="badge bg-secondary">' + $('<div>').text(itemH).html() + ' (Menurun &darr;)</span>');
+            box.append('<span class="badge bg-secondary">Standard</span>');
+
+            let hdrLabels = vHdrs.map(function(k) { return HC_COL_LABELS[k] || k; });
+            box.append('<span class="badge bg-primary">' + $('<div>').text(resH).html() + ': ' + $('<div>').text(hdrLabels.join(' + ')).html() + ' &rarr;</span>');
+
+            box.append('<span class="text-muted small mx-1">| Baris Bawah:</span>');
+            if (vFtrs.length === 0) {
+                box.append('<span class="badge bg-light text-muted border">(Tanpa Baris Bawah)</span>');
             } else {
-                box.append('<span class="badge bg-secondary">No</span><span class="badge bg-secondary">Start Up Check Item</span><span class="badge bg-secondary">Standard</span><span class="badge bg-info text-dark">Tanggal 1 | Tanggal 2 | ... (Vertikal)</span>');
+                vFtrs.forEach(function(k) {
+                    box.append('<span class="badge bg-success">' + (HC_COL_LABELS[k] || k) + '</span>');
+                });
             }
             return;
         }
 
+        if (cfg.template_mode === 'default' || (catGrp === 'startup_horizontal' && $('input.hc-mode-radio:checked').val() === 'default')) {
+            if (catGrp === 'production') {
+                ['No.', 'Operator', 'Shift/Group', 'Mch. No.', 'Model', 'Lot No.', 'Date', 'Time (IN | OUT)'].forEach(function(l) {
+                    box.append('<span class="badge bg-secondary">' + l + '</span>');
+                });
+                box.append('<span class="badge bg-info text-dark">Struktur Parameter Production &rarr;</span>');
+            } else if (catGrp === 'foregoing') {
+                ['No.', 'Mch. No.', 'Model', 'Lot No.', 'Operator', 'Shift/Group', 'Date'].forEach(function(l) {
+                    box.append('<span class="badge bg-secondary">' + l + '</span>');
+                });
+                box.append('<span class="badge bg-info text-dark">Pos (X/Y/Z/&theta;) + Parameter Foregoing &rarr;</span>');
+            } else {
+                ['No.', 'Date', 'Mch. No.', 'Shift/Group', 'Operator', 'Status Approval'].forEach(function(l) {
+                    box.append('<span class="badge bg-secondary">' + l + '</span>');
+                });
+                box.append('<span class="badge bg-info text-dark">Parameter Form Builder &rarr;</span>');
+            }
+            return;
+        }
+
+        let hasOpFinish = (cfg.left_cols || []).includes('operator_finish') || (cfg.right_cols || []).includes('operator_finish');
+
         (cfg.left_cols || []).forEach(function(k) {
             let lbl = HC_COL_LABELS[k] || k;
+            if (k === 'operator' && hasOpFinish) lbl = 'Operator Start';
             if (k === 'date' && (cfg.template_mode === 'monthly_1x' || cfg.template_mode === 'monthly_shift')) lbl = 'Date (1–31)';
             box.append('<span class="badge bg-primary">' + lbl + '</span>');
         });
 
-        let midText = cfg.use_letter_codes
-            ? (cfg.check_item_header + ': A@, B@, C*, D*...')
-            : (cfg.check_item_header + ' (Nama Lengkap Parameter)');
+        let midText;
+        if (catGrp === 'production') {
+            midText = 'Struktur Parameter Production (Header Bertingkat / Matriks / Lipat Tabel)';
+        } else if (catGrp === 'foregoing') {
+            midText = 'Pos (X/Y/Z/θ) + Struktur Parameter Foregoing';
+        } else {
+            midText = cfg.use_letter_codes
+                ? (cfg.check_item_header + ': A@, B@, C*, D*...')
+                : (cfg.check_item_header + ' (Nama Lengkap Parameter)');
+        }
         box.append('<span class="badge bg-info text-dark border border-dark">' + $('<div>').text(midText).html() + '</span>');
 
         (cfg.right_cols || []).forEach(function(k) {
             box.append('<span class="badge bg-success">' + (HC_COL_LABELS[k] || k) + '</span>');
         });
 
-        if (cfg.template_mode === 'monthly_1x' && cfg.two_months_side_by_side) {
+        if (catGrp === 'startup_horizontal' && cfg.template_mode === 'monthly_1x' && cfg.two_months_side_by_side) {
             box.append('<span class="badge bg-light text-dark border ms-1">+ 2 Bulan Side-by-Side (Excel/PDF)</span>');
         }
-        if (cfg.template_mode === 'monthly_shift') {
+        if (catGrp === 'startup_horizontal' && cfg.template_mode === 'monthly_shift') {
             let sp = cfg.split_day || 16;
             box.append('<span class="badge bg-light text-dark border ms-1">Split 1–' + sp + ' | ' + (sp + 1) + '–31 (&times; Shift A/B/C)</span>');
         }
-        if (cfg.show_contents_box) {
+        if (catGrp === 'startup_horizontal' && cfg.show_contents_box) {
             box.append('<span class="badge bg-warning text-dark ms-1">+ Kotak ' + $('<div>').text(cfg.contents_title).html() + ' (' + (cfg.contents_position === 'right' ? 'Kanan' : 'Bawah') + ')</span>');
         }
     }
@@ -3643,23 +4616,61 @@ $(document).ready(function() {
             alert('Pilih dan muat form terlebih dahulu!');
             return;
         }
-        let rev = window.currentRevision || {};
+        let rawKat   = getCurrentRawKategori();
+        let rev      = window.currentRevision || {};
         let existing = parseHistoryConfigSafe(rev.history_config);
-        applyHistoryConfigToModal(existing || HC_PRESETS.default);
+        let savedMode = (existing && existing.template_mode) ? String(existing.template_mode) : 'default';
+
+        let initCat = getHcCategoryGroup(rawKat);
+        if (isHcStartupForm(rawKat)) {
+            if (HC_VERTICAL_MODES.includes(savedMode)) {
+                initCat = 'startup_vertical';
+            } else if (HC_HORIZONTAL_MODES.includes(savedMode)) {
+                initCat = 'startup_horizontal';
+            } else {
+                initCat = (rawKat === 'startup_horizontal') ? 'startup_horizontal' : 'startup_vertical';
+            }
+        }
+
+        renderHcCategoryChrome(initCat);
+        applyHistoryConfigToModal(existing || HC_CATEGORY_META[initCat].presets.default, initCat);
         $('#modalHistoryConfig').modal('show');
     });
 
-    $(document).on('change', 'input.hc-mode-radio', function() {
-        let mode = $(this).val() || 'default';
-        applyHistoryConfigToModal(HC_PRESETS[mode] || HC_PRESETS.default);
+    $(document).on('click', '.hc-startup-cat-btn', function() {
+        let targetCat = $(this).data('startup-cat');
+        if (!targetCat || targetCat === hcActiveCategory) return;
+        renderHcCategoryChrome(targetCat);
+        let defaultPreset = (HC_CATEGORY_META[targetCat] && HC_CATEGORY_META[targetCat].presets)
+            ? HC_CATEGORY_META[targetCat].presets.default
+            : { template_mode: 'default' };
+        applyHistoryConfigToModal(defaultPreset, targetCat);
     });
 
-    $(document).on('change input', '.hc-left-col, .hc-right-col, #hcUseLetterCodes, #hcShowContentsBox, #hcCheckItemHeader, #hcContentsTitle, #hcContentsPosition, #hcTwoMonthsSideBySide, #hcSplitDay', function() {
+    $(document).on('click', '.hc-preset-card', function(e) {
+        if ($(e.target).is('input, label')) return;
+        let radio = $(this).find('input.hc-mode-radio');
+        if (radio.length && !radio.is(':checked')) {
+            radio.prop('checked', true).trigger('change');
+        }
+    });
+
+    $(document).on('change', 'input.hc-mode-radio', function() {
+        let catGrp = getCurrentHcCategoryGroup();
+        let mode   = $(this).val() || 'default';
+        let presets = (HC_CATEGORY_META[catGrp] || HC_CATEGORY_META.startup_vertical).presets;
+        applyHistoryConfigToModal(presets[mode] || presets.default, catGrp);
+    });
+
+    $(document).on('change input', '.hc-left-col, .hc-right-col, .hc-vhdr-row, .hc-vftr-row, #hcVertItemHeader, #hcVertResultHeader, #hcVertDayLang, #hcUseLetterCodes, #hcShowContentsBox, #hcCheckItemHeader, #hcContentsTitle, #hcContentsPosition, #hcTwoMonthsSideBySide, #hcSplitDay, #hcDayLang, #hcDayLangNonStartup', function() {
         renderHcLivePreview();
     });
 
     $('#btnResetHistoryConfig').on('click', function() {
-        applyHistoryConfigToModal(HC_PRESETS.default);
+        let rawKat = getCurrentRawKategori();
+        let resetCat = getHcCategoryGroup(rawKat);
+        renderHcCategoryChrome(resetCat);
+        applyHistoryConfigToModal(HC_CATEGORY_META[resetCat].presets.default, resetCat);
     });
 
     $('#formHistoryConfig').on('submit', function(e) {
@@ -3686,7 +4697,7 @@ $(document).ready(function() {
                     if (window.currentRevision) {
                         window.currentRevision.history_config = res.history_config ? JSON.stringify(res.history_config) : null;
                     }
-                    updateHistoryConfigBadge(res.history_config || null);
+                    updateHistoryConfigBadge(res.history_config || null, window.currentRevision ? window.currentRevision.kategori_form : null);
                     $('#modalHistoryConfig').modal('hide');
                     alert(res.message + '\nKlik tombol "Live Preview" untuk langsung melihat hasilnya!');
                 } else {
@@ -4897,6 +5908,7 @@ $(document).ready(function() {
                 let treePrefix = depth > 0 ? '<span class="text-muted me-1" style="font-size:11px;">&lfloor;</span>' : '';
                 let searchText = (String(n.nama_parameter || '') + ' ' + String(n.kolom_db || '')).toLowerCase();
 
+                let displayMoveName = formatSingleLineParam(n.nama_parameter || 'Parameter', 80);
                 let itemEl = $(
                     '<div class="move-param-item d-flex align-items-center justify-content-between py-1 px-2 border-bottom bg-white rounded mb-1" ' +
                     'data-id="' + nid + '" data-ancestors="' + ancestors.join(',') + '" data-search="' + $('<div>').text(searchText).html() + '" style="margin-left:' + padLeft + 'px;">' +
@@ -4904,7 +5916,7 @@ $(document).ready(function() {
                             treePrefix +
                             '<input class="form-check-input mt-0 me-2 chk-move-param" type="checkbox" value="' + nid + '" id="chkMoveParam_' + nid + '">' +
                             '<label class="mb-0 small ' + (isGroup ? 'fw-bold text-dark' : 'text-dark') + ' text-truncate" for="chkMoveParam_' + nid + '" style="cursor:pointer;">' +
-                                $('<div>').text(n.nama_parameter || 'Parameter').html() +
+                                $('<div>').text(displayMoveName).html() +
                             '</label>' +
                             colBadge +
                         '</div>' +

@@ -43,12 +43,33 @@ if (!function_exists('prepareNodeForModal')) {
             $copy['batas_min']      = $firstCell['batas_min'];
             $copy['batas_max']      = $firstCell['batas_max'];
             $copy['satuan_opsi']    = $firstCell['satuan_opsi'];
+            $copy['opsi_dropdown']  = $firstCell['opsi_dropdown'] ?? null;
+            $copy['step_value']     = $firstCell['step_value'] ?? 'any';
+            $copy['rentang_ganda']  = $firstCell['rentang_ganda'] ?? null;
+            $copy['target_evaluasi']= $firstCell['target_evaluasi'] ?? '*';
             $copy['is_readonly']    = $firstCell['is_readonly'];
             $copy['is_required']    = $firstCell['is_required'] ?? 0;
             $copy['shift_rule']     = $firstCell['shift_rule'] ?? ($node['shift_rule'] ?? 'all');
             $copy['rumus_otomatis'] = $firstCell['rumus_otomatis'];
             $copy['is_grid_column'] = true;
-            $copy['children']       = [];
+
+            $firstStd = trim((string)($firstCell['standar_nilai'] ?? ''));
+            $isInline = ($firstStd === \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER);
+            $copy['row_mode']               = 'multi';
+            $copy['multi_row_label_mode']   = $isInline ? 'inline' : 'left_col';
+            $copy['multi_row_header_label'] = $isInline ? '' : ($firstStd !== '' ? $firstStd : 'Sample / Label');
+            $gridCells = [];
+            foreach ($copy['children'] as $gc) {
+                if (!empty($gc['posisi_grid'])) {
+                    $gridCells[] = [
+                        'id'       => (int)($gc['id'] ?? 0),
+                        'label'    => (string)$gc['posisi_grid'],
+                        'kolom_db' => (string)($gc['kolom_db'] ?? ''),
+                    ];
+                }
+            }
+            $copy['multi_row_cells'] = $gridCells;
+            $copy['children']        = [];
         } elseif (!empty($copy['children'])) {
             $cleanChildren = [];
             foreach ($copy['children'] as $ch) {
@@ -73,6 +94,14 @@ if (!function_exists('renderRuleBadges')) {
             $smCols = $smCfg ? $smCfg['col_count'] : 0;
             $smRows = !empty($node['children']) ? count($node['children']) : 0;
             $badges .= '<span class="badge text-white d-inline-block mt-1 me-1" style="font-size:10px; background:#6f42c1;"><i class="fas fa-th"></i> Sub-Matriks ' . $smRows . ' Baris × ' . $smCols . ' Kolom</span>';
+        } elseif (!empty($node['children'][0]['posisi_grid'])) {
+            $mrCount = 0;
+            foreach ($node['children'] as $gc) {
+                if (!empty($gc['posisi_grid'])) $mrCount++;
+            }
+            $mrStd = trim((string)($node['children'][0]['standar_nilai'] ?? ''));
+            $mrTag = ($mrStd === \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER) ? 'Inline' : 'Label Kiri';
+            $badges .= '<span class="badge text-white d-inline-block mt-1 me-1" style="font-size:10px; background:#6f42c1;"><i class="fas fa-layer-group"></i> ' . $mrCount . ' Baris (' . $mrTag . ')</span>';
         }
         $sRule = strtolower(trim((string)($node['shift_rule'] ?? ($node['children'][0]['shift_rule'] ?? 'all'))));
         if ($sRule === 'split_abc') {
@@ -309,15 +338,17 @@ if (!function_exists('buildHorizontalHeaders')) {
             $colspan  = countLeaves($node, true);
             $subDepth = getSubtreeDepth($node, true);
             $rowspan  = max(1, ($maxDepth - $level) - ($subDepth - 1));
+            $startLeaf = count($headerLeaves);
 
             $headerRows[$level][] = [
-                'name'      => $node['nama_parameter'],
-                'colspan'   => $colspan,
-                'rowspan'   => $rowspan,
-                'is_grid'   => $hasGridChildren,
-                'can_prev'  => ($nIdx > 0),
-                'can_next'  => ($nIdx < $sibCount - 1),
-                'node_data' => $node
+                'name'       => $node['nama_parameter'],
+                'colspan'    => $colspan,
+                'rowspan'    => $rowspan,
+                'start_leaf' => $startLeaf,
+                'is_grid'    => $hasGridChildren,
+                'can_prev'   => ($nIdx > 0),
+                'can_next'   => ($nIdx < $sibCount - 1),
+                'node_data'  => $node
             ];
 
             if ($isHeaderLeaf) {
@@ -518,10 +549,11 @@ if (!function_exists('buildHorizontalHeaders')) {
                                     <?php if ($cell['type'] === 'no'): ?>
                                         <td rowspan="<?= $cell['rowspan'] ?>" class="bg-light fw-bold"><?= $cell['no'] ?></td>
                                     <?php elseif ($cell['type'] === 'param'): ?>
-                                        <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>" class="p-2">
-                                            <div class="fw-semibold"><?= esc($cell['name']) ?></div>
+                                        <?php $isMultiParam = str_contains((string)$cell['name'], "\n"); ?>
+                                        <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>" class="p-2 <?= $isMultiParam ? 'text-start' : '' ?>">
+                                            <div class="fw-semibold"<?= $isMultiParam ? ' style="line-height: 1.45;"' : '' ?>><?= nl2br(esc($cell['name'])) ?></div>
                                             <?php if (!empty($cell['node_data']['standar_nilai']) && \App\Libraries\SubMatrixHelper::isSubMatrixNode($cell['node_data'])): ?>
-                                                <div class="small text-muted fst-italic mt-1"><?= esc($cell['node_data']['standar_nilai']) ?></div>
+                                                <div class="small text-muted fst-italic mt-1" style="line-height: 1.4;"><?= nl2br(esc($cell['node_data']['standar_nilai'])) ?></div>
                                             <?php endif; ?>
                                             <?= renderRuleBadges($cell['node_data']) ?>
                                             <?= renderActionButtons($cell['node_data'], !empty($cell['can_prev']), !empty($cell['can_next']), true) ?>
@@ -553,10 +585,11 @@ if (!function_exists('buildHorizontalHeaders')) {
                                         $smSpans    = \App\Libraries\SubMatrixHelper::calcCellSpans(count($smCols), $vbDataColSpan);
                                         $smCells    = \App\Libraries\SubMatrixHelper::mapRowCells($smRowNode, $smCols);
                                         ?>
-                                        <td colspan="<?= $cell['std_colspan'] ?>" class="p-2 fw-semibold bg-white">
-                                            <div><?= esc($smRowNode['nama_parameter'] ?? '-') ?></div>
+                                        <?php $isMultiSmRow = str_contains((string)($smRowNode['nama_parameter'] ?? ''), "\n"); ?>
+                                        <td colspan="<?= $cell['std_colspan'] ?>" class="p-2 fw-semibold bg-white <?= $isMultiSmRow ? 'text-start' : '' ?>">
+                                            <div<?= $isMultiSmRow ? ' style="line-height: 1.4;"' : '' ?>><?= nl2br(esc($smRowNode['nama_parameter'] ?? '-')) ?></div>
                                             <?php if (!empty($smRowNode['standar_nilai'])): ?>
-                                                <small class="text-muted d-block"><?= esc($smRowNode['standar_nilai']) ?></small>
+                                                <small class="text-muted d-block"><?= nl2br(esc($smRowNode['standar_nilai'])) ?></small>
                                             <?php endif; ?>
                                         </td>
                                         <?php foreach ($smCols as $cIdx => $colDef): ?>
@@ -635,30 +668,19 @@ if (!function_exists('buildHorizontalHeaders')) {
                 buildHorizontalHeaders($currentTree, 0, $headerRows, $headerLeaves, $headerMaxDepth);
                 ksort($headerRows);
 
-                $gridRowNames = [];
-                $firstGridLeafIdx = null;
-                $gridHeaderLabel = ($kategori_form === 'foregoing') ? 'Pos' : 'Sample / Label';
-                $hasSuffixGridCol = false;
-                foreach ($headerLeaves as $hIdx => $hLeaf) {
-                    if (!empty($hLeaf['children']) && !empty($hLeaf['children'][0]['posisi_grid'])) {
-                        if ($firstGridLeafIdx === null) {
-                            $firstGridLeafIdx = $hIdx;
-                        }
-                        foreach ($hLeaf['children'] as $gridChild) {
-                            if (!empty($gridChild['standar_nilai'])) {
-                                $gridHeaderLabel = $gridChild['standar_nilai'];
-                            }
-                            if (!empty($gridChild['posisi_grid']) && !in_array($gridChild['posisi_grid'], $gridRowNames)) {
-                                $gridRowNames[] = $gridChild['posisi_grid'];
-                            }
-                            if (!empty($gridChild['kolom_db']) && preg_match('/^par\d+[a-z]$/i', (string)$gridChild['kolom_db'])) {
-                                $hasSuffixGridCol = true;
-                            }
-                        }
-                    }
-                }
-                $detectedTableType = !empty($gridRowNames) ? 'matrix' : 'horizontal';
-                $detectedColMode   = (!empty($gridRowNames) && !$hasSuffixGridCol) ? 'sequential' : 'suffix';
+                $defaultGridHdr    = ($kategori_form === 'foregoing') ? 'Pos' : 'Sample / Label';
+                $gridAnalysis      = \App\Libraries\GridBlockHelper::analyzeTable($headerLeaves, $defaultGridHdr);
+                $hasAnyGrid        = !empty($gridAnalysis['has_any_grid']);
+                $gridTotalRows     = max(1, (int)($gridAnalysis['total_rows'] ?? 1));
+                $colSpecs          = $gridAnalysis['col_specs'] ?? [];
+                $labelColsBefore   = $gridAnalysis['label_cols_before'] ?? [];
+                $gridRowNames      = $gridAnalysis['legacy_grid_rows'] ?? [];
+                $firstGridLeafIdx  = $gridAnalysis['legacy_first_grid_idx'];
+                $gridHeaderLabel   = $gridAnalysis['legacy_grid_header'] ?: $defaultGridHdr;
+                $hasSuffixGridCol  = !empty($gridAnalysis['has_suffix_cols']);
+
+                $detectedTableType = $hasAnyGrid ? 'matrix' : 'horizontal';
+                $detectedColMode   = ($hasAnyGrid && !$hasSuffixGridCol) ? 'sequential' : 'suffix';
                 $gridRowsAttrJson  = htmlspecialchars(json_encode($gridRowNames), ENT_QUOTES, 'UTF-8');
                 $tblDisplayName    = $currentTree[0]['nama_parameter'] ?? ('Bagian ' . $tIdx);
                 $stackParentGroup  = trim((string)($vbStackedMap[(string)$tIdx]['parent_group'] ?? ''));
@@ -671,7 +693,7 @@ if (!function_exists('buildHorizontalHeaders')) {
                         </h6>
                         <?php if ($detectedTableType === 'matrix'): ?>
                             <span class="badge bg-info text-dark">
-                                <i class="fas fa-th"></i> Matriks 2D (<?= count($gridRowNames) ?> Baris)
+                                <i class="fas fa-th"></i> Matriks 2D (<?= $gridTotalRows ?> Baris)
                             </span>
                         <?php else: ?>
                             <span class="badge bg-secondary">
@@ -718,7 +740,7 @@ if (!function_exists('buildHorizontalHeaders')) {
                     </div>
                 </div>
 
-                <?php if ($kategori_form === 'foregoing' && empty($gridRowNames)): ?>
+                <?php if ($kategori_form === 'foregoing' && !$hasAnyGrid): ?>
                     <div class="mb-2 d-flex justify-content-end">
                         <button type="button" class="btn btn-sm btn-dark btn-add-matrix-row" data-rows='[]' data-table-index="<?= $tIdx ?>">
                             <i class="fas fa-list-ol"></i> + Tambah Baris Posisi (X, Y, Z, θ)
@@ -729,44 +751,49 @@ if (!function_exists('buildHorizontalHeaders')) {
                 <div class="table-responsive mb-4">
                     <table class="table table-bordered align-middle text-center" style="white-space: nowrap; min-width: 100%;">
                         <thead class="table-dark">
+                            <?php $emittedLabelCols = []; ?>
                             <?php foreach ($headerRows as $level => $row): ?>
                                 <tr>
                                     <?php
-                                    $runningCol = 0;
-                                    $labelInserted = false;
                                     foreach ($row as $col):
-                                        if (!empty($gridRowNames) && $level === 0 && !$labelInserted && $runningCol === $firstGridLeafIdx):
-                                            $labelInserted = true;
-                                            $rowsJson = htmlspecialchars(json_encode($gridRowNames), ENT_QUOTES, 'UTF-8');
+                                        $sLeaf    = (int)($col['start_leaf'] ?? 0);
+                                        $origSpan = (int)$col['colspan'];
+                                        if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf])):
+                                            $emittedLabelCols[$sLeaf] = true;
+                                            $lblMeta   = $labelColsBefore[$sLeaf];
+                                            $isPrimary = ($sLeaf === $firstGridLeafIdx && count($labelColsBefore) === 1);
+                                            $rowsJson  = htmlspecialchars(json_encode($lblMeta['labels'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
                                     ?>
-                                            <th rowspan="<?= $headerMaxDepth ?>" class="align-middle bg-secondary p-2">
+                                            <th rowspan="<?= max(1, $headerMaxDepth - $level) ?>" class="align-middle bg-secondary p-2">
                                                 <div class="d-flex justify-content-center align-items-center gap-1">
-                                                    <span><?= esc($gridHeaderLabel) ?></span>
-                                                    <button type="button" class="btn btn-sm btn-warning text-dark py-0 px-1 btn-edit-matrix-header" data-label="<?= esc($gridHeaderLabel) ?>" title="Ubah Nama Kolom Ini (Misal: Pos)">
-                                                        <i class="fas fa-edit" style="font-size:10px;"></i>
-                                                    </button>
+                                                    <span><?= esc($lblMeta['header_label']) ?></span>
+                                                    <?php if ($isPrimary): ?>
+                                                        <button type="button" class="btn btn-sm btn-warning text-dark py-0 px-1 btn-edit-matrix-header" data-label="<?= esc($lblMeta['header_label']) ?>" title="Ubah Nama Kolom Ini (Misal: Pos)">
+                                                            <i class="fas fa-edit" style="font-size:10px;"></i>
+                                                        </button>
+                                                    <?php endif; ?>
                                                 </div>
-                                                <button type="button" class="btn btn-xs btn-success mt-2 py-0 px-2 btn-add-matrix-row" data-rows='<?= $rowsJson ?>' data-table-index="<?= $tIdx ?>" title="Tambah Baris Baru (Misal: Y)">
-                                                    <i class="fas fa-plus"></i> Tambah Baris
-                                                </button>
+                                                <?php if ($isPrimary): ?>
+                                                    <button type="button" class="btn btn-xs btn-success mt-2 py-0 px-2 btn-add-matrix-row" data-rows='<?= $rowsJson ?>' data-table-index="<?= $tIdx ?>" title="Tambah Baris Baru (Misal: Y)">
+                                                        <i class="fas fa-plus"></i> Tambah Baris
+                                                    </button>
+                                                <?php endif; ?>
                                             </th>
                                     <?php
                                         endif;
+                                        $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan);
                                     ?>
-                                        <th colspan="<?= $col['colspan'] ?>" rowspan="<?= $col['rowspan'] ?>" class="p-2 align-middle">
-                                            <?= esc($col['name']) ?>
+                                        <th colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>" class="p-2 align-middle">
+                                            <?= nl2br(esc($col['name'])) ?>
                                             <?= renderRuleBadges($col['node_data']) ?>
                                             <?= renderActionButtons($col['node_data'], !empty($col['can_prev']), !empty($col['can_next']), false) ?>
                                         </th>
-                                    <?php
-                                        $runningCol += $col['colspan'];
-                                    endforeach;
-                                    ?>
+                                    <?php endforeach; ?>
                                 </tr>
                             <?php endforeach; ?>
                         </thead>
                         <tbody>
-                            <?php if (empty($gridRowNames)): ?>
+                            <?php if (!$hasAnyGrid): ?>
                                 <tr>
                                     <?php foreach ($headerLeaves as $leaf): ?>
                                         <td class="p-3 bg-light">
@@ -775,52 +802,56 @@ if (!function_exists('buildHorizontalHeaders')) {
                                     <?php endforeach; ?>
                                 </tr>
                             <?php else: ?>
-                                <?php foreach ($gridRowNames as $rIdx => $rowName): ?>
+                                <?php $isSingleLeftGroup = (count($labelColsBefore) === 1); ?>
+                                <?php for ($vRow = 0; $vRow < $gridTotalRows; $vRow++): ?>
                                     <tr>
                                         <?php foreach ($headerLeaves as $hIdx => $hLeaf): ?>
-                                            <?php if ($hIdx === $firstGridLeafIdx): ?>
-                                                <td class="fw-bold bg-secondary text-white px-3 py-2 align-middle">
-                                                    <div class="fs-6 mb-1"><?= esc($rowName) ?></div>
-                                                    <div class="btn-group btn-group-sm">
-                                                        <?php if ($rIdx > 0): ?>
-                                                            <button type="button" class="btn btn-light py-0 px-1 btn-move-matrix-row" data-label="<?= esc($rowName) ?>" data-dir="up" title="Geser Naik"><i class="fas fa-arrow-up" style="font-size:10px;"></i></button>
-                                                        <?php endif; ?>
-                                                        <?php if ($rIdx < count($gridRowNames) - 1): ?>
-                                                            <button type="button" class="btn btn-light py-0 px-1 btn-move-matrix-row" data-label="<?= esc($rowName) ?>" data-dir="down" title="Geser Turun"><i class="fas fa-arrow-down" style="font-size:10px;"></i></button>
-                                                        <?php endif; ?>
-                                                        <button type="button" class="btn btn-warning py-0 px-1 btn-edit-matrix-row" data-label="<?= esc($rowName) ?>" title="Ubah Nama Baris"><i class="fas fa-edit" style="font-size:10px;"></i></button>
-                                                        <button type="button" class="btn btn-danger py-0 px-1 btn-delete-matrix-row" data-label="<?= esc($rowName) ?>" title="Hapus Baris Ini"><i class="fas fa-trash-alt" style="font-size:10px;"></i></button>
-                                                    </div>
+                                            <?php
+                                            if (isset($labelColsBefore[$hIdx]['slot_map'][$vRow])):
+                                                $lblSlot   = $labelColsBefore[$hIdx]['slot_map'][$vRow];
+                                                $lblSpan   = (int)$lblSlot['rowspan'];
+                                                $lblRowIdx = (int)$lblSlot['row_idx'];
+                                                $lblText   = (string)$lblSlot['label'];
+                                                $lblCount  = (int)$labelColsBefore[$hIdx]['row_count'];
+                                                $showTools = ($isSingleLeftGroup && $hIdx === $firstGridLeafIdx);
+                                            ?>
+                                                <td<?= $lblSpan > 1 ? ' rowspan="' . $lblSpan . '"' : '' ?> class="fw-bold bg-secondary text-white px-3 py-2 align-middle">
+                                                    <div class="fs-6 <?= $showTools ? 'mb-1' : '' ?>"><?= esc($lblText) ?></div>
+                                                    <?php if ($showTools): ?>
+                                                        <div class="btn-group btn-group-sm">
+                                                            <?php if ($lblRowIdx > 0): ?>
+                                                                <button type="button" class="btn btn-light py-0 px-1 btn-move-matrix-row" data-label="<?= esc($lblText) ?>" data-dir="up" title="Geser Naik"><i class="fas fa-arrow-up" style="font-size:10px;"></i></button>
+                                                            <?php endif; ?>
+                                                            <?php if ($lblRowIdx < $lblCount - 1): ?>
+                                                                <button type="button" class="btn btn-light py-0 px-1 btn-move-matrix-row" data-label="<?= esc($lblText) ?>" data-dir="down" title="Geser Turun"><i class="fas fa-arrow-down" style="font-size:10px;"></i></button>
+                                                            <?php endif; ?>
+                                                            <button type="button" class="btn btn-warning py-0 px-1 btn-edit-matrix-row" data-label="<?= esc($lblText) ?>" title="Ubah Nama Baris"><i class="fas fa-edit" style="font-size:10px;"></i></button>
+                                                            <button type="button" class="btn btn-danger py-0 px-1 btn-delete-matrix-row" data-label="<?= esc($lblText) ?>" title="Hapus Baris Ini"><i class="fas fa-trash-alt" style="font-size:10px;"></i></button>
+                                                        </div>
+                                                    <?php endif; ?>
                                                 </td>
                                             <?php endif; ?>
 
-                                            <?php if (empty($hLeaf['children'])): ?>
-                                                <?php if ($rIdx === 0): ?>
-                                                    <td rowspan="<?= count($gridRowNames) ?>" class="p-2 bg-light align-middle">
-                                                        <?= renderInputPreview($hLeaf) ?>
-                                                    </td>
-                                                <?php endif; ?>
-                                            <?php else: ?>
-                                                <?php
-                                                $matchedCell = null;
-                                                foreach ($hLeaf['children'] as $gChild) {
-                                                    if ($gChild['posisi_grid'] === $rowName) {
-                                                        $matchedCell = $gChild;
-                                                        break;
-                                                    }
-                                                }
-                                                ?>
-                                                <td class="p-2 bg-light align-middle">
-                                                    <?php if ($matchedCell): ?>
-                                                        <?= renderInputPreview($matchedCell) ?>
+                                            <?php
+                                            $spec = $colSpecs[$hIdx] ?? null;
+                                            if ($spec && isset($spec['slot_map'][$vRow])):
+                                                $slot  = $spec['slot_map'][$vRow];
+                                                $rSpan = (int)$slot['rowspan'];
+                                            ?>
+                                                <td<?= $rSpan > 1 ? ' rowspan="' . $rSpan . '"' : '' ?> class="p-2 bg-light align-middle">
+                                                    <?php if (!empty($spec['is_grid']) && ($spec['label_mode'] ?? '') === 'inline' && ($slot['label'] ?? '') !== ''): ?>
+                                                        <div class="d-flex align-items-center justify-content-center gap-1">
+                                                            <span class="badge bg-dark"><?= esc($slot['label']) ?></span>
+                                                            <div><?= renderInputPreview($slot['node']) ?></div>
+                                                        </div>
                                                     <?php else: ?>
-                                                        -
+                                                        <?= renderInputPreview($slot['node']) ?>
                                                     <?php endif; ?>
                                                 </td>
                                             <?php endif; ?>
                                         <?php endforeach; ?>
                                     </tr>
-                                <?php endforeach; ?>
+                                <?php endfor; ?>
                             <?php endif; ?>
                         </tbody>
                     </table>

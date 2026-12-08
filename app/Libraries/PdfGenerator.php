@@ -15,19 +15,22 @@ class PdfGenerator
         extract($context);
 
         $typeProcess = strtolower(trim((string) ($typeProcess ?? 'production')));
+        $histCatGrp  = StartupHistoryConfig::getCategoryGroup($typeProcess);
         $histCfg     = StartupHistoryConfig::resolve($activeRevRow ?? null, $typeProcess);
         $histMode    = $histCfg['template_mode'] ?? 'default';
 
-        if ($histMode === 'monthly_1x') {
+        if ($histCatGrp === 'startup' && $histMode === 'monthly_1x') {
             $this->generateMonthly1xPdf($context, $histCfg, $outputFilePath);
             return;
         }
-        if ($histMode === 'monthly_shift') {
+        if ($histCatGrp === 'startup' && $histMode === 'monthly_shift') {
             $this->generateMonthlyShiftPdf($context, $histCfg, $outputFilePath);
             return;
         }
-        if ($histMode === 'horizontal_custom') {
+        if ($histMode === 'horizontal_custom' && $typeProcess === 'startup') {
             $typeProcess = 'startup_horizontal';
+        } elseif (StartupHistoryConfig::isVerticalStartupMode($histMode) && $typeProcess === 'startup_horizontal') {
+            $typeProcess = 'startup';
         }
 
         // 1. Pastikan format judul Foregoing sesuai standar "{Nama Proses} Foregoing Check Sheet"
@@ -103,7 +106,11 @@ class PdfGenerator
                 $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
             }
         } else {
-            $rowsPerEntry = max(1, (int)($tableElement->getAttribute('data-rows-per-entry') ?: 1));
+            $rowsPerEntry    = max(1, (int)($tableElement->getAttribute('data-rows-per-entry') ?: 1));
+            $attrPosColIdx   = (int)($tableElement->getAttribute('data-pos-col-idx') ?: 0);
+            $attrGridRowsRaw = (string)($tableElement->getAttribute('data-grid-rows') ?: '');
+            $parsedGridRows  = $attrGridRowsRaw !== '' ? json_decode($attrGridRowsRaw, true) : null;
+            $gridRowsCycle   = (is_array($parsedGridRows) && !empty($parsedGridRows)) ? array_values($parsedGridRows) : [];
             $perPageRows  = ($rowsPerEntry > 1)
                 ? max($rowsPerEntry, (int)floor(20 / $rowsPerEntry) * $rowsPerEntry)
                 : 20;
@@ -121,7 +128,9 @@ class PdfGenerator
                     $endDataRow,
                     $perPageRows,
                     $typeProcess,
-                    $rowsPerEntry
+                    $rowsPerEntry,
+                    $attrPosColIdx,
+                    $gridRowsCycle
                 );
                 $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
             }
@@ -426,9 +435,12 @@ class PdfGenerator
         }
 
         if ($typeProcess === 'startup') {
-            $dataColsCount = count($alldata);
-            $identityCols  = max(1, $maxExistingCols - $dataColsCount);
-            $this->injectStartupMetaRows($doc, $table, $alldata, $identityCols);
+            $dataColsCount      = count($alldata);
+            $identityCols       = max(1, $maxExistingCols - $dataColsCount);
+            $isCustomVertFooter = ($table->getAttribute('data-custom-vertical-footer') === '1');
+            if (!$isCustomVertFooter) {
+                $this->injectStartupMetaRows($doc, $table, $alldata, $identityCols);
+            }
         } else {
             $identityCols = 4;
         }
@@ -600,6 +612,59 @@ class PdfGenerator
         }
     }
 
+    /**
+     * Ekstrak teks murni dari sel HTML (<td>/<th>) dengan mengonversi <br>
+     * dan pemisah blok menjadi newline (\n) secara presisi sambil mempertahankan
+     * baris kosong yang disengaja (\n\n) untuk parameter bertumpuk.
+     */
+    private function extractDomCellText(\DOMElement $cell): string
+    {
+        $innerHtml = '';
+        if ($cell->ownerDocument) {
+            foreach ($cell->childNodes as $child) {
+                $innerHtml .= $cell->ownerDocument->saveHTML($child);
+            }
+        } else {
+            $innerHtml = (string)($cell->textContent ?? '');
+        }
+
+        $marker = "\x01BR\x01";
+        $withMarkers = preg_replace('/<br\s*\/?>[ \t]*\r?\n?/i', $marker, $innerHtml);
+        $withMarkers = preg_replace('/<\/(?:div|p|li)>\s*/i', $marker, (string)$withMarkers);
+        $plain = html_entity_decode(strip_tags((string)$withMarkers), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        if (strpos($plain, $marker) === false) {
+            return trim((string)preg_replace('/[\t\r\n ]+/', ' ', $plain));
+        }
+
+        $collapsed = (string)preg_replace('/[\t\r\n ]+/', ' ', $plain);
+        $rawLines  = explode($marker, $collapsed);
+
+        $trimmed = array_map(static fn($ln) => trim($ln), $rawLines);
+        while (!empty($trimmed) && $trimmed[0] === '') {
+            array_shift($trimmed);
+        }
+        while (!empty($trimmed) && end($trimmed) === '') {
+            array_pop($trimmed);
+        }
+
+        $outLines  = [];
+        $prevBlank = false;
+        foreach ($trimmed as $ln) {
+            if ($ln === '') {
+                if (!$prevBlank) {
+                    $outLines[] = '';
+                    $prevBlank = true;
+                }
+            } else {
+                $outLines[] = $ln;
+                $prevBlank = false;
+            }
+        }
+
+        return implode("\n", $outLines);
+    }
+
     private function buildGrid(\DOMElement $table): array
     {
         $occupied   = [];
@@ -625,16 +690,7 @@ class PdfGenerator
                 $colspan = max(1, (int) ($cell->getAttribute('colspan') ?: 1));
                 $rowspan = max(1, (int) ($cell->getAttribute('rowspan') ?: 1));
 
-                $rawText = html_entity_decode(strip_tags($cell->textContent ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $lines   = preg_split('/\r\n|\r|\n/', $rawText);
-                $cleanLines = [];
-                foreach ($lines as $ln) {
-                    $trimmed = trim((string) preg_replace('/[ \t]+/', ' ', $ln));
-                    if ($trimmed !== '') {
-                        $cleanLines[] = $trimmed;
-                    }
-                }
-                $textContent = implode("\n", $cleanLines);
+                $textContent = $this->extractDomCellText($cell);
                 $isHeader    = ($tag === 'th') || $inThead;
 
                 $origins[$currentRow][$col] = [
@@ -810,7 +866,9 @@ class PdfGenerator
         int $endDataRow,
         int $perPageRows,
         string $typeProcess,
-        int $rowsPerEntry = 1
+        int $rowsPerEntry = 1,
+        int $posColIdx = 0,
+        array $gridRowsCycle = []
     ): string {
         $totalCols = $grid['totalCols'];
 
@@ -843,6 +901,12 @@ class PdfGenerator
                     $w = 10.0;
                 } elseif (strpos($headerLabel, 'date') !== false) {
                     $w = 9.8;
+                } elseif (strpos($headerLabel, 'day') !== false) {
+                    $w = 5.5;
+                } elseif (strpos($headerLabel, 'checked') !== false || strpos($headerLabel, 'status') !== false) {
+                    $w = 9.0;
+                } elseif (strpos($headerLabel, 'note') !== false) {
+                    $w = 11.0;
                 } elseif (strpos($headerLabel, 'pos') !== false) {
                     $w = 4.2;
                 } elseif (strpos($headerLabel, 'judge') !== false || strpos($headerLabel, 'ok/ng') !== false) {
@@ -863,6 +927,12 @@ class PdfGenerator
                 } elseif (strpos($headerLabel, 'lot') !== false) {
                     $w = 15.0;
                 } elseif (strpos($headerLabel, 'date') !== false) {
+                    $w = 11.5;
+                } elseif (strpos($headerLabel, 'day') !== false) {
+                    $w = 6.0;
+                } elseif (strpos($headerLabel, 'checked') !== false || strpos($headerLabel, 'status') !== false) {
+                    $w = 9.5;
+                } elseif (strpos($headerLabel, 'note') !== false) {
                     $w = 11.5;
                 } elseif (
                     strpos($headerLabel, 'in') !== false ||
@@ -955,27 +1025,46 @@ class PdfGenerator
         $dummyNeeded = max(0, $perPageRows - $actualRowsRendered);
         if ($dummyNeeded > 0) {
             if ($typeProcess === 'foregoing') {
-                $posCycle = ['X', 'Y', 'Z', 'θ'];
-                $d        = 0;
+                $posCycle = !empty($gridRowsCycle) ? $gridRowsCycle : ['X', 'Y', 'Z', 'θ'];
+                $cycleLen = max(1, count($posCycle));
+                $posCol   = ($posColIdx > 0) ? $posColIdx : 8;
+
+                $firstDataGridRow   = $headerRowCount + 1;
+                $mergedColsForDummy = [];
+                for ($gc = 1; $gc <= $totalCols; $gc++) {
+                    if (isset($grid['origins'][$firstDataGridRow][$gc])) {
+                        $rsOrig = (int)($grid['origins'][$firstDataGridRow][$gc]['rowspan'] ?? 1);
+                        if ($rsOrig >= $cycleLen && $cycleLen > 1) {
+                            $mergedColsForDummy[$gc] = true;
+                        }
+                    }
+                }
+                if (empty($mergedColsForDummy) && $cycleLen > 1) {
+                    for ($mc = 1; $mc < min($posCol, $totalCols + 1); $mc++) {
+                        $mergedColsForDummy[$mc] = true;
+                    }
+                }
+
+                $d = 0;
                 while ($d < $dummyNeeded) {
-                    $blockSize = min(4, $dummyNeeded - $d);
+                    $blockSize = min($cycleLen, $dummyNeeded - $d);
                     for ($s = 0; $s < $blockSize; $s++) {
                         $html .= '<tr style="height: ' . $dataRowHeightPt . 'pt;">';
-                        if ($s === 0) {
-                            $rsAttr = ($blockSize > 1) ? ' rowspan="' . $blockSize . '"' : '';
-                            for ($c = 1; $c <= min(7, $totalCols); $c++) {
+                        for ($c = 1; $c <= $totalCols; $c++) {
+                            if (isset($mergedColsForDummy[$c])) {
+                                if ($s === 0) {
+                                    $rsAttr = ($blockSize > 1) ? ' rowspan="' . $blockSize . '"' : '';
+                                    $wPct   = $sumSpanPct($c, 1);
+                                    $html  .= "<td{$rsAttr} style='width: {$wPct}%;'>-</td>";
+                                }
+                            } elseif ($c === $posCol && $cycleLen > 1) {
+                                $wPct   = $sumSpanPct($c, 1);
+                                $posLbl = $this->formatPdfCellHtml((string)($posCycle[$s] ?? '-'));
+                                $html  .= "<td style='width: {$wPct}%;'>{$posLbl}</td>";
+                            } else {
                                 $wPct  = $sumSpanPct($c, 1);
-                                $html .= "<td{$rsAttr} style='width: {$wPct}%;'>-</td>";
+                                $html .= "<td style='width: {$wPct}%;'>-</td>";
                             }
-                        }
-                        if ($totalCols >= 8) {
-                            $wPct   = $sumSpanPct(8, 1);
-                            $posLbl = $this->formatPdfCellHtml($posCycle[$s] ?? '-');
-                            $html  .= "<td style='width: {$wPct}%;'>{$posLbl}</td>";
-                        }
-                        for ($c = 9; $c <= $totalCols; $c++) {
-                            $wPct  = $sumSpanPct($c, 1);
-                            $html .= "<td style='width: {$wPct}%;'>-</td>";
                         }
                         $html .= '</tr>';
                     }

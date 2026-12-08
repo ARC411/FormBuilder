@@ -10,40 +10,217 @@ class StartupHistoryConfig
 {
     public const VALID_MODES = [
         'default',
+        'vertical_standard',
+        'vertical_full',
+        'vertical_compact',
+        'vertical_custom',
         'monthly_1x',
         'monthly_shift',
         'horizontal_custom',
+        'prod_start_finish',
+        'prod_compact_qc',
+        'fg_standard_checked',
+        'fg_compact',
     ];
 
-    public const LEFT_COL_CATALOG = [
-        'no'          => 'No.',
-        'date'        => 'Date',
-        'day'         => 'Day',
-        'shift'       => 'Shift',
+    public const VERTICAL_HEADER_CATALOG = [
+        'date'        => 'Date (Tanggal)',
+        'day'         => 'Day (Nama Hari)',
         'shift_group' => 'Shift/Group',
         'machno'      => 'Mch. No.',
         'model'       => 'Model',
         'lotno'       => 'Lot No.',
-        'operator'    => 'Operator',
-        'status'      => 'Status Approval',
     ];
 
-    public const RIGHT_COL_CATALOG = [
+    public const VERTICAL_FOOTER_CATALOG = [
         'operator' => 'Operator',
         'checked'  => 'Checked',
         'status'   => 'Status Approval',
         'time'     => 'Time',
-        'note'     => 'Note',
+        'note'     => 'Note #',
+    ];
+
+    public const LEFT_COL_CATALOG = [
+        'no'                 => 'No.',
+        'operator'           => 'Operator',
+        'shift_group'        => 'Shift/Group',
+        'operator_finish'    => 'Operator Finish',
+        'shift_group_finish' => 'Shift/Group Finish',
+        'machno'             => 'Mch. No.',
+        'model'              => 'Model',
+        'lotno'              => 'Lot No.',
+        'date'               => 'Date',
+        'day'                => 'Day',
+        'shift'              => 'Shift',
+        'time_in_out'        => 'Time (IN / OUT)',
+        'status'             => 'Status Approval',
+    ];
+
+    public const RIGHT_COL_CATALOG = [
+        'operator'        => 'Operator',
+        'operator_finish' => 'Operator Finish',
+        'checked'         => 'Checked',
+        'status'          => 'Status Approval',
+        'time'            => 'Time',
+        'note'            => 'Note',
     ];
 
     private static ?array $empNameCache = null;
 
     /**
-     * Preset default untuk masing-masing mode template.
+     * Kelompokkan kategori form menjadi 3 keluarga utama: 'startup', 'production', atau 'foregoing'.
      */
-    public static function getPreset(string $mode): array
+    public static function getCategoryGroup(string $kategoriForm = ''): string
     {
+        $k = strtolower(trim($kategoriForm));
+        if ($k === 'production') {
+            return 'production';
+        }
+        if ($k === 'foregoing') {
+            return 'foregoing';
+        }
+        return 'startup';
+    }
+
+    /**
+     * Daftar template_mode yang sah untuk setiap kategori form.
+     */
+    public static function getValidModesForCategory(string $kategoriForm = ''): array
+    {
+        $grp = self::getCategoryGroup($kategoriForm);
+        if ($grp === 'production') {
+            return ['default', 'prod_start_finish', 'prod_compact_qc', 'horizontal_custom'];
+        }
+        if ($grp === 'foregoing') {
+            return ['default', 'fg_standard_checked', 'fg_compact', 'horizontal_custom'];
+        }
+        return [
+            'default',
+            'vertical_standard',
+            'vertical_full',
+            'vertical_compact',
+            'vertical_custom',
+            'monthly_1x',
+            'monthly_shift',
+            'horizontal_custom',
+        ];
+    }
+
+    public static function isVerticalStartupMode(string $mode): bool
+    {
+        return in_array(strtolower(trim($mode)), [
+            'vertical_standard',
+            'vertical_full',
+            'vertical_compact',
+            'vertical_custom',
+        ], true);
+    }
+
+    public static function isHorizontalStartupMode(string $mode): bool
+    {
+        return in_array(strtolower(trim($mode)), [
+            'monthly_1x',
+            'monthly_shift',
+            'horizontal_custom',
+        ], true);
+    }
+
+    /**
+     * Preset default untuk masing-masing mode template (sadar kategori: Startup, Production, Foregoing).
+     */
+    public static function getPreset(string $mode, string $kategoriForm = ''): array
+    {
+        $catGrp = self::getCategoryGroup($kategoriForm);
+
         switch ($mode) {
+            case 'vertical_standard':
+                return [
+                    'template_mode'            => 'vertical_standard',
+                    'left_cols'                => [],
+                    'right_cols'               => [],
+                    'vertical_header_rows'     => ['date'],
+                    'vertical_footer_rows'     => ['operator', 'checked', 'note'],
+                    'vertical_result_header'   => 'Hasil Start Up Check',
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Contents :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Start Up Check Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
+            case 'vertical_full':
+                return [
+                    'template_mode'            => 'vertical_full',
+                    'left_cols'                => [],
+                    'right_cols'               => [],
+                    'vertical_header_rows'     => ['date', 'day'],
+                    'vertical_footer_rows'     => ['operator', 'checked', 'status', 'time', 'note'],
+                    'vertical_result_header'   => 'Hasil Start Up Check',
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Contents :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Start Up Check Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
+            case 'vertical_compact':
+                return [
+                    'template_mode'            => 'vertical_compact',
+                    'left_cols'                => [],
+                    'right_cols'               => [],
+                    'vertical_header_rows'     => ['date'],
+                    'vertical_footer_rows'     => ['operator', 'note'],
+                    'vertical_result_header'   => 'Hasil Start Up Check',
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Contents :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Start Up Check Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
+            case 'vertical_custom':
+                return [
+                    'template_mode'            => 'vertical_custom',
+                    'left_cols'                => [],
+                    'right_cols'               => [],
+                    'vertical_header_rows'     => ['date', 'day'],
+                    'vertical_footer_rows'     => ['operator', 'checked', 'note'],
+                    'vertical_result_header'   => 'Hasil Start Up Check',
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Contents :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Start Up Check Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
             case 'monthly_1x':
                 return [
                     'template_mode'            => 'monthly_1x',
@@ -82,7 +259,121 @@ class StartupHistoryConfig
                     'code_overrides'           => [],
                 ];
 
+            case 'prod_start_finish':
+                return [
+                    'template_mode'            => 'prod_start_finish',
+                    'left_cols'                => ['no', 'operator', 'shift_group', 'operator_finish', 'shift_group_finish', 'machno', 'model', 'lotno', 'date', 'time_in_out'],
+                    'right_cols'               => ['checked'],
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Catatan :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Production Control Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
+            case 'prod_compact_qc':
+                return [
+                    'template_mode'            => 'prod_compact_qc',
+                    'left_cols'                => ['no', 'date', 'shift_group', 'machno', 'model', 'lotno'],
+                    'right_cols'               => ['operator', 'checked'],
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Catatan :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Inspection Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
+            case 'fg_standard_checked':
+                return [
+                    'template_mode'            => 'fg_standard_checked',
+                    'left_cols'                => ['no', 'date', 'shift_group', 'machno', 'model', 'lotno'],
+                    'right_cols'               => ['operator', 'checked'],
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Catatan :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Foregoing Check Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
+            case 'fg_compact':
+                return [
+                    'template_mode'            => 'fg_compact',
+                    'left_cols'                => ['no', 'date', 'shift', 'model', 'lotno'],
+                    'right_cols'               => ['operator', 'checked', 'note'],
+                    'use_letter_codes'         => false,
+                    'show_contents_box'        => false,
+                    'contents_title'           => 'Catatan :',
+                    'contents_position'        => 'bottom',
+                    'split_day'                => 16,
+                    'two_months_side_by_side'  => false,
+                    'shifts'                   => ['A', 'B', 'C'],
+                    'day_lang'                 => 'id',
+                    'check_item_header'        => 'Foregoing Check Item',
+                    'time_label'               => '',
+                    'show_empty_calendar_days' => false,
+                    'code_overrides'           => [],
+                ];
+
             case 'horizontal_custom':
+                if ($catGrp === 'production') {
+                    return [
+                        'template_mode'            => 'horizontal_custom',
+                        'left_cols'                => ['no', 'operator', 'shift_group', 'machno', 'model', 'lotno', 'date', 'time_in_out'],
+                        'right_cols'               => ['checked'],
+                        'use_letter_codes'         => false,
+                        'show_contents_box'        => false,
+                        'contents_title'           => 'Catatan :',
+                        'contents_position'        => 'bottom',
+                        'split_day'                => 16,
+                        'two_months_side_by_side'  => false,
+                        'shifts'                   => ['A', 'B', 'C'],
+                        'day_lang'                 => 'id',
+                        'check_item_header'        => 'Production Control Item',
+                        'time_label'               => '',
+                        'show_empty_calendar_days' => false,
+                        'code_overrides'           => [],
+                    ];
+                }
+                if ($catGrp === 'foregoing') {
+                    return [
+                        'template_mode'            => 'horizontal_custom',
+                        'left_cols'                => ['no', 'machno', 'model', 'lotno', 'operator', 'shift_group', 'date'],
+                        'right_cols'               => ['checked'],
+                        'use_letter_codes'         => false,
+                        'show_contents_box'        => false,
+                        'contents_title'           => 'Catatan :',
+                        'contents_position'        => 'bottom',
+                        'split_day'                => 16,
+                        'two_months_side_by_side'  => false,
+                        'shifts'                   => ['A', 'B', 'C'],
+                        'day_lang'                 => 'id',
+                        'check_item_header'        => 'Foregoing Check Item',
+                        'time_label'               => '',
+                        'show_empty_calendar_days' => false,
+                        'code_overrides'           => [],
+                    ];
+                }
                 return [
                     'template_mode'            => 'horizontal_custom',
                     'left_cols'                => ['no', 'date', 'day', 'shift'],
@@ -102,6 +393,44 @@ class StartupHistoryConfig
                 ];
 
             default:
+                if ($catGrp === 'production') {
+                    return [
+                        'template_mode'            => 'default',
+                        'left_cols'                => ['no', 'operator', 'shift_group', 'machno', 'model', 'lotno', 'date', 'time_in_out'],
+                        'right_cols'               => [],
+                        'use_letter_codes'         => false,
+                        'show_contents_box'        => false,
+                        'contents_title'           => 'Catatan :',
+                        'contents_position'        => 'bottom',
+                        'split_day'                => 16,
+                        'two_months_side_by_side'  => false,
+                        'shifts'                   => ['A', 'B', 'C'],
+                        'day_lang'                 => 'id',
+                        'check_item_header'        => 'Production Control Item',
+                        'time_label'               => '',
+                        'show_empty_calendar_days' => false,
+                        'code_overrides'           => [],
+                    ];
+                }
+                if ($catGrp === 'foregoing') {
+                    return [
+                        'template_mode'            => 'default',
+                        'left_cols'                => ['no', 'machno', 'model', 'lotno', 'operator', 'shift_group', 'date'],
+                        'right_cols'               => [],
+                        'use_letter_codes'         => false,
+                        'show_contents_box'        => false,
+                        'contents_title'           => 'Catatan :',
+                        'contents_position'        => 'bottom',
+                        'split_day'                => 16,
+                        'two_months_side_by_side'  => false,
+                        'shifts'                   => ['A', 'B', 'C'],
+                        'day_lang'                 => 'id',
+                        'check_item_header'        => 'Foregoing Check Item',
+                        'time_label'               => '',
+                        'show_empty_calendar_days' => false,
+                        'code_overrides'           => [],
+                    ];
+                }
                 return [
                     'template_mode'            => 'default',
                     'left_cols'                => ['no', 'date', 'machno', 'shift_group', 'operator', 'status'],
@@ -123,9 +452,9 @@ class StartupHistoryConfig
     }
 
     /**
-     * Normalisasi input konfigurasi (array atau JSON string) menjadi struktur valid & lengkap.
+     * Normalisasi input konfigurasi (array atau JSON string) menjadi struktur valid & lengkap sesuai kategori.
      */
-    public static function normalize($rawConfig): array
+    public static function normalize($rawConfig, string $kategoriForm = ''): array
     {
         if (is_string($rawConfig) && trim($rawConfig) !== '') {
             $decoded = json_decode($rawConfig, true);
@@ -135,11 +464,14 @@ class StartupHistoryConfig
         }
 
         $mode = strtolower(trim((string)($rawConfig['template_mode'] ?? 'default')));
-        if (!in_array($mode, self::VALID_MODES, true)) {
+        $allowedModes = ($kategoriForm !== '')
+            ? self::getValidModesForCategory($kategoriForm)
+            : self::VALID_MODES;
+        if (!in_array($mode, $allowedModes, true)) {
             $mode = 'default';
         }
 
-        $preset = self::getPreset($mode);
+        $preset = self::getPreset($mode, $kategoriForm);
         $cfg    = array_merge($preset, $rawConfig);
         $cfg['template_mode'] = $mode;
 
@@ -184,6 +516,44 @@ class StartupHistoryConfig
             $rightCols = $preset['right_cols'];
         }
         $cfg['right_cols'] = $rightCols;
+
+        // Sanitasi baris header & footer khusus Startup Menurun (Vertikal)
+        $presetVHeader = $preset['vertical_header_rows'] ?? ['date'];
+        $vHeaderRows   = [];
+        if (isset($rawConfig['vertical_header_rows']) && is_array($rawConfig['vertical_header_rows'])) {
+            foreach ($rawConfig['vertical_header_rows'] as $vh) {
+                $vhKey = strtolower(trim((string)$vh));
+                if (isset(self::VERTICAL_HEADER_CATALOG[$vhKey]) && !in_array($vhKey, $vHeaderRows, true)) {
+                    $vHeaderRows[] = $vhKey;
+                }
+            }
+        } else {
+            $vHeaderRows = $presetVHeader;
+        }
+        if (!in_array('date', $vHeaderRows, true)) {
+            array_unshift($vHeaderRows, 'date');
+        }
+        $cfg['vertical_header_rows'] = $vHeaderRows;
+
+        $presetVFooter = $preset['vertical_footer_rows'] ?? ['operator', 'checked', 'note'];
+        $vFooterRows   = [];
+        if (isset($rawConfig['vertical_footer_rows']) && is_array($rawConfig['vertical_footer_rows'])) {
+            foreach ($rawConfig['vertical_footer_rows'] as $vf) {
+                $vfKey = strtolower(trim((string)$vf));
+                if (isset(self::VERTICAL_FOOTER_CATALOG[$vfKey]) && !in_array($vfKey, $vFooterRows, true)) {
+                    $vFooterRows[] = $vfKey;
+                }
+            }
+        } else {
+            $vFooterRows = $presetVFooter;
+        }
+        // Pastikan 'note' selalu berada di urutan terakhir agar Excel/PDF validEndRow tidak terpotong
+        if (in_array('note', $vFooterRows, true)) {
+            $vFooterRows = array_values(array_filter($vFooterRows, static fn($k) => $k !== 'note'));
+            $vFooterRows[] = 'note';
+        }
+        $cfg['vertical_footer_rows']   = $vFooterRows;
+        $cfg['vertical_result_header'] = trim((string)($cfg['vertical_result_header'] ?? '')) ?: 'Hasil Start Up Check';
 
         $cfg['use_letter_codes']         = !empty($cfg['use_letter_codes']);
         $cfg['show_contents_box']        = !empty($cfg['show_contents_box']);
@@ -246,11 +616,12 @@ class StartupHistoryConfig
      */
     public static function resolve(?array $revision, string $kategoriForm = ''): array
     {
-        $raw = $revision['history_config'] ?? null;
+        $effKat = trim($kategoriForm) !== '' ? $kategoriForm : (string)($revision['kategori_form'] ?? '');
+        $raw    = $revision['history_config'] ?? null;
         if (empty($raw)) {
-            return self::getPreset('default');
+            return self::getPreset('default', $effKat);
         }
-        return self::normalize($raw);
+        return self::normalize($raw, $effKat);
     }
 
     /**
@@ -263,16 +634,56 @@ class StartupHistoryConfig
     }
 
     /**
+     * Cek apakah revisi Startup menggunakan template khusus Startup (monthly_1x, monthly_shift, atau horizontal_custom).
+     */
+    public static function isStartupCustomTemplate(?array $revision, string $kategoriForm = ''): bool
+    {
+        $effKat = trim($kategoriForm) !== '' ? $kategoriForm : (string)($revision['kategori_form'] ?? '');
+        if (self::getCategoryGroup($effKat) !== 'startup') {
+            return false;
+        }
+        $cfg = self::resolve($revision, $effKat);
+        return in_array($cfg['template_mode'] ?? 'default', ['monthly_1x', 'monthly_shift', 'horizontal_custom'], true);
+    }
+
+    /**
+     * Cek apakah revisi Production atau Foregoing menggunakan pengaturan kolom sistem custom (non-default).
+     */
+    public static function isCustomMetaTable(?array $revision, string $kategoriForm = ''): bool
+    {
+        $effKat = trim($kategoriForm) !== '' ? $kategoriForm : (string)($revision['kategori_form'] ?? '');
+        if (!in_array(self::getCategoryGroup($effKat), ['production', 'foregoing'], true)) {
+            return false;
+        }
+        $cfg = self::resolve($revision, $effKat);
+        return ($cfg['template_mode'] ?? 'default') !== 'default';
+    }
+
+    /**
      * Cek apakah revisi menggunakan mode kalender bulanan (monthly_1x atau monthly_shift).
      */
     public static function isMonthlyTemplate(?array $revision, string $kategoriForm = ''): bool
     {
-        $cfg = self::resolve($revision, $kategoriForm);
+        $effKat = trim($kategoriForm) !== '' ? $kategoriForm : (string)($revision['kategori_form'] ?? '');
+        if (self::getCategoryGroup($effKat) !== 'startup') {
+            return false;
+        }
+        $cfg = self::resolve($revision, $effKat);
         return in_array($cfg['template_mode'] ?? 'default', ['monthly_1x', 'monthly_shift'], true);
     }
 
-    public static function getColLabel(string $colKey): string
+    public static function getColLabel(string $colKey, array $ctx = []): string
     {
+        $catGrp = isset($ctx['category']) ? self::getCategoryGroup((string)$ctx['category']) : 'startup';
+        if ($colKey === 'operator' && !empty($ctx['has_operator_finish'])) {
+            return 'Operator Start';
+        }
+        if ($colKey === 'date' && in_array($catGrp, ['production', 'foregoing'], true)) {
+            return 'Date (dd/mm/yyyy)';
+        }
+        if ($colKey === 'time_in_out') {
+            return 'Time';
+        }
         if (isset(self::LEFT_COL_CATALOG[$colKey])) {
             return self::LEFT_COL_CATALOG[$colKey];
         }
@@ -733,8 +1144,10 @@ class StartupHistoryConfig
             return self::normalizeShift($row['shift'] ?? '');
         }
 
+        $emptyFallback = !empty($ctx['empty_dash']) ? '-' : '';
+
         if (!$row) {
-            return '';
+            return $emptyFallback;
         }
 
         switch ($colKey) {
@@ -745,6 +1158,55 @@ class StartupHistoryConfig
                 if ($gr === '-' ) $gr = '';
                 if ($sh !== '' && $gr !== '') return $sh . ' / ' . $gr;
                 return $sh !== '' ? $sh : ($gr !== '' ? $gr : '-');
+
+            case 'operator_finish':
+                $op2Raw = '';
+                foreach (['empid2', 'name2'] as $k2) {
+                    $cand2 = trim((string)($row[$k2] ?? ''));
+                    if ($cand2 !== '' && $cand2 !== '-') {
+                        $op2Raw = $cand2;
+                        break;
+                    }
+                }
+                if ($op2Raw === '') {
+                    return $emptyFallback !== '' ? $emptyFallback : '-';
+                }
+                $res2 = self::resolveEmpId($op2Raw);
+                return $res2 !== '' ? $res2 : ($emptyFallback !== '' ? $emptyFallback : '-');
+
+            case 'shift_group_finish':
+                $op2Chk = trim((string)($row['empid2'] ?? ($row['name2'] ?? '')));
+                $hasOp2 = ($op2Chk !== '' && $op2Chk !== '-');
+                if (!$hasOp2) {
+                    return $emptyFallback !== '' ? $emptyFallback : '-';
+                }
+                $sh2 = trim((string)($row['shift2'] ?? ''));
+                $gr2 = trim((string)($row['group2'] ?? ''));
+                if ($sh2 === '-') $sh2 = '';
+                if ($gr2 === '-') $gr2 = '';
+                if ($sh2 === '1') $sh2 = 'A';
+                elseif ($sh2 === '2') $sh2 = 'B';
+                elseif ($sh2 === '3') $sh2 = 'C';
+                if ($sh2 !== '' && $gr2 !== '') return $sh2 . ' / ' . $gr2;
+                return $sh2 !== '' ? $sh2 : ($gr2 !== '' ? $gr2 : '-');
+
+            case 'time_in':
+                $tIn = trim((string)($row['par008'] ?? ''));
+                if ($tIn !== '' && $tIn !== '-') {
+                    $tsIn = strtotime($tIn);
+                    return $tsIn ? date('H:i', $tsIn) : $tIn;
+                }
+                return $emptyFallback !== '' ? $emptyFallback : '-';
+
+            case 'time_out':
+                $op2Chk = trim((string)($row['empid2'] ?? ($row['name2'] ?? '')));
+                $hasOp2 = ($op2Chk !== '' && $op2Chk !== '-');
+                $tOut   = trim((string)($row['par009'] ?? ''));
+                if ($tOut !== '' && $tOut !== '-' && ($hasOp2 || ($tOut !== '07:00' && $tOut !== '07:00:00'))) {
+                    $tsOut = strtotime($tOut);
+                    return $tsOut ? date('H:i', $tsOut) : $tOut;
+                }
+                return $emptyFallback !== '' ? $emptyFallback : '-';
 
             case 'machno':
                 $v = trim((string)($row['machno'] ?? ''));
@@ -770,7 +1232,8 @@ class StartupHistoryConfig
                 if ($rawOp === '' && !empty($row['role']) && $row['role'] !== '-' && !empty($row[$row['role']])) {
                     $rawOp = trim((string)$row[$row['role']]);
                 }
-                return self::resolveEmpId($rawOp);
+                $resolvedOp = self::resolveEmpId($rawOp);
+                return $resolvedOp !== '' ? $resolvedOp : $emptyFallback;
 
             case 'checked':
                 // Prioritas: nama/empid approver (supervisor / leader / foreman), fallback ke tanda ✓ jika status Approved
@@ -784,19 +1247,19 @@ class StartupHistoryConfig
                 if ($st !== '' && $st !== '-' && (str_contains($st, 'approv') || str_contains($st, 'check') || str_contains($st, 'selesai') || $st === 'ok')) {
                     return '✓';
                 }
-                return '';
+                return $emptyFallback;
 
             case 'status':
                 $st = trim((string)($row['status'] ?? ''));
-                return ($st !== '' && $st !== '-') ? $st : '';
+                return ($st !== '' && $st !== '-') ? $st : $emptyFallback;
 
             case 'time':
                 $tm = trim((string)($row['updated_at'] ?? ($row['created_at'] ?? '')));
                 if ($tm !== '' && $tm !== '-') {
                     $ts = strtotime($tm);
-                    return $ts ? date('H:i', $ts) : '';
+                    return $ts ? date('H:i', $ts) : $emptyFallback;
                 }
-                return '';
+                return $emptyFallback;
 
             case 'note':
                 if (!empty($ctx['note_text'])) {
@@ -811,13 +1274,19 @@ class StartupHistoryConfig
                     $col = (string)($leaf['kolom_db'] ?? '');
                     if ($col !== '' && isset($row[$col])) {
                         $nv = trim((string)$row[$col]);
-                        return ($nv !== '' && $nv !== '-') ? $nv : '';
+                        return ($nv !== '' && $nv !== '-') ? $nv : $emptyFallback;
                     }
                 }
-                return '';
+                foreach (['note', 'catatan', 'remark'] as $nk) {
+                    $nvDirect = trim((string)($row[$nk] ?? ''));
+                    if ($nvDirect !== '' && $nvDirect !== '-') {
+                        return $nvDirect;
+                    }
+                }
+                return $emptyFallback;
         }
 
-        return '';
+        return $emptyFallback;
     }
 
     /**

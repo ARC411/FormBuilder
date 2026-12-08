@@ -463,13 +463,30 @@ class FormBuilder extends BaseController
             }
         }
 
+        // Cek apakah payload menyertakan pengaturan eksplisit row_mode ('single' / 'multi')
+        $hasExplicitRowModeFn = function (array $n) use (&$hasExplicitRowModeFn): bool {
+            if (!empty($n['row_mode']) && in_array($n['row_mode'], ['single', 'multi'], true)) {
+                return true;
+            }
+            if (!empty($n['children']) && is_array($n['children'])) {
+                foreach ($n['children'] as $chCheck) {
+                    if (is_array($chCheck) && $hasExplicitRowModeFn($chCheck)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        $treeHasExplicitRowMode = $hasExplicitRowModeFn($treeData);
+
         // Jika ini adalah Edit pada node yang sudah ada, kumpulkan ID lama yang harus dibersihkan bila dihapus/dikonversi
-        // (termasuk sel posisi_grid jika Sub-Matriks Startup atau jika pindah dari tabel Matriks 2D ke tabel Mendatar 1 Baris)
+        // (termasuk sel posisi_grid jika Sub-Matriks Startup, pindah ke tabel Mendatar, atau memakai mode per-parameter eksplisit)
         $keptIds       = [];
         $oldSubtreeIds = [];
         $movedMatrixToHorizontal = ($editingNodeId > 0 && !empty($oldSubtreeGridRows) && empty($gridRows));
+        $convertedToStaticHeader = ($editingNodeId > 0 && !empty($oldSubtreeGridRows) && ($treeData['jenis_elemen'] ?? 'input') === 'header' && empty($treeData['children']));
         if ($editingNodeId > 0) {
-            $includeGridChildren = ($katForm === 'startup' || !empty($treeData['matrix_config']) || $movedMatrixToHorizontal);
+            $includeGridChildren = ($katForm === 'startup' || !empty($treeData['matrix_config']) || $movedMatrixToHorizontal || $treeHasExplicitRowMode || $convertedToStaticHeader);
             $this->collectSubtreeNonGridIds($editingNodeId, $allExisting, $oldSubtreeIds, $includeGridChildren);
         }
 
@@ -487,10 +504,17 @@ class FormBuilder extends BaseController
 
         $this->allocatedParNums = [];
 
-        // Pre-seed semua kolom_db eksplisit yang ada di subtree agar alokasi otomatis sel baru tidak bentrok
+        // Pre-seed semua kolom_db eksplisit yang ada di subtree (termasuk multi_row_cells) agar alokasi otomatis sel baru tidak bentrok
         $seedUsed = function (array $n) use (&$seedUsed): void {
             if (!empty($n['kolom_db']) && preg_match('/^par(\d+)/i', trim((string)$n['kolom_db']), $mSeed)) {
                 $this->allocatedParNums[] = (int)$mSeed[1];
+            }
+            if (!empty($n['multi_row_cells']) && is_array($n['multi_row_cells'])) {
+                foreach ($n['multi_row_cells'] as $mcSeed) {
+                    if (!empty($mcSeed['kolom_db']) && preg_match('/^par(\d+)/i', trim((string)$mcSeed['kolom_db']), $mMc)) {
+                        $this->allocatedParNums[] = (int)$mMc[1];
+                    }
+                }
             }
             if (!empty($n['children']) && is_array($n['children'])) {
                 foreach ($n['children'] as $chSeed) {
@@ -588,48 +612,78 @@ class FormBuilder extends BaseController
 
         $seenInSubmission = [];
 
-        $walk = function (array &$curr) use (&$walk, &$seenInSubmission, $rules, $existingById, $occupiedCols, $occupiedBase, $hasGridRows): ?string {
-            $children    = (!empty($curr['children']) && is_array($curr['children'])) ? $curr['children'] : [];
-            $hasChildren = count($children) > 0;
-            $isGridCol   = (!$hasChildren && $hasGridRows && ($curr['jenis_elemen'] ?? 'input') === 'input');
+        $checkCol = function (string &$rawColField, string $displayName, int $checkNodeId) use (&$seenInSubmission, $rules, $existingById, $occupiedCols, $occupiedBase): ?string {
+            $rawCol = trim($rawColField);
+            if ($rawCol === '') {
+                return null;
+            }
+            $normCol = $this->normalizeKolomDb($rawCol);
+            $rawColField = $normCol;
 
-            if (!$hasChildren && ($curr['jenis_elemen'] ?? 'input') === 'input' && !$isGridCol) {
-                $rawCol = trim((string)($curr['kolom_db'] ?? ''));
+            if (!preg_match('/^par(\d+)([a-z]?)$/i', $normCol, $m)) {
+                return "Format kode kolom DB '{$rawCol}' pada parameter '{$displayName}' tidak valid! Gunakan format seperti par010 atau kosongkan agar diisi otomatis.";
+            }
+
+            $parNum = (int)$m[1];
+            $prevCol = ($checkNodeId && isset($existingById[$checkNodeId]['kolom_db']))
+                ? $this->normalizeKolomDb((string)$existingById[$checkNodeId]['kolom_db'])
+                : '';
+            $isUnchangedExisting = ($prevCol !== '' && $prevCol === $normCol);
+
+            if (!$isUnchangedExisting) {
+                if ($parNum < 1 || $parNum > $rules['max_num']) {
+                    $maxLbl = 'par' . str_pad((string)$rules['max_num'], 3, '0', STR_PAD_LEFT);
+                    return "Kode kolom '{$normCol}' pada parameter '{$displayName}' berada di luar batas kolom tabel {$rules['kategori']} (par001 s/d {$maxLbl})!";
+                }
+                if (in_array($parNum, $rules['reserved_nums'], true)) {
+                    $resList = implode(', ', array_map(fn($n) => 'par' . str_pad((string)$n, 3, '0', STR_PAD_LEFT), $rules['reserved_nums']));
+                    return "Kode kolom '{$normCol}' dikunci untuk sistem Production ({$resList}: Blok Sampel / Time IN / Time OUT / Status). Silakan pilih nomor par lain atau kosongkan agar otomatis!";
+                }
+            }
+
+            if (isset($seenInSubmission[$normCol])) {
+                return "Terdeteksi duplikasi kode kolom '{$normCol}' antara parameter '{$seenInSubmission[$normCol]}' dan '{$displayName}'!";
+            }
+            $seenInSubmission[$normCol] = $displayName;
+
+            if (isset($occupiedCols[$normCol]) || isset($occupiedBase[$parNum])) {
+                $owner = $occupiedCols[$normCol] ?? $occupiedBase[$parNum];
+                return "Kode kolom '{$normCol}' sudah digunakan oleh parameter '{$owner}' pada revisi ini! Kosongkan kolom DB agar dicarikan slot otomatis.";
+            }
+
+            return null;
+        };
+
+        $walk = function (array &$curr) use (&$walk, $checkCol, $hasGridRows): ?string {
+            $children        = (!empty($curr['children']) && is_array($curr['children'])) ? $curr['children'] : [];
+            $hasChildren     = count($children) > 0;
+            $explicitRowMode = strtolower(trim((string)($curr['row_mode'] ?? '')));
+            $isCustomMulti   = (!$hasChildren && ($curr['jenis_elemen'] ?? 'input') === 'input' && $explicitRowMode === 'multi' && !empty($curr['multi_row_cells']) && is_array($curr['multi_row_cells']));
+            $isLegacyGridCol = (!$hasChildren && ($curr['jenis_elemen'] ?? 'input') === 'input' && $explicitRowMode === '' && $hasGridRows);
+
+            if ($isCustomMulti) {
+                $parentLabel = (string)($curr['nama_parameter'] ?? 'Parameter');
+                foreach ($curr['multi_row_cells'] as &$mc) {
+                    if (!is_array($mc)) continue;
+                    $mcCol = (string)($mc['kolom_db'] ?? '');
+                    $mcLbl = trim((string)($mc['label'] ?? 'Baris'));
+                    $mcId  = !empty($mc['id']) ? (int)$mc['id'] : 0;
+                    $err   = $checkCol($mcCol, $parentLabel . ' [' . $mcLbl . ']', $mcId);
+                    if ($err !== null) {
+                        return $err;
+                    }
+                    $mc['kolom_db'] = $mcCol !== '' ? $mcCol : null;
+                }
+                unset($mc);
+            } elseif (!$hasChildren && ($curr['jenis_elemen'] ?? 'input') === 'input' && !$isLegacyGridCol) {
+                $rawCol = (string)($curr['kolom_db'] ?? '');
+                $nodeId = !empty($curr['id']) ? (int)$curr['id'] : 0;
+                $err    = $checkCol($rawCol, (string)($curr['nama_parameter'] ?? 'Parameter'), $nodeId);
+                if ($err !== null) {
+                    return $err;
+                }
                 if ($rawCol !== '') {
-                    $normCol = $this->normalizeKolomDb($rawCol);
-                    $curr['kolom_db'] = $normCol;
-
-                    if (!preg_match('/^par(\d+)([a-z]?)$/i', $normCol, $m)) {
-                        return "Format kode kolom DB '{$rawCol}' pada parameter '{$curr['nama_parameter']}' tidak valid! Gunakan format seperti par010 atau kosongkan agar diisi otomatis.";
-                    }
-
-                    $parNum = (int)$m[1];
-                    $nodeId = !empty($curr['id']) ? (int)$curr['id'] : 0;
-                    $prevCol = ($nodeId && isset($existingById[$nodeId]['kolom_db']))
-                        ? $this->normalizeKolomDb((string)$existingById[$nodeId]['kolom_db'])
-                        : '';
-                    $isUnchangedExisting = ($prevCol !== '' && $prevCol === $normCol);
-
-                    if (!$isUnchangedExisting) {
-                        if ($parNum < 1 || $parNum > $rules['max_num']) {
-                            $maxLbl = 'par' . str_pad((string)$rules['max_num'], 3, '0', STR_PAD_LEFT);
-                            return "Kode kolom '{$normCol}' pada parameter '{$curr['nama_parameter']}' berada di luar batas kolom tabel {$rules['kategori']} (par001 s/d {$maxLbl})!";
-                        }
-                        if (in_array($parNum, $rules['reserved_nums'], true)) {
-                            $resList = implode(', ', array_map(fn($n) => 'par' . str_pad((string)$n, 3, '0', STR_PAD_LEFT), $rules['reserved_nums']));
-                            return "Kode kolom '{$normCol}' dikunci untuk sistem Production ({$resList}: Blok Sampel / Time IN / Time OUT / Status). Silakan pilih nomor par lain atau kosongkan agar otomatis!";
-                        }
-                    }
-
-                    if (isset($seenInSubmission[$normCol])) {
-                        return "Terdeteksi duplikasi kode kolom '{$normCol}' antara parameter '{$seenInSubmission[$normCol]}' dan '{$curr['nama_parameter']}'!";
-                    }
-                    $seenInSubmission[$normCol] = $curr['nama_parameter'] ?? 'Parameter';
-
-                    if (isset($occupiedCols[$normCol]) || isset($occupiedBase[$parNum])) {
-                        $owner = $occupiedCols[$normCol] ?? $occupiedBase[$parNum];
-                        return "Kode kolom '{$normCol}' sudah digunakan oleh parameter '{$owner}' pada revisi ini! Kosongkan kolom DB agar dicarikan slot otomatis.";
-                    }
+                    $curr['kolom_db'] = $rawCol;
                 }
             }
 
@@ -704,8 +758,13 @@ class FormBuilder extends BaseController
             return;
         }
 
-        // Cek apakah ini di tabel Foregoing yang memiliki baris matriks (X, Y, Z, θ)
-        $isForegoingLeafColumn = (!$hasChildren && !empty($gridRows) && ($node['jenis_elemen'] ?? 'input') === 'input');
+        // Cek mode baris daun:
+        // 1. Explicit 'multi' (Per-Parameter Multi-Baris / Matriks dari modal)
+        // 2. Explicit 'single' (1 Baris Biasa — tidak dipaksa mengikuti matriks kolom lain di tabel yang sama)
+        // 3. Unset '' (Fallback kompatibilitas caller lama: ikuti $gridRows tabel jika ada)
+        $explicitRowMode       = strtolower(trim((string)($node['row_mode'] ?? '')));
+        $isCustomMultiRow      = (!$hasChildren && ($node['jenis_elemen'] ?? 'input') === 'input' && $explicitRowMode === 'multi' && !empty($node['multi_row_cells']) && is_array($node['multi_row_cells']));
+        $isForegoingLeafColumn = (!$hasChildren && ($node['jenis_elemen'] ?? 'input') === 'input' && $explicitRowMode === '' && !empty($gridRows));
 
         $tipeInput      = null;
         $kolomDb        = null;
@@ -723,7 +782,7 @@ class FormBuilder extends BaseController
         $rentangGanda   = null;
         $targetEvaluasi = null;
 
-        if (!$hasChildren && ($node['jenis_elemen'] ?? 'input') === 'input' && !$isForegoingLeafColumn) {
+        if (!$hasChildren && ($node['jenis_elemen'] ?? 'input') === 'input' && !$isForegoingLeafColumn && !$isCustomMultiRow) {
             $tipeInput  = $node['tipe_input'] ?: 'text';
             $kolomDb    = !empty($node['kolom_db']) ? $this->normalizeKolomDb((string)$node['kolom_db']) : $this->generateNextParCode($revisionId);
             $isReadonly = !empty($node['is_readonly']) ? 1 : 0;
@@ -785,11 +844,12 @@ class FormBuilder extends BaseController
             }
         }
 
+        $stdNormalized = $this->normalizeMultilineText($node['standar_nilai'] ?? '');
         $rowData = [
             'revision_id'     => $revisionId,
             'parent_id'       => $parentId ?: null,
             'table_index'     => $tableIndex,
-            'nama_parameter'  => trim((string)($node['nama_parameter'] ?? 'Parameter')),
+            'nama_parameter'  => $this->normalizeMultilineText($node['nama_parameter'] ?? '', 'Parameter'),
             'kolom_db'        => $kolomDb,
             'tipe_input'      => $tipeInput,
             'batas_min'       => $batasMin,
@@ -806,7 +866,7 @@ class FormBuilder extends BaseController
             'step_value'      => $stepValue,
             'rentang_ganda'   => $rentangGanda,
             'target_evaluasi' => $targetEvaluasi,
-            'standar_nilai'   => !empty($node['standar_nilai']) ? trim($node['standar_nilai']) : null,
+            'standar_nilai'   => $stdNormalized !== '' ? $stdNormalized : null,
             'urutan'          => $urutan,
         ];
 
@@ -819,8 +879,10 @@ class FormBuilder extends BaseController
         }
         $keptIds[] = $savedId;
 
-        // Jika ini adalah kolom daun pada tabel Matriks Foregoing, sinkronkan pengaturan inputnya ke semua baris (X, Y, Z, θ)
-        if ($isForegoingLeafColumn) {
+        // Simpan sel sub-baris jika mode Multi-Baris kustom per-parameter aktif, atau fallback sinkronisasi matriks Foregoing
+        if ($isCustomMultiRow) {
+            $this->saveCustomMultiRowCells($savedId, $revisionId, $node, $keptIds, $tableIndex, $shiftRule);
+        } elseif ($isForegoingLeafColumn) {
             $this->syncForegoingColumnCells($savedId, $revisionId, $node, $gridRows, $hasSuffixMode, $gridHeaderLabel);
         }
 
@@ -831,6 +893,17 @@ class FormBuilder extends BaseController
             }
             $this->saveNodeRecursive($childNode, $revisionId, $savedId, $keptIds, $gridRows, $hasSuffixMode, $shiftRule, $tableIndex, $gridHeaderLabel);
         }
+    }
+
+    /**
+     * Normalisasi newline (\r\n / \r -> \n) dan rapikan spasi tepi tanpa menghapus
+     * baris baru bertumpuk di dalam teks parameter/standar.
+     */
+    private function normalizeMultilineText($val, string $fallback = ''): string
+    {
+        $str = str_replace(["\r\n", "\r"], "\n", (string)($val ?? ''));
+        $str = trim($str);
+        return $str !== '' ? $str : $fallback;
     }
 
     /**
@@ -859,11 +932,12 @@ class FormBuilder extends BaseController
             'std_header' => $cfg['std_header'] ?? '',
         ], JSON_UNESCAPED_UNICODE);
 
+        $parentStdNormalized = $this->normalizeMultilineText($node['standar_nilai'] ?? '');
         $parentPayload = [
             'revision_id'     => $revisionId,
             'parent_id'       => $parentId ?: null,
             'table_index'     => $tableIndex,
-            'nama_parameter'  => trim((string)($node['nama_parameter'] ?? 'Sub-Matriks')),
+            'nama_parameter'  => $this->normalizeMultilineText($node['nama_parameter'] ?? '', 'Sub-Matriks'),
             'kolom_db'        => null,
             'tipe_input'      => 'sub_matrix',
             'batas_min'       => null,
@@ -881,7 +955,7 @@ class FormBuilder extends BaseController
             'step_value'      => 'any',
             'rentang_ganda'   => null,
             'target_evaluasi' => null,
-            'standar_nilai'   => !empty($node['standar_nilai']) ? trim((string)$node['standar_nilai']) : null,
+            'standar_nilai'   => $parentStdNormalized !== '' ? $parentStdNormalized : null,
             'urutan'          => $urutan,
         ];
 
@@ -897,11 +971,12 @@ class FormBuilder extends BaseController
         $rows = (!empty($node['children']) && is_array($node['children'])) ? array_values($node['children']) : [];
         foreach ($rows as $rIdx => $rowNode) {
             $rowId = !empty($rowNode['id']) ? (int)$rowNode['id'] : null;
+            $rowStdNormalized = $this->normalizeMultilineText($rowNode['standar_nilai'] ?? '');
             $rowPayload = [
                 'revision_id'     => $revisionId,
                 'parent_id'       => $savedParentId,
                 'table_index'     => $tableIndex,
-                'nama_parameter'  => trim((string)($rowNode['nama_parameter'] ?? ('Baris ' . ($rIdx + 1)))),
+                'nama_parameter'  => $this->normalizeMultilineText($rowNode['nama_parameter'] ?? '', 'Baris ' . ($rIdx + 1)),
                 'kolom_db'        => null,
                 'tipe_input'      => null,
                 'batas_min'       => null,
@@ -919,7 +994,7 @@ class FormBuilder extends BaseController
                 'step_value'      => 'any',
                 'rentang_ganda'   => null,
                 'target_evaluasi' => null,
-                'standar_nilai'   => !empty($rowNode['standar_nilai']) ? trim((string)$rowNode['standar_nilai']) : null,
+                'standar_nilai'   => $rowStdNormalized !== '' ? $rowStdNormalized : null,
                 'urutan'          => $rIdx + 1,
             ];
 
@@ -995,7 +1070,7 @@ class FormBuilder extends BaseController
                     'step_value'      => $cStep,
                     'rentang_ganda'   => $cRg,
                     'target_evaluasi' => null,
-                    'standar_nilai'   => !empty($cellData['standar_nilai']) ? trim((string)$cellData['standar_nilai']) : null,
+                    'standar_nilai'   => ($cStd = $this->normalizeMultilineText($cellData['standar_nilai'] ?? '')) !== '' ? $cStd : null,
                     'urutan'          => $cIdx + 1,
                 ];
 
@@ -1007,6 +1082,122 @@ class FormBuilder extends BaseController
                     $savedCellId = (int)$this->formParamModel->getInsertID();
                 }
                 $keptIds[] = $savedCellId;
+            }
+        }
+    }
+
+    /**
+     * Simpan sel-sel Multi-Baris / Matriks kustom per-parameter (mode 'inline' maupun 'left_col').
+     * Otomatis mempertahankan ID & kolom_db lama saat mengedit agar histori operator tidak pernah terputus.
+     */
+    private function saveCustomMultiRowCells(int $headerLeafId, int $revisionId, array $colConfig, array &$keptIds, int $tableIndex, string $shiftRule): void
+    {
+        $existingCells = $this->formParamModel
+            ->where('revision_id', $revisionId)
+            ->where('parent_id', $headerLeafId)
+            ->orderBy('urutan', 'ASC')
+            ->findAll();
+
+        $existingById = [];
+        foreach ($existingCells as $ec) {
+            $existingById[(int)$ec['id']] = $ec;
+        }
+
+        $tipeInput      = !empty($colConfig['tipe_input']) ? (string)$colConfig['tipe_input'] : 'number';
+        $isReadonly     = !empty($colConfig['is_readonly']) ? 1 : 0;
+        $batasMin       = null;
+        $batasMax       = null;
+        $satuanOpsi     = null;
+        $rumusOtomatis  = null;
+        $opsiDropdown   = null;
+        $stepValue      = 'any';
+        $rentangGanda   = null;
+        $targetEvaluasi = null;
+
+        if ($tipeInput === 'number') {
+            $batasMin  = (isset($colConfig['batas_min']) && $colConfig['batas_min'] !== '') ? (float)$colConfig['batas_min'] : null;
+            $batasMax  = (isset($colConfig['batas_max']) && $colConfig['batas_max'] !== '') ? (float)$colConfig['batas_max'] : null;
+            $stepValue = !empty($colConfig['step_value']) ? trim((string)$colConfig['step_value']) : 'any';
+            if (!empty($colConfig['rentang_ganda'])) {
+                $rentangGanda = is_array($colConfig['rentang_ganda'])
+                    ? json_encode($colConfig['rentang_ganda'], JSON_UNESCAPED_UNICODE)
+                    : trim((string)$colConfig['rentang_ganda']);
+            }
+            if (!empty($colConfig['satuan_opsi']) && is_array($colConfig['satuan_opsi'])) {
+                $satuanOpsi = json_encode($colConfig['satuan_opsi'], JSON_UNESCAPED_UNICODE);
+            }
+            if (!empty($colConfig['rumus_otomatis']) && is_array($colConfig['rumus_otomatis']) && !empty($colConfig['rumus_otomatis']['type'])) {
+                $rumusOtomatis = json_encode($colConfig['rumus_otomatis'], JSON_UNESCAPED_UNICODE);
+                $isReadonly = 1;
+            }
+        } elseif ($tipeInput === 'dropdown_custom') {
+            if (!empty($colConfig['opsi_dropdown'])) {
+                $opsiDropdown = is_array($colConfig['opsi_dropdown'])
+                    ? json_encode($colConfig['opsi_dropdown'], JSON_UNESCAPED_UNICODE)
+                    : trim((string)$colConfig['opsi_dropdown']);
+            }
+        } elseif ($tipeInput === 'auto_judgment') {
+            $targetEvaluasi = !empty($colConfig['target_evaluasi']) ? trim((string)$colConfig['target_evaluasi']) : '*';
+            $isReadonly = 1;
+        }
+
+        $isRequired = (!$isReadonly && !empty($colConfig['is_required'])) ? 1 : 0;
+
+        $lblMode = (strtolower(trim((string)($colConfig['multi_row_label_mode'] ?? 'left_col'))) === 'inline') ? 'inline' : 'left_col';
+        if ($lblMode === 'inline') {
+            $stdMarker = \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER;
+        } else {
+            $hdrLbl    = trim((string)($colConfig['multi_row_header_label'] ?? ''));
+            $stdMarker = $hdrLbl !== '' ? $hdrLbl : 'Sample / Label';
+        }
+
+        $cells = is_array($colConfig['multi_row_cells'] ?? null) ? array_values($colConfig['multi_row_cells']) : [];
+        foreach ($cells as $rIdx => $cell) {
+            if (!is_array($cell)) continue;
+            $rLabel = trim((string)($cell['label'] ?? ''));
+            if ($rLabel === '') {
+                $rLabel = 'Baris ' . ($rIdx + 1);
+            }
+
+            $cellId = (!empty($cell['id']) && isset($existingById[(int)$cell['id']])) ? (int)$cell['id'] : 0;
+            $explicitCol = trim((string)($cell['kolom_db'] ?? ''));
+            if ($explicitCol !== '') {
+                $cellColDb = $this->normalizeKolomDb($explicitCol);
+            } elseif ($cellId > 0 && !empty($existingById[$cellId]['kolom_db'])) {
+                $cellColDb = $this->normalizeKolomDb((string)$existingById[$cellId]['kolom_db']);
+            } else {
+                $cellColDb = $this->generateNextParCode($revisionId);
+            }
+
+            $cellPayload = [
+                'revision_id'     => $revisionId,
+                'parent_id'       => $headerLeafId,
+                'table_index'     => $tableIndex,
+                'nama_parameter'  => $rLabel,
+                'kolom_db'        => $cellColDb,
+                'tipe_input'      => $tipeInput,
+                'batas_min'       => $batasMin,
+                'batas_max'       => $batasMax,
+                'satuan_opsi'     => $satuanOpsi,
+                'is_readonly'     => $isReadonly,
+                'is_required'     => $isRequired,
+                'shift_rule'      => $shiftRule,
+                'rumus_otomatis'  => $rumusOtomatis,
+                'opsi_dropdown'   => $opsiDropdown,
+                'step_value'      => $stepValue,
+                'rentang_ganda'   => $rentangGanda,
+                'target_evaluasi' => $targetEvaluasi,
+                'posisi_grid'     => $rLabel,
+                'standar_nilai'   => $stdMarker,
+                'urutan'          => $rIdx + 1,
+            ];
+
+            if ($cellId > 0) {
+                $this->formParamModel->protect(false)->update($cellId, $cellPayload);
+                $keptIds[] = $cellId;
+            } else {
+                $this->formParamModel->protect(false)->insert($cellPayload);
+                $keptIds[] = (int)$this->formParamModel->getInsertID();
             }
         }
     }
@@ -1221,7 +1412,8 @@ class FormBuilder extends BaseController
             $decoded['stacked_tables'] = $existingHc['stacked_tables'];
         }
 
-        $normalized = \App\Libraries\StartupHistoryConfig::normalize($decoded);
+        $katForm    = (string)($revRow['kategori_form'] ?? '');
+        $normalized = \App\Libraries\StartupHistoryConfig::normalize($decoded, $katForm);
         $mode       = $normalized['template_mode'] ?? 'default';
         $hasStacked = !empty($normalized['stacked_tables']);
         $saveJson   = ($mode === 'default' && !$hasStacked) ? null : json_encode($normalized, JSON_UNESCAPED_UNICODE);
@@ -2967,7 +3159,7 @@ class FormBuilder extends BaseController
         $insertedCount      = 0;
 
         foreach ($items as $it) {
-            $namaParam = trim((string)($it['nama_parameter'] ?? ''));
+            $namaParam = $this->normalizeMultilineText($it['nama_parameter'] ?? '');
             if ($namaParam === '') continue;
 
             $csvUrutan = trim((string)($it['urutan'] ?? ''));
@@ -2993,7 +3185,7 @@ class FormBuilder extends BaseController
 
             $kolomDb        = ($isParentBranch || $isSubMatrixParent) ? '' : trim((string)($it['kolom_db'] ?? ''));
             $tipeInput      = $isSubMatrixParent ? 'sub_matrix' : ($isParentBranch ? '' : strtolower(trim((string)($it['tipe_input'] ?? ''))));
-            $standarNilai   = trim((string)($it['standar_nilai'] ?? ''));
+            $standarNilai   = $this->normalizeMultilineText($it['standar_nilai'] ?? '');
             $rawMin         = isset($it['batas_min']) && $it['batas_min'] !== '' && $it['batas_min'] !== null ? str_replace(',', '.', (string)$it['batas_min']) : '';
             $rawMax         = isset($it['batas_max']) && $it['batas_max'] !== '' && $it['batas_max'] !== null ? str_replace(',', '.', (string)$it['batas_max']) : '';
             $batasMin       = ($rawMin !== '' && is_numeric($rawMin)) ? (float)$rawMin : null;
@@ -4402,645 +4594,17 @@ class FormBuilder extends BaseController
         ]);
     }
 
-    // --- MESIN PEMBEDAH HTML V6 (OTOMATIS DETEKSI 5 FITUR BARU DARI FILE ASLI) ---
+    // --- MESIN PEMBEDAH HTML V7 (DELEGASI KE LEGACYFORMPARSER: RENDER PHP ASLI + DETEKSI SUB-MATRIKS & ATRIBUT LENGKAP) ---
     private function parseSingleProcess($processCode, $revisionId, $kategori)
     {
-        $cleanCode = strtolower(trim($processCode));
-        $parts = explode('-', $cleanCode);
-        $device = $parts[0] ?? '';
-
-        $candidatePaths = [
-            APPPATH . "Views/layout/{$device}/input/{$kategori}/{$cleanCode}.php",
-            APPPATH . "Views/layout/{$device}/input/production/{$cleanCode}.php",
-            APPPATH . "Views/layout/{$device}/input/startup/{$cleanCode}.php",
-            APPPATH . "Views/layout/{$device}/input/foregoing/{$cleanCode}.php",
-            APPPATH . "Views/layout/{$device}/history/{$kategori}/{$cleanCode}.php",
-        ];
-
-        $filePath = null;
-        foreach ($candidatePaths as $path) {
-            if (file_exists($path)) {
-                $filePath = $path;
-                break;
-            }
-        }
-
-        if (!$filePath && is_dir(APPPATH . "Views/layout/{$device}")) {
-            $iterator = new \RecursiveIteratorIterator(
-                new \RecursiveDirectoryIterator(APPPATH . "Views/layout/{$device}")
-            );
-            foreach ($iterator as $file) {
-                if ($file->isFile() && strtolower($file->getFilename()) === $cleanCode . '.php') {
-                    if (stripos($file->getPathname(), 'input') !== false) {
-                        $filePath = $file->getPathname();
-                        break;
-                    }
-                    if (!$filePath) $filePath = $file->getPathname();
-                }
-            }
-        }
-
-        if (!$filePath || !file_exists($filePath)) {
-            return false;
-        }
-
-        $rawSource = file_get_contents($filePath);
-
-        // Deteksi Otomatis Catatan SOP dari file asli (<div class="note...">)
-        if (preg_match('/<div class="note[^"]*">(.*?)<\/div>/is', $rawSource, $mNote)) {
-            $noteText = strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>', '</li>'], ["\n", "\n", "\n", "\n", "\n"], $mNote[1]));
-            $noteText = trim(preg_replace("/\n\s+/", "\n", $noteText));
-            if (!empty($noteText)) {
-                $this->formRevModel->protect(false)->update($revisionId, ['catatan_sop' => $noteText]);
-            }
-        }
-
-        // Deteksi Mode Layout (Matriks 2D Grid seperti Mesin LDSM SL56)
-        if (stripos($rawSource, 'cnt-proses') !== false || (stripos($rawSource, 'Front 1') !== false && stripos($rawSource, 'Back 1') !== false)) {
-            $this->formRevModel->protect(false)->update($revisionId, ['layout_mode' => 'matrix_grid']);
-        }
-
-        // Deteksi Standar Dinamis (seperti Jenis SM-Chip -> label_die_bond_std di fl18-p-db2.php)
-        $detectedDynamicStd = null;
-        if (stripos($rawSource, 'label_die_bond_std') !== false && stripos($rawSource, 'sm_chip_type') !== false) {
-            $detectedDynamicStd = json_encode([
-                'label_dropdown' => 'Jenis SM-Chip',
-                'db_col'         => 'std_die_bond',
-                'prefix_text'    => 'Min: ',
-                'suffix_text'    => ' N',
-                'options'        => [
-                    ['label' => '350 μm', 'value' => '350', 'min' => 2.8],
-                    ['label' => '450 μm', 'value' => '450', 'min' => 3.6],
-                    ['label' => '850 μm', 'value' => '850', 'min' => 8.7],
-                ]
-            ], JSON_UNESCAPED_UNICODE);
-        }
-
-        // Peta limit satuan dinamis dari script validateDynamicUnit (seperti di sl56-s-db2.php)
-        $unitLimitsMap = [
-            'par015' => [['unit' => 'N', 'min' => 0.60, 'max' => 1.00], ['unit' => 'gr', 'min' => 60, 'max' => 100]],
-            'par016' => [['unit' => 'N', 'min' => 0.60, 'max' => 1.40], ['unit' => 'gr', 'min' => 60, 'max' => 140]],
-            'par018' => [['unit' => 'MPa', 'min' => 0.01, 'max' => 0.10], ['unit' => 'kPa', 'min' => 10, 'max' => 100], ['unit' => 'kgf/cm^2', 'min' => 0.10, 'max' => 1]],
-            'par019' => [['unit' => 'MPa', 'min' => 0.005, 'max' => 0.10], ['unit' => 'kPa', 'min' => 5, 'max' => 100], ['unit' => 'kgf/cm^2', 'min' => 0.05, 'max' => 1]],
-            'par020' => [['unit' => 'sec', 'min' => 0.01, 'max' => 0.15], ['unit' => 'ms', 'min' => 10, 'max' => 150]],
-            'par021' => [['unit' => 'sec', 'min' => 0.005, 'max' => 0.15], ['unit' => 'ms', 'min' => 5, 'max' => 150]],
-        ];
-
-        $htmlContent = preg_replace('/<\?(?:php|=)\s*(?:echo\s+)?nl2br\(\s*[\'"](.*?)[\'"]\s*\)\s*;?\s*\?>/is', '$1', $rawSource);
-        // Ekspansi helper renderOkNgSelect / renderStartupCheckSelect sebelum tag PHP dibersihkan agar RESYNC HTML tidak kehilangan parameter dropdown OK/NG
-        $htmlContent = preg_replace_callback(
-            '/<\?(?:php\s+echo|=)\s*(?:renderOkNgSelect|renderStartupCheckSelect)\s*\(\s*[\'"]([a-zA-Z0-9_\[\]]+)[\'"](?:(?!\?>).)*?\)\s*;?\s*\?>/is',
-            static function ($m) {
-                $fieldId = trim($m[1]);
-                if ($fieldId === '' || preg_match('/_unit$/i', $fieldId)) {
-                    return '';
-                }
-                $safeId = htmlspecialchars($fieldId, ENT_QUOTES, 'UTF-8');
-                return '<select id="' . $safeId . '" name="' . $safeId . '" class="form-select text-center">'
-                    . '<option value="-">-</option>'
-                    . '<option value="✔">✔ (OK)</option>'
-                    . '<option value="✖">✖ (NG)</option>'
-                    . '</select>';
-            },
-            $htmlContent
+        $parser = new \App\Libraries\LegacyFormParser();
+        return $parser->syncProcessToRevision(
+            (string)$processCode,
+            (int)$revisionId,
+            (string)$kategori,
+            $this->formRevModel,
+            $this->formParamModel
         );
-        $htmlContent = preg_replace('/<\?(?:php|=).*?\?>/is', '', $htmlContent);
-        $htmlContent = preg_replace('/<!--.*?-->/is', '', $htmlContent);
-
-        $htmlContent = preg_replace_callback('/<tbody\b[^>]*>(.*?)<\/tbody>/is', function ($m) {
-            $inner = trim($m[1]);
-            if ($inner === '') return $m[0];
-            if (stripos($inner, '<tr') === false && preg_match('/<(td|th)\b/i', $inner)) {
-                return "<tbody>\n<tr>\n" . $inner . "\n</tr>\n</tbody>";
-            }
-            $firstTrPos   = stripos($inner, '<tr');
-            $firstCellPos = stripos($inner, '<td');
-            if ($firstCellPos !== false && ($firstTrPos === false || $firstCellPos < $firstTrPos)) {
-                $beforeTr = substr($inner, 0, $firstTrPos);
-                $fromTr   = substr($inner, $firstTrPos);
-                return "<tbody>\n<tr>\n" . $beforeTr . "\n</tr>\n" . $fromTr . "\n</tbody>";
-            }
-            return $m[0];
-        }, $htmlContent);
-
-        if (stripos($htmlContent, '<table') === false && preg_match('/<(thead|tbody|tr|td|th)\b/i', $htmlContent)) {
-            $htmlContent = "<table>\n" . $htmlContent . "\n</table>";
-        }
-
-        $this->formParamModel->where('revision_id', $revisionId)->delete();
-
-        $dom = new \DOMDocument();
-        libxml_use_internal_errors(true);
-        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $htmlContent);
-        libxml_clear_errors();
-        $xpath = new \DOMXPath($dom);
-
-        $tables = $xpath->query('//table');
-        $urutan = 1;
-
-        foreach ($tables as $tTableIdx => $table) {
-            $currentTableIdx = $tTableIdx + 1;
-            $dbIdMapping = [];
-            $theadRowsRaw = $xpath->query('./thead/tr', $table);
-            $tbodyRowsRaw = $xpath->query('./tbody/tr | ./tr', $table);
-
-            $theadRows = [];
-            foreach ($theadRowsRaw as $tIdx => $tr) {
-                $cells = $xpath->query('./th | ./td', $tr);
-                if ($cells->length === 0) continue;
-                // Abaikan baris judul banner mesin jika sel tunggal dengan colspan besar >= 8 atau teks judul banner
-                if ($cells->length === 1) {
-                    $cSpan = (int)$cells->item(0)->getAttribute('colspan');
-                    $cText = trim($cells->item(0)->textContent);
-                    if ($cSpan >= 8 || stripos($cText, 'MACHINE') !== false || stripos($cText, 'CHECK SHEET') !== false) {
-                        continue;
-                    }
-                }
-                $theadRows[] = $tr;
-            }
-
-            $tbodyRows = [];
-            foreach ($tbodyRowsRaw as $tr) {
-                if ($xpath->query('./th | ./td', $tr)->length > 0) {
-                    $tbodyRows[] = $tr;
-                }
-            }
-
-            if (empty($theadRows) && empty($tbodyRows)) continue;
-
-            $matrix = [];
-            $cellList = [];
-            $rowIndex = 0;
-            $maxCols = 0;
-            $numTheadRows = count($theadRows);
-
-            $processRowGroup = function (array $rowsGroup, bool $isHeaderGroup) use (
-                &$matrix,
-                &$cellList,
-                &$rowIndex,
-                &$maxCols,
-                $numTheadRows,
-                $xpath,
-                $unitLimitsMap,
-                $detectedDynamicStd
-            ) {
-                foreach ($rowsGroup as $tr) {
-                    $colIndex = 0;
-                    foreach ($tr->childNodes as $cell) {
-                        if ($cell->nodeName !== 'th' && $cell->nodeName !== 'td') continue;
-
-                        while (isset($matrix[$rowIndex][$colIndex])) {
-                            $colIndex++;
-                        }
-
-                        $colspan = max(1, (int)$cell->getAttribute('colspan'));
-                        $rowspan = max(1, (int)$cell->getAttribute('rowspan'));
-
-                        if ($isHeaderGroup && $numTheadRows > 0) {
-                            $maxAllowedSpan = max(1, $numTheadRows - $rowIndex);
-                            if ($rowspan > $maxAllowedSpan) {
-                                $rowspan = $maxAllowedSpan;
-                            }
-                        }
-
-                        $parInputs = $xpath->query('.//input[contains(@name, "par")] | .//select[contains(@name, "par")] | .//textarea[contains(@name, "par")]', $cell);
-                        $anyInputs = $xpath->query('.//input[not(@type="hidden" or @type="submit" or @type="button" or @type="reset")] | .//select | .//textarea', $cell);
-
-                        $isLeaf         = ($parInputs->length > 0 || $anyInputs->length > 0);
-                        $dbCol          = null;
-                        $inputType      = 'text';
-                        $batasMin       = null;
-                        $batasMax       = null;
-                        $stdNilai       = null;
-                        $satuanOpsi     = null;
-                        $isReadonly     = 0;
-                        $isExclusive    = 0;
-                        $rumusOtomatis  = null;
-                        $standarDinamis = null;
-                        $name           = '';
-                        $opsiDropdown   = null;
-                        $stepValue      = 'any';
-                        $rentangGanda   = null;
-                        $targetEvaluasi = null;
-
-                        $cellHtml = $cell->ownerDocument->saveHTML($cell);
-
-                        if ($isLeaf) {
-                            $mainNode = ($parInputs->length > 0) ? $parInputs->item(0) : $anyInputs->item(0);
-                            $dbCol = $mainNode->getAttribute('name') ?: $mainNode->getAttribute('id');
-                            if ($dbCol) {
-                                $dbCol = preg_replace('/\[.*\]$/', '', $dbCol);
-                                $dbCol = preg_replace('/_(val|unit)$/i', '', $dbCol);
-                            }
-
-                            $visibleNode = ($anyInputs->length > 0) ? $anyInputs->item(0) : $mainNode;
-
-                            // Deteksi Step Nilai Desimal
-                            if ($visibleNode->hasAttribute('step')) {
-                                $stepValue = $visibleNode->getAttribute('step') ?: 'any';
-                            }
-
-                            if ($mainNode->nodeName === 'select' || ($visibleNode->nodeName === 'select' && $anyInputs->length === 1)) {
-                                $inputType = 'dropdown_ok_ng';
-                                $optsQuery = $xpath->query('.//option', $cell);
-                                $optList = [];
-                                foreach ($optsQuery as $oq) {
-                                    $t = trim($oq->textContent);
-                                    if ($t !== '' && $t !== '-- Pilih --') $optList[] = $t;
-                                }
-                                $isStdOk = true;
-                                foreach ($optList as $ol) {
-                                    if (!in_array($ol, ['✔', '✖', '✔ (OK)', '✖ (NG)', 'OK', 'NG', 'V', 'X', '-'])) {
-                                        $isStdOk = false;
-                                        break;
-                                    }
-                                }
-                                if (!$isStdOk && !empty($optList)) {
-                                    $inputType = 'dropdown_custom';
-                                    $opsiDropdown = implode(',', $optList);
-                                }
-                            } elseif ($mainNode->nodeName === 'textarea' || $visibleNode->nodeName === 'textarea') {
-                                $inputType = 'textarea';
-                            } else {
-                                $typeAttr = strtolower($visibleNode->getAttribute('type'));
-                                if ($typeAttr === 'date') {
-                                    $inputType = 'date';
-                                } elseif ($typeAttr === 'time') {
-                                    $inputType = 'time';
-                                } elseif ($typeAttr === 'number' || $visibleNode->hasAttribute('step') || in_array($dbCol, ['par013', 'par014', 'par015', 'par016'])) {
-                                    $inputType = 'number';
-                                }
-                            }
-
-                            // 1. Deteksi Read-Only
-                            if ($visibleNode->hasAttribute('readonly') || $mainNode->hasAttribute('readonly')) {
-                                $isReadonly = 1;
-                            }
-
-                            // 2. Deteksi Auto Judgment (✔ OK / ✖ NG)
-                            if (stripos($cellHtml, 'Judgment Start Up') !== false || stripos($cellHtml, 'evaluateStartupJudgment') !== false || stripos($cellHtml, '✔ / ✖') !== false || ($dbCol === 'par031' && $isReadonly)) {
-                                $inputType = 'auto_judgment';
-                                $isReadonly = 1;
-                                $targetEvaluasi = '*';
-                            }
-
-                            // 3. Deteksi Exclusive (Tidak boleh isi keduanya!)
-                            if (stripos($cellHtml, 'Tidak boleh isi keduanya') !== false) {
-                                $isExclusive = 1;
-                            }
-
-                            // 4. Deteksi Batas Rentang Ganda dari changeRange2 (id, min1, max1, min2, max2)
-                            if (preg_match('/changeRange2\s*\(\s*[\'"][^\'"]+[\'"]\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/i', $cellHtml, $mRange2)) {
-                                $rentangGanda = "{$mRange2[1]},{$mRange2[2]},{$mRange2[3]},{$mRange2[4]}";
-                                $minVal = (float)$mRange2[1];
-                                $maxVal = (float)$mRange2[4];
-                                if ($minVal > -999999) $batasMin = $minVal;
-                                if ($maxVal < 999999)  $batasMax = $maxVal;
-                            }
-                            // 5. Deteksi Batas Min & Max dari changeRange biasa
-                            elseif (preg_match('/changeRange\s*\(\s*[\'"][^\'"]+[\'"]\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/i', $cellHtml, $mRange)) {
-                                $minVal = (float)$mRange[1];
-                                $maxVal = (float)$mRange[2];
-                                if ($minVal > -999999) $batasMin = $minVal;
-                                if ($maxVal < 999999)  $batasMax = $maxVal;
-                            }
-
-                            // 6. Deteksi Dropdown Satuan (satuan_opsi)
-                            $unitSelects = $xpath->query('.//select[contains(@id, "_unit")]/option', $cell);
-                            if ($unitSelects->length > 0) {
-                                if ($dbCol && isset($unitLimitsMap[$dbCol])) {
-                                    $satuanOpsi = json_encode($unitLimitsMap[$dbCol], JSON_UNESCAPED_UNICODE);
-                                } else {
-                                    $uList = [];
-                                    foreach ($unitSelects as $opt) {
-                                        $uVal = trim($opt->textContent);
-                                        if ($uVal !== '') {
-                                            $uList[] = ['unit' => $uVal, 'min' => $batasMin, 'max' => $batasMax];
-                                        }
-                                    }
-                                    if (!empty($uList)) {
-                                        $satuanOpsi = json_encode($uList, JSON_UNESCAPED_UNICODE);
-                                    }
-                                }
-                            }
-                        } else {
-                            $clone = $cell->cloneNode(true);
-                            foreach ($xpath->query('.//select | .//script | .//style', $clone) as $rem) {
-                                $rem->parentNode->removeChild($rem);
-                            }
-                            $name = trim(preg_replace('/\s+/', ' ', $clone->textContent));
-
-                            // 7. Deteksi Header Standar Dinamis (label_die_bond_std / Min: - N)
-                            if ($detectedDynamicStd && (stripos($cellHtml, 'label_die_bond_std') !== false || preg_match('/Min:\s*-\s*N/i', $name))) {
-                                $standarDinamis = $detectedDynamicStd;
-                            }
-                        }
-
-                        $cellId = uniqid('c_', true);
-                        $cellList[$cellId] = [
-                            'id'             => $cellId,
-                            'name'           => $name,
-                            'dbCol'          => $dbCol,
-                            'inputType'      => $inputType,
-                            'batasMin'       => $batasMin,
-                            'batasMax'       => $batasMax,
-                            'stdNilai'       => $stdNilai,
-                            'satuanOpsi'     => $satuanOpsi,
-                            'isReadonly'     => $isReadonly,
-                            'isExclusive'    => $isExclusive,
-                            'rumusOtomatis'  => $rumusOtomatis,
-                            'standarDinamis' => $standarDinamis,
-                            'opsiDropdown'   => $opsiDropdown,
-                            'stepValue'      => $stepValue,
-                            'rentangGanda'   => $rentangGanda,
-                            'targetEvaluasi' => $targetEvaluasi,
-                            'isLeaf'         => $isLeaf,
-                            'isHeader'       => $isHeaderGroup,
-                            'r'              => $rowIndex,
-                            'c'              => $colIndex,
-                            'rowspan'        => $rowspan,
-                            'colspan'        => $colspan
-                        ];
-
-                        for ($r = 0; $r < $rowspan; $r++) {
-                            for ($c = 0; $c < $colspan; $c++) {
-                                $matrix[$rowIndex + $r][$colIndex + $c] = $cellId;
-                            }
-                        }
-                        $colIndex += $colspan;
-                        if ($colIndex > $maxCols) $maxCols = $colIndex;
-                    }
-                    $rowIndex++;
-                }
-            };
-
-            $processRowGroup($theadRows, true);
-            $processRowGroup($tbodyRows, false);
-
-            // Deteksi otomatis apakah file Startup ini berformat MENDATAR (Horizontal) seperti sp56-s-ag atau Burn In
-            // Catatan: Jika beberapa input pada 1 baris memiliki kode dasar sama dengan akhiran a/b/c (misal par004a, par004b, par004c di Wire Bond), itu adalah Startup Menurun 3 Kolom (split_abc), BUKAN mendatar!
-            if ($kategori === 'startup') {
-                $distinctBasesPerRow = [];
-                foreach ($cellList as $cNode) {
-                    if ($cNode['isLeaf']) {
-                        $baseKey = preg_replace('/[abc]$/i', '', strtolower((string)($cNode['dbCol'] ?? uniqid('u_', true))));
-                        $distinctBasesPerRow[$cNode['r']][$baseKey] = true;
-                    }
-                }
-                $maxDistinctBases = 1;
-                foreach ($distinctBasesPerRow as $bSet) {
-                    if (count($bSet) > $maxDistinctBases) {
-                        $maxDistinctBases = count($bSet);
-                    }
-                }
-                if ($maxDistinctBases > 1) {
-                    $kategori = 'startup_horizontal';
-                    $this->formRevModel->protect(false)->update($revisionId, ['kategori_form' => 'startup_horizontal']);
-                }
-            }
-
-            // --- ARAH 1: STARTUP MENURUN (VERTIKAL) ---
-            if ($kategori === 'startup') {
-                foreach ($cellList as $cellId => $leafCell) {
-                    if (!$leafCell['isLeaf']) continue;
-                    $rawLeafCol  = trim((string)($leafCell['dbCol'] ?? ''));
-                    $leafShiftRl = 'all';
-                    if (preg_match('/^(par\d+)([abc])$/i', $rawLeafCol, $mAbcCol)) {
-                        if (strtolower($mAbcCol[2]) !== 'a') {
-                            continue; // Cukup daftarkan 1 parameter dasar untuk grup kolom A | B | C
-                        }
-                        $leafCell['dbCol'] = strtolower($mAbcCol[1]);
-                        $leafShiftRl       = 'split_abc';
-                    }
-
-                    $r = $leafCell['r'];
-                    $cInput = $leafCell['c'];
-
-                    $chain = [];
-                    for ($c = 0; $c < $cInput; $c++) {
-                        if (!isset($matrix[$r][$c])) continue;
-                        $leftId = $matrix[$r][$c];
-                        if (in_array($leftId, $chain)) continue;
-
-                        $leftNode = $cellList[$leftId];
-                        if ($leftNode['isLeaf'] || $leftNode['name'] === '') continue;
-                        if ($leftNode['c'] === 0 && is_numeric($leftNode['name'])) continue;
-
-                        $chain[] = $leftId;
-                    }
-
-                    $parentId = null;
-                    $totalChain = count($chain);
-                    foreach ($chain as $idx => $chId) {
-                        $chNode = $cellList[$chId];
-                        $isLastText = ($idx === $totalChain - 1);
-
-                        if ($isLastText) {
-                            $this->formParamModel->protect(false)->insert([
-                                'revision_id'     => $revisionId,
-                                'parent_id'       => $parentId,
-                                'nama_parameter'  => $chNode['name'],
-                                'kolom_db'        => $leafCell['dbCol'],
-                                'tipe_input'      => $leafCell['inputType'],
-                                'batas_min'       => $leafCell['batasMin'],
-                                'batas_max'       => $leafCell['batasMax'],
-                                'satuan_opsi'     => $leafCell['satuanOpsi'],
-                                'is_readonly'     => $leafCell['isReadonly'],
-                                'shift_rule'      => $leafShiftRl,
-                                'standar_nilai'   => $leafCell['stdNilai'],
-                                'opsi_dropdown'   => $leafCell['opsiDropdown'],
-                                'step_value'      => $leafCell['stepValue'],
-                                'rentang_ganda'   => $leafCell['rentangGanda'],
-                                'target_evaluasi' => $leafCell['targetEvaluasi'],
-                                'urutan'          => $urutan++
-                            ]);
-                            if ($leafCell['isExclusive'] && $parentId) {
-                                $this->formParamModel->protect(false)->update($parentId, ['is_exclusive' => 1]);
-                            }
-                        } else {
-                            if (!isset($dbIdMapping[$chId])) {
-                                $this->formParamModel->protect(false)->insert([
-                                    'revision_id'    => $revisionId,
-                                    'parent_id'      => $parentId,
-                                    'nama_parameter' => $chNode['name'],
-                                    'kolom_db'       => null,
-                                    'tipe_input'     => null,
-                                    'shift_rule'     => $leafShiftRl,
-                                    'urutan'         => $urutan++
-                                ]);
-                                $dbIdMapping[$chId] = $this->formParamModel->getInsertID();
-                            }
-                            $parentId = $dbIdMapping[$chId];
-                        }
-                    }
-                }
-            }
-            // --- ARAH 2 & 3: STARTUP MENDATAR, PRODUCTION, & FOREGOING ---
-            else {
-                $inputsPerCol = [];
-                $firstInputRow = [];
-                foreach ($cellList as $cellId => $node) {
-                    // Untuk Startup Mendatar (seperti Burn In), sel teks di tbody (Start up Checking Item / Standard)
-                    // juga diperlakukan sebagai kolom daun (header_only) agar ikut tampil di baris tabel!
-                    $isStaticBodyCol = ($kategori === 'startup_horizontal' && !$node['isHeader'] && !$node['isLeaf'] && $node['name'] !== '');
-                    if ($node['isLeaf'] || $isStaticBodyCol) {
-                        $c = $node['c'];
-                        $inputsPerCol[$c] = ($inputsPerCol[$c] ?? 0) + 1;
-                        if (!isset($firstInputRow[$c]) || $node['r'] < $firstInputRow[$c]) {
-                            $firstInputRow[$c] = $node['r'];
-                        }
-                    }
-                }
-
-                // Urutkan berdasarkan kolom kiri ke kanan agar urutan kolom mendatar selalu presisi
-                $bodyLeaves = [];
-                foreach ($cellList as $cellId => $node) {
-                    $isStaticBodyCol = ($kategori === 'startup_horizontal' && !$node['isHeader'] && !$node['isLeaf'] && $node['name'] !== '');
-                    if ($node['isLeaf'] || $isStaticBodyCol) {
-                        $node['_isStaticBody'] = $isStaticBodyCol;
-                        $bodyLeaves[] = $node;
-                    }
-                }
-                usort($bodyLeaves, function ($a, $b) {
-                    if ($a['c'] === $b['c']) return $a['r'] <=> $b['r'];
-                    return $a['c'] <=> $b['c'];
-                });
-
-                foreach ($bodyLeaves as $leafCell) {
-                    $rInput = $leafCell['r'];
-                    $c = $leafCell['c'];
-                    $topLimit = $firstInputRow[$c] ?? $rInput;
-
-                    $chain = [];
-                    for ($r = 0; $r < $topLimit; $r++) {
-                        if (!isset($matrix[$r][$c])) continue;
-                        $upId = $matrix[$r][$c];
-                        if (in_array($upId, $chain)) continue;
-
-                        $upNode = $cellList[$upId];
-                        if ($upNode['isLeaf'] || $upNode['name'] === '') continue;
-
-                        $chain[] = $upId;
-                    }
-
-                    $parentId = null;
-                    $totalChain = count($chain);
-                    $isMultiRowCol = (($inputsPerCol[$c] ?? 1) > 1);
-
-                    foreach ($chain as $idx => $chId) {
-                        $chNode = $cellList[$chId];
-                        $isLastHeader = ($idx === $totalChain - 1);
-
-                        if ($isLastHeader && !$isMultiRowCol) {
-                            $autoFormula = null;
-                            $isRo = $leafCell['isReadonly'];
-                            $dbCol = $leafCell['dbCol'];
-                            $hNameLower = strtolower($chNode['name']);
-
-                            if ($kategori === 'production') {
-                                if ($dbCol === 'par015' && ($hNameLower === 'ng' || $hNameLower === 'others')) {
-                                    $autoFormula = json_encode(['type' => 'ng', 'in_col' => 'par013', 'out_col' => 'par014']);
-                                    $isRo = 1;
-                                } elseif ($dbCol === 'par016' && strpos($hNameLower, 'yield') !== false) {
-                                    $autoFormula = json_encode(['type' => 'yield', 'in_col' => 'par013', 'out_col' => 'par014']);
-                                    $isRo = 1;
-                                } elseif ($dbCol === 'par019' && $hNameLower === 'ng') {
-                                    $autoFormula = json_encode(['type' => 'ng', 'in_col' => 'par017', 'out_col' => 'par018']);
-                                    $isRo = 1;
-                                } elseif ($dbCol === 'par020' && $hNameLower === '%') {
-                                    $autoFormula = json_encode(['type' => 'yield', 'in_col' => 'par017', 'out_col' => 'par018']);
-                                    $isRo = 1;
-                                }
-                            }
-
-                            $finalTipeInput = !empty($leafCell['_isStaticBody']) ? 'header_only' : $leafCell['inputType'];
-                            $finalStdNilai  = !empty($leafCell['_isStaticBody']) ? $leafCell['name'] : $leafCell['stdNilai'];
-
-                            $this->formParamModel->protect(false)->insert([
-                                'revision_id'     => $revisionId,
-                                'parent_id'       => $parentId,
-                                'table_index'     => $currentTableIdx,
-                                'nama_parameter'  => $chNode['name'],
-                                'kolom_db'        => $dbCol,
-                                'tipe_input'      => $finalTipeInput,
-                                'batas_min'       => $leafCell['batasMin'],
-                                'batas_max'       => $leafCell['batasMax'],
-                                'satuan_opsi'     => $leafCell['satuanOpsi'],
-                                'is_readonly'     => $isRo,
-                                'rumus_otomatis'  => $autoFormula,
-                                'standar_dinamis' => $chNode['standarDinamis'],
-                                'standar_nilai'   => $finalStdNilai,
-                                'opsi_dropdown'   => $leafCell['opsiDropdown'],
-                                'step_value'      => $leafCell['stepValue'],
-                                'rentang_ganda'   => $leafCell['rentangGanda'],
-                                'target_evaluasi' => $leafCell['targetEvaluasi'],
-                                'urutan'          => $urutan++
-                            ]);
-                            $parentId = $this->formParamModel->getInsertID();
-                        } else {
-                            if (!isset($dbIdMapping[$chId])) {
-                                $this->formParamModel->protect(false)->insert([
-                                    'revision_id'     => $revisionId,
-                                    'parent_id'       => $parentId,
-                                    'table_index'     => $currentTableIdx,
-                                    'nama_parameter'  => $chNode['name'],
-                                    'kolom_db'        => null,
-                                    'tipe_input'      => null,
-                                    'standar_dinamis' => $chNode['standarDinamis'],
-                                    'urutan'          => $urutan++
-                                ]);
-                                $dbIdMapping[$chId] = $this->formParamModel->getInsertID();
-                            }
-                            $parentId = $dbIdMapping[$chId];
-                        }
-                    }
-
-                    if ($isMultiRowCol || empty($chain)) {
-                        $rowLabel = '';
-                        for ($cLeft = $c - 1; $cLeft >= 0; $cLeft--) {
-                            if (!isset($matrix[$rInput][$cLeft])) continue;
-                            $leftNode = $cellList[$matrix[$rInput][$cLeft]];
-                            if (!$leftNode['isLeaf'] && $leftNode['name'] !== '' && $leftNode['rowspan'] === 1) {
-                                $rowLabel = $leftNode['name'];
-                                break;
-                            }
-                        }
-
-                        if ($rowLabel === '' && !empty($leafCell['dbCol']) && preg_match('/^par\d+([a-z])$/i', $leafCell['dbCol'], $mSuf)) {
-                            $suf = strtolower($mSuf[1]);
-                            $defaultAxisMap = ($kategori === 'production')
-                                ? ['a' => 'Front 1', 'b' => 'Front 2', 'c' => 'Back 1', 'd' => 'Back 2', 'e' => 'Sample 5']
-                                : ['a' => 'X', 'b' => 'Y', 'c' => 'Z', 'd' => 'θ'];
-                            $rowLabel = $defaultAxisMap[$suf] ?? ('Sample ' . (ord($suf) - 96));
-                        }
-
-                        if ($rowLabel === '') {
-                            $rowLabel = strtoupper($leafCell['dbCol'] ?: 'ROW_' . $urutan);
-                        }
-
-                        $this->formParamModel->protect(false)->insert([
-                            'revision_id'     => $revisionId,
-                            'parent_id'       => $parentId,
-                            'table_index'     => $currentTableIdx,
-                            'nama_parameter'  => $rowLabel,
-                            'kolom_db'        => $leafCell['dbCol'],
-                            'tipe_input'      => $leafCell['inputType'],
-                            'batas_min'       => $leafCell['batasMin'],
-                            'batas_max'       => $leafCell['batasMax'],
-                            'satuan_opsi'     => $leafCell['satuanOpsi'],
-                            'is_readonly'     => $leafCell['isReadonly'],
-                            'opsi_dropdown'   => $leafCell['opsiDropdown'],
-                            'step_value'      => $leafCell['stepValue'],
-                            'rentang_ganda'   => $leafCell['rentangGanda'],
-                            'target_evaluasi' => $leafCell['targetEvaluasi'],
-                            'posisi_grid'     => ($isMultiRowCol || $kategori === 'foregoing') ? $rowLabel : null,
-                            'urutan'          => $urutan++
-                        ]);
-                    }
-                }
-            }
-        }
-        return true;
     }
 
     private function buildTree(array $elements, $parentId = null)

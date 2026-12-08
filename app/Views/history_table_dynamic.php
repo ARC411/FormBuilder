@@ -261,15 +261,23 @@ if (!function_exists('histFormatCellValue')) {
 if (!function_exists('histIsStartupJudgmentNode')) {
     function histIsStartupJudgmentNode($node) {
         if (($node['tipe_input'] ?? '') === 'auto_judgment') return true;
-        $nm = strtolower(trim((string)($node['nama_parameter'] ?? '')));
-        return (bool)preg_match('/\bjudg(e|ment|ement)\b/', $nm);
+        $raw = trim((string)($node['nama_parameter'] ?? ''));
+        if ($raw === '' || str_contains($raw, "\n") || mb_strlen($raw) > 60) {
+            return false;
+        }
+        return (bool)preg_match('/\bjudg(e|ment|ement)\b/i', $raw);
     }
 }
 
 if (!function_exists('histIsStartupNoteNode')) {
     function histIsStartupNoteNode($node) {
-        $nm = strtolower(trim((string)($node['nama_parameter'] ?? '')));
-        return (strpos($nm, 'note') !== false || strpos($nm, 'catatan') !== false);
+        $raw = trim((string)($node['nama_parameter'] ?? ''));
+        if ($raw === '' || str_contains($raw, "\n")) {
+            return false;
+        }
+        // Hanya node khusus catatan (judul diawali Note / Catatan / Lihat Note),
+        // bukan item pemeriksaan bertumpuk/panjang yang menyertakan keterangan "Note :" di dalamnya.
+        return (bool)preg_match('/^(notes?|catatan|lihat\s+note|keterangan)(\s|$|[:\-\/\(#\*\.])/i', $raw);
     }
 }
 
@@ -537,8 +545,9 @@ $isExportMode = !empty($is_export);
 $preparedTree = histPrepareTree($treeParams ?? []);
 $lenData      = count($alldata ?? []);
 
-$histCfg  = \App\Libraries\StartupHistoryConfig::resolve($revision ?? null, (string)($kategori_form ?? ''));
-$histMode = $histCfg['template_mode'] ?? 'default';
+$histCatGrp     = \App\Libraries\StartupHistoryConfig::getCategoryGroup((string)($kategori_form ?? ''));
+$histCfg        = \App\Libraries\StartupHistoryConfig::resolve($revision ?? null, (string)($kategori_form ?? ''));
+$histMode       = $histCfg['template_mode'] ?? 'default';
 $histHandledSop = false;
 ?>
 
@@ -546,7 +555,7 @@ $histHandledSop = false;
     <?= !is_cli() ? csrf_field() : ''; ?>
     <input type="hidden" id="cnt-table" value="1">
 
-    <?php if (in_array($histMode, ['monthly_1x', 'monthly_shift', 'horizontal_custom'], true)): ?>
+    <?php if ($histCatGrp === 'startup' && in_array($histMode, ['monthly_1x', 'monthly_shift', 'horizontal_custom'], true)): ?>
         <?php
         $itemsInfo   = \App\Libraries\StartupHistoryConfig::extractItems($preparedTree, $histCfg);
         $hcItems     = $itemsInfo['items'] ?? [];
@@ -571,9 +580,9 @@ $histHandledSop = false;
                         <div style="white-space: pre-line; line-height: 1.5;"><?= esc($ent['title']) ?></div>
                     <?php else: ?>
                         <div class="mb-2" style="line-height: 1.35;">
-                            <div><strong><?= esc($ent['code']) ?>.</strong> <?= esc($ent['title']) ?></div>
+                            <div><strong><?= esc($ent['code']) ?>.</strong> <?= nl2br(esc($ent['title'])) ?></div>
                             <?php if (!empty($ent['standard'])): ?>
-                                <div class="text-muted ps-3">Standard : <?= esc($ent['standard']) ?></div>
+                                <div class="text-muted ps-3">Standard : <?= nl2br(esc($ent['standard'])) ?></div>
                             <?php endif; ?>
                         </div>
                     <?php endif; ?>
@@ -951,7 +960,7 @@ $histHandledSop = false;
             <?php endif; ?>
         <?php endif; ?>
 
-    <?php elseif ($kategori_form === 'startup'): ?>
+    <?php elseif ($kategori_form === 'startup' || ($histCatGrp === 'startup' && \App\Libraries\StartupHistoryConfig::isVerticalStartupMode($histMode))): ?>
         <!-- ================================================================= -->
         <!-- TABEL HISTORY 1: STARTUP MENURUN (VERTIKAL)                       -->
         <!-- ================================================================= -->
@@ -1082,10 +1091,23 @@ $histHandledSop = false;
         }
         $presetAbcRowRendered = false;
 
-        $hariIdMap = [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
+        $useVertCustom  = ($histCatGrp === 'startup' && \App\Libraries\StartupHistoryConfig::isVerticalStartupMode($histMode));
+        $vertHdrRows    = $useVertCustom ? ($histCfg['vertical_header_rows'] ?? ['date']) : ['date'];
+        $vertFtrRows    = $useVertCustom ? ($histCfg['vertical_footer_rows'] ?? ['operator', 'checked', 'note']) : ['operator', 'checked', 'note'];
+        $vertItemHdr    = ($useVertCustom && !empty($histCfg['check_item_header'])) ? (string)$histCfg['check_item_header'] : 'Start Up Check Item';
+        $vertResHdr     = ($useVertCustom && !empty($histCfg['vertical_result_header'])) ? (string)$histCfg['vertical_result_header'] : 'Hasil Start Up Check';
+        $vertDayLang    = $useVertCustom ? (string)($histCfg['day_lang'] ?? 'id') : 'id';
+        $vertShowDay    = $useVertCustom ? in_array('day', $vertHdrRows, true) : $histHasSubMat;
+        $vertExtraTop   = $useVertCustom
+            ? array_values(array_filter($vertHdrRows, static fn($k) => in_array($k, ['shift_group', 'machno', 'model', 'lotno'], true)))
+            : [];
+
+        $hariIdMap = ($vertDayLang === 'en')
+            ? [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun']
+            : [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
         $histPrevRowSplit = false;
         ?>
-        <table class="table table-bordered table-hover" id="table1" data-cols-per-day="<?= $histColsPerDay ?>"<?= $histHasSubMat ? ' data-has-submatrix="1"' : '' ?>>
+        <table class="table table-bordered table-hover" id="table1" data-cols-per-day="<?= $histColsPerDay ?>"<?= $histHasSubMat ? ' data-has-submatrix="1"' : '' ?><?= $useVertCustom ? ' data-custom-vertical-footer="1"' : '' ?>>
             <thead align="center">
                 <tr>
                     <th colspan="<?= $identityCols + $dataColsSpan ?>" scope="col">
@@ -1094,9 +1116,9 @@ $histHandledSop = false;
                 </tr>
                 <tr>
                     <th scope="col" rowspan="2">No</th>
-                    <th scope="col" colspan="<?= max(1, $maxDepth - 1) ?>" rowspan="2">Start Up Check Item</th>
+                    <th scope="col" colspan="<?= max(1, $maxDepth - 1) ?>" rowspan="2"><?= esc($vertItemHdr) ?></th>
                     <th scope="col" rowspan="2">Standard</th>
-                    <th scope="col" colspan="<?= $dataColsSpan ?>">Hasil Start Up Check</th>
+                    <th scope="col" colspan="<?= $dataColsSpan ?>"><?= esc($vertResHdr) ?></th>
                 </tr>
                 <tr>
                     <?php if ($histHasSplitAbc): ?>
@@ -1105,7 +1127,8 @@ $histHandledSop = false;
                                 <?php
                                 $rawDt = !empty($sh['head']['work_date']) ? (string)$sh['head']['work_date'] : (string)($sh['head']['created_at'] ?? '');
                                 $tsDt  = ($rawDt !== '' && $rawDt !== '-') ? strtotime($rawDt) : false;
-                                $dtLbl = $tsDt ? (($hariIdMap[(int)date('N', $tsDt)] ?? '') . ', ' . date('d/m/Y', $tsDt)) : '-';
+                                $showDayAbc = $useVertCustom ? $vertShowDay : true;
+                                $dtLbl = $tsDt ? (($showDayAbc ? (($hariIdMap[(int)date('N', $tsDt)] ?? '') . ', ') : '') . date('d/m/Y', $tsDt)) : '-';
                                 ?>
                                 <td colspan="3" class="fw-semibold"><?= esc($dtLbl) ?></td>
                             <?php endforeach; ?>
@@ -1117,7 +1140,7 @@ $histHandledSop = false;
                             <?php
                             $rawDtI = !empty($alldata[$i]['work_date']) ? (string)$alldata[$i]['work_date'] : (string)($alldata[$i]['created_at'] ?? '');
                             $tsDtI  = ($rawDtI !== '' && $rawDtI !== '-') ? strtotime($rawDtI) : false;
-                            $dtLblI = $tsDtI ? (($histHasSubMat ? (($hariIdMap[(int)date('N', $tsDtI)] ?? '') . ', ') : '') . date('d/m/Y', $tsDtI)) : '-';
+                            $dtLblI = $tsDtI ? (($vertShowDay ? (($hariIdMap[(int)date('N', $tsDtI)] ?? '') . ', ') : '') . date('d/m/Y', $tsDtI)) : '-';
                             ?>
                             <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '" class="fw-semibold"' : '' ?>>
                                 <?= esc($dtLblI) ?>
@@ -1129,6 +1152,57 @@ $histHandledSop = false;
                 </tr>
             </thead>
             <tbody>
+                <?php
+                // Baris info tambahan di bagian atas (Shift/Group, Mch. No., Model, Lot No.) sesuai pilihan template Startup Menurun
+                $vertTopMetaLabels = [
+                    'shift_group' => 'Shift / Group',
+                    'machno'      => 'Mch. No.',
+                    'model'       => 'Model',
+                    'lotno'       => 'Lot No.',
+                ];
+                $formatVertTopVal = static function (?array $row, string $key): string {
+                    if (!is_array($row)) return '-';
+                    if ($key === 'shift_group') {
+                        $s = trim((string)($row['shift'] ?? ''));
+                        $g = trim((string)($row['group'] ?? $row['group_name'] ?? ''));
+                        $v = trim($s . ($s !== '' && $g !== '' ? ' / ' : '') . $g);
+                        return $v !== '' ? $v : '-';
+                    }
+                    if ($key === 'machno') {
+                        $v = trim((string)($row['machno'] ?? $row['machine_no'] ?? $row['mch_no'] ?? ''));
+                        return $v !== '' ? $v : '-';
+                    }
+                    if ($key === 'model') {
+                        $v = trim((string)($row['model'] ?? $row['model_name'] ?? ''));
+                        return $v !== '' ? $v : '-';
+                    }
+                    if ($key === 'lotno') {
+                        $v = trim((string)($row['lotno'] ?? $row['lot_no'] ?? ''));
+                        return $v !== '' ? $v : '-';
+                    }
+                    return '-';
+                };
+                foreach ($vertExtraTop as $topKey):
+                ?>
+                    <tr class="table-light">
+                        <td colspan="<?= $identityCols ?>"><strong><?= esc($vertTopMetaLabels[$topKey] ?? $topKey) ?></strong></td>
+                        <?php if ($histHasSplitAbc): ?>
+                            <?php if ($sheetCount > 0): ?>
+                                <?php foreach ($dailySheets as $sh): ?>
+                                    <td colspan="3" align="center"><?= esc($formatVertTopVal($sh['head'] ?? null, $topKey)) ?></td>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <td colspan="3" align="center">-</td>
+                            <?php endif; ?>
+                        <?php elseif ($lenData > 0): ?>
+                            <?php for ($i = 0; $i < $lenData; $i++): ?>
+                                <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc($formatVertTopVal($alldata[$i] ?? null, $topKey)) ?></td>
+                            <?php endfor; ?>
+                        <?php else: ?>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
+                        <?php endif; ?>
+                    </tr>
+                <?php endforeach; ?>
                 <?php foreach ($verticalRows as $r): ?>
                     <?php
                     $histCurRowSplit = false;
@@ -1178,10 +1252,11 @@ $histHandledSop = false;
                             <?php if ($cell['type'] === 'no'): ?>
                                 <td rowspan="<?= $cell['rowspan'] ?>" align="center"><?= $cell['no'] ?></td>
                             <?php elseif ($cell['type'] === 'note_label'): ?>
-                                <td colspan="<?= $cell['colspan'] ?>"><?= esc($cell['name']) ?></td>
+                                <td colspan="<?= $cell['colspan'] ?>"<?= str_contains((string)$cell['name'], "\n") ? ' class="text-start" style="line-height: 1.4;"' : '' ?>><?= nl2br(esc($cell['name'])) ?></td>
                             <?php elseif ($cell['type'] === 'param'): ?>
-                                <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>">
-                                    <?= esc($cell['name']) ?>
+                                <?php $isMultiParamHist = str_contains((string)$cell['name'], "\n"); ?>
+                                <td rowspan="<?= $cell['rowspan'] ?>" colspan="<?= $cell['colspan'] ?>"<?= $isMultiParamHist ? ' class="text-start" style="line-height: 1.4;"' : '' ?>>
+                                    <?= nl2br(esc($cell['name'])) ?>
                                 </td>
                             <?php elseif ($cell['type'] === 'submatrix_hdr1'): ?>
                                 <?php
@@ -1222,7 +1297,8 @@ $histHandledSop = false;
                                     $hRowLabel .= ' (' . $hSmRowNode['standar_nilai'] . ')';
                                 }
                                 ?>
-                                <td colspan="<?= $cell['std_colspan'] ?>" align="center"><?= esc($hRowLabel) ?></td>
+                                <?php $isMultiSmHist = str_contains($hRowLabel, "\n"); ?>
+                                <td colspan="<?= $cell['std_colspan'] ?>" align="<?= $isMultiSmHist ? 'left' : 'center' ?>"<?= $isMultiSmHist ? ' class="text-start" style="line-height: 1.4;"' : '' ?>><?= nl2br(esc($hRowLabel)) ?></td>
                                 <?php if ($histHasSplitAbc): ?>
                                     <?php if ($sheetCount > 0): ?>
                                         <?php foreach ($dailySheets as $sh): ?>
@@ -1317,6 +1393,8 @@ $histHandledSop = false;
                     </tr>
                 <?php endif; ?>
 
+                <!-- BARIS SISTEM BAWAH (FOOTER) STARTUP MENURUN — DINAMIS SESUAI TEMPLATE HISTORY -->
+                <?php if (in_array('operator', $vertFtrRows, true)): ?>
                 <!-- 1. Operator (by EmpID dari Secondary Database .130) -->
                 <tr>
                     <td colspan="<?= $identityCols ?>"><strong>Operator</strong></td>
@@ -1344,8 +1422,10 @@ $histHandledSop = false;
                         <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
+                <?php endif; ?>
 
-                <!-- 3. Checked (by EmpID + Role) -->
+                <?php if (in_array('checked', $vertFtrRows, true)): ?>
+                <!-- 2. Checked (by EmpID + Role) -->
                 <tr>
                     <td colspan="<?= $identityCols ?>"><strong>Checked</strong></td>
                     <?php if ($histHasSplitAbc): ?>
@@ -1364,8 +1444,66 @@ $histHandledSop = false;
                         <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
+                <?php endif; ?>
 
-                <!-- 4. Note # (selalu berada di baris paling bawah) -->
+                <?php if (in_array('status', $vertFtrRows, true)): ?>
+                <!-- 3. Status Approval -->
+                <tr>
+                    <td colspan="<?= $identityCols ?>"><strong>Status Approval</strong></td>
+                    <?php if ($histHasSplitAbc): ?>
+                        <?php if ($sheetCount > 0): ?>
+                            <?php foreach ($dailySheets as $sh): ?>
+                                <?php $stSh = trim((string)($sh['head']['status'] ?? '')); ?>
+                                <td colspan="3" align="center"><?= esc($stSh !== '' ? $stSh : '-') ?></td>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <td colspan="3" align="center">-</td>
+                        <?php endif; ?>
+                    <?php elseif ($lenData > 0): ?>
+                        <?php for ($i = 0; $i < $lenData; $i++): ?>
+                            <?php $stRow = trim((string)($alldata[$i]['status'] ?? '')); ?>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc($stRow !== '' ? $stRow : '-') ?></td>
+                        <?php endfor; ?>
+                    <?php else: ?>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
+                    <?php endif; ?>
+                </tr>
+                <?php endif; ?>
+
+                <?php if (in_array('time', $vertFtrRows, true)): ?>
+                <!-- 4. Time (Jam Input) -->
+                <tr>
+                    <td colspan="<?= $identityCols ?>"><strong>Time</strong></td>
+                    <?php if ($histHasSplitAbc): ?>
+                        <?php if ($sheetCount > 0): ?>
+                            <?php foreach ($dailySheets as $sh): ?>
+                                <?php foreach ([1, 2, 3] as $bSlot): ?>
+                                    <?php
+                                    $slRowT = $sh[$bSlot] ?? null;
+                                    $rawTm  = is_array($slRowT) ? (string)($slRowT['updated_at'] ?? $slRowT['created_at'] ?? '') : '';
+                                    $tsTm   = ($rawTm !== '' && $rawTm !== '-') ? strtotime($rawTm) : false;
+                                    ?>
+                                    <td align="center"><?= esc($tsTm ? date('H:i', $tsTm) : '-') ?></td>
+                                <?php endforeach; ?>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <td align="center">-</td><td align="center">-</td><td align="center">-</td>
+                        <?php endif; ?>
+                    <?php elseif ($lenData > 0): ?>
+                        <?php for ($i = 0; $i < $lenData; $i++):
+                            $rawTmI = (string)($alldata[$i]['updated_at'] ?? $alldata[$i]['created_at'] ?? '');
+                            $tsTmI  = ($rawTmI !== '' && $rawTmI !== '-') ? strtotime($rawTmI) : false;
+                        ?>
+                            <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center"><?= esc($tsTmI ? date('H:i', $tsTmI) : '-') ?></td>
+                        <?php endfor; ?>
+                    <?php else: ?>
+                        <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
+                    <?php endif; ?>
+                </tr>
+                <?php endif; ?>
+
+                <?php if (in_array('note', $vertFtrRows, true)): ?>
+                <!-- 5. Note # (selalu berada di baris paling bawah agar validEndRow Excel/PDF presisi) -->
                 <tr>
                     <td colspan="<?= $identityCols ?>">Note #</td>
                     <?php if ($histHasSplitAbc): ?>
@@ -1411,6 +1549,7 @@ $histHandledSop = false;
                         <td<?= $histColsPerDay > 1 ? ' colspan="' . $histColsPerDay . '"' : '' ?> align="center">-</td>
                     <?php endif; ?>
                 </tr>
+                <?php endif; ?>
             </tbody>
         </table>
 
@@ -1419,6 +1558,20 @@ $histHandledSop = false;
         <!-- TABEL HISTORY 2 & 3: STARTUP MENDATAR, PRODUCTION, & FOREGOING            -->
         <!-- ========================================================================= -->
         <?php
+        // Pengaturan kolom sistem custom untuk Production / Foregoing (bila template_mode != default)
+        $useCustomMetaCols  = ($histCatGrp !== 'startup' && $histMode !== 'default');
+        $customLeftCols     = $useCustomMetaCols ? ($histCfg['left_cols'] ?? []) : [];
+        $customRightCols    = $useCustomMetaCols ? ($histCfg['right_cols'] ?? []) : [];
+        $customDayLang      = $histCfg['day_lang'] ?? 'id';
+        $customHasTimeInOut = $useCustomMetaCols && in_array('time_in_out', $customLeftCols, true);
+        $customHasOpFinish  = $useCustomMetaCols && (in_array('operator_finish', $customLeftCols, true) || in_array('operator_finish', $customRightCols, true));
+        $customLeftSpan     = 0;
+        foreach ($customLeftCols as $clk) {
+            $customLeftSpan += ($clk === 'time_in_out') ? 2 : 1;
+        }
+        $customRightSpan = count($customRightCols);
+        $customLabelCtx  = ['category' => $histCatGrp, 'has_operator_finish' => $customHasOpFinish];
+
         // Cek apakah ada konfigurasi Lipat / Tumpuk Tabel (stacked_tables) di history_config JSON
         $histRawCfg     = $revision['history_config'] ?? null;
         $histCfgDecoded = is_string($histRawCfg) ? json_decode($histRawCfg, true) : (is_array($histRawCfg) ? $histRawCfg : []);
@@ -1576,6 +1729,12 @@ $histHandledSop = false;
                 $paramColsTotal += $sp['width'];
             }
 
+            $showAutoTimeCols = (!$useCustomMetaCols && $kategori_form === 'production' && !$hasTimeInTree);
+            $showFinishCols   = (!$useCustomMetaCols && !empty($show_finish_cols) && ($kategori_form === 'production'));
+            if ($showAutoTimeCols || $customHasTimeInOut) {
+                $headerMaxDepth = max(2, $headerMaxDepth);
+            }
+
             // Susun matriks baris <thead> bertumpuk yang 100% persegi panjang
             $stackedHeaderRows = [];
             for ($lvl = 0; $lvl < $headerMaxDepth; $lvl++) {
@@ -1629,11 +1788,11 @@ $histHandledSop = false;
             }
             unset($sp);
 
-            $showAutoTimeCols = ($kategori_form === 'production' && !$hasTimeInTree);
-            $showFinishCols   = !empty($show_finish_cols) && ($kategori_form === 'production');
             $metaColCount     = ($kategori_form === 'production') ? ($showFinishCols ? 9 : 7) : (($kategori_form === 'startup_horizontal') ? 6 : 7);
             $extraTimeCols    = $showAutoTimeCols ? 2 : 0;
-            $totalTableCols   = $metaColCount + $extraTimeCols + $paramColsTotal;
+            $leftMetaTotal    = $useCustomMetaCols ? $customLeftSpan : ($metaColCount + $extraTimeCols);
+            $rightMetaTotal   = $useCustomMetaCols ? $customRightSpan : 0;
+            $totalTableCols   = $leftMetaTotal + $paramColsTotal + $rightMetaTotal;
 
             // Deteksi apakah data DB lama tersimpan sebagai 2 baris per lot (cnt-proses=2 dengan number sama & suffix a/b)
             $isLegacySplitDb = false;
@@ -1665,7 +1824,15 @@ $histHandledSop = false;
                     <?php for ($lvl = 0; $lvl < $headerMaxDepth; $lvl++): ?>
                         <tr>
                             <?php if ($lvl === 0): ?>
-                                <?php if ($kategori_form === 'production'): ?>
+                                <?php if ($useCustomMetaCols): ?>
+                                    <?php foreach ($customLeftCols as $clk): ?>
+                                        <?php if ($clk === 'time_in_out'): ?>
+                                            <th colspan="2" rowspan="<?= max(1, $headerMaxDepth - 1) ?>">Time</th>
+                                        <?php else: ?>
+                                            <th rowspan="<?= $headerMaxDepth ?>"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($clk, $customLabelCtx)) ?></th>
+                                        <?php endif; ?>
+                                    <?php endforeach; ?>
+                                <?php elseif ($kategori_form === 'production'): ?>
                                     <th rowspan="<?= $headerMaxDepth ?>">No.</th>
                                     <?php if ($showFinishCols): ?>
                                         <th rowspan="<?= $headerMaxDepth ?>">Operator Start</th>
@@ -1699,16 +1866,22 @@ $histHandledSop = false;
                                     <th rowspan="<?= $headerMaxDepth ?>">Shift/Group</th>
                                     <th rowspan="<?= $headerMaxDepth ?>">Date (dd/mm/yyyy)</th>
                                 <?php endif; ?>
-                            <?php elseif ($showAutoTimeCols && $lvl === $headerMaxDepth - 1): ?>
+                            <?php elseif (($showAutoTimeCols || $customHasTimeInOut) && $lvl === $headerMaxDepth - 1): ?>
                                 <th>IN</th>
                                 <th>OUT</th>
                             <?php endif; ?>
 
                             <?php foreach (($stackedHeaderRows[$lvl] ?? []) as $hCell): ?>
                                 <th colspan="<?= (int)$hCell['colspan'] ?>" rowspan="<?= (int)$hCell['rowspan'] ?>">
-                                    <?= esc($hCell['name']) ?>
+                                    <?= nl2br(esc($hCell['name'])) ?>
                                 </th>
                             <?php endforeach; ?>
+
+                            <?php if ($lvl === 0 && $useCustomMetaCols && !empty($customRightCols)): ?>
+                                <?php foreach ($customRightCols as $crk): ?>
+                                    <th rowspan="<?= $headerMaxDepth ?>"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($crk, $customLabelCtx)) ?></th>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
                         </tr>
                     <?php endfor; ?>
                 </thead>
@@ -1717,7 +1890,7 @@ $histHandledSop = false;
                         <?php for ($t = 0; $t < $maxTiers; $t++): ?>
                             <tr>
                                 <?php if ($t === 0): ?>
-                                    <?php for ($mc = 0; $mc < ($metaColCount + $extraTimeCols); $mc++): ?>
+                                    <?php for ($mc = 0; $mc < $leftMetaTotal; $mc++): ?>
                                         <td rowspan="<?= $maxTiers ?>" align="center">-</td>
                                     <?php endfor; ?>
                                 <?php endif; ?>
@@ -1738,17 +1911,33 @@ $histHandledSop = false;
                                         <?php endif; ?>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
+                                <?php if ($t === 0 && $rightMetaTotal > 0): ?>
+                                    <?php for ($rc = 0; $rc < $rightMetaTotal; $rc++): ?>
+                                        <td rowspan="<?= $maxTiers ?>" align="center">-</td>
+                                    <?php endfor; ?>
+                                <?php endif; ?>
                             </tr>
                         <?php endfor; ?>
                     <?php else: ?>
                         <?php $noUrutStack = 1; ?>
                         <?php for ($i = 0; $i < $lenData; $i += $dataStep): ?>
-                            <?php $baseRow = $alldata[$i]; ?>
+                            <?php $baseRow = $alldata[$i]; $rowNoCur = $noUrutStack++; ?>
+                            <?php $rowMetaCtx = ['row_no' => $rowNoCur, 'day_lang' => $customDayLang, 'empty_dash' => true]; ?>
                             <?php for ($t = 0; $t < $maxTiers; $t++): ?>
                                 <?php $tierRow = ($isLegacySplitDb && isset($alldata[$i + $t])) ? $alldata[$i + $t] : $baseRow; ?>
                                 <tr>
                                     <?php if ($t === 0): ?>
-                                        <td rowspan="<?= $maxTiers ?>" align="center"><?= $noUrutStack++ ?></td>
+                                        <?php if ($useCustomMetaCols): ?>
+                                            <?php foreach ($customLeftCols as $clk): ?>
+                                                <?php if ($clk === 'time_in_out'): ?>
+                                                    <td rowspan="<?= $maxTiers ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue('time_in', $baseRow, $rowMetaCtx)) ?></td>
+                                                    <td rowspan="<?= $maxTiers ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue('time_out', $baseRow, $rowMetaCtx)) ?></td>
+                                                <?php else: ?>
+                                                    <td rowspan="<?= $maxTiers ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($clk, $baseRow, $rowMetaCtx)) ?></td>
+                                                <?php endif; ?>
+                                            <?php endforeach; ?>
+                                        <?php else: ?>
+                                        <td rowspan="<?= $maxTiers ?>" align="center"><?= $rowNoCur ?></td>
                                         <?php if ($kategori_form === 'production'): ?>
                                             <?php
                                             $op1Raw = !empty($baseRow['empid']) ? $baseRow['empid'] : (!empty($baseRow['name']) ? $baseRow['name'] : ($baseRow['operator'] ?? '-'));
@@ -1821,6 +2010,7 @@ $histHandledSop = false;
                                             <td rowspan="<?= $maxTiers ?>" align="center"><?= esc($shiftGroupStr) ?></td>
                                             <td rowspan="<?= $maxTiers ?>" align="center"><?= $dateStr ?></td>
                                         <?php endif; ?>
+                                        <?php endif; ?>
                                     <?php endif; ?>
 
                                     <?php foreach ($blockSpecs as $sp): ?>
@@ -1854,6 +2044,12 @@ $histHandledSop = false;
                                             <?php endif; ?>
                                         <?php endif; ?>
                                     <?php endforeach; ?>
+
+                                    <?php if ($t === 0 && $useCustomMetaCols && !empty($customRightCols)): ?>
+                                        <?php foreach ($customRightCols as $crk): ?>
+                                            <td rowspan="<?= $maxTiers ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($crk, $baseRow, $rowMetaCtx)) ?></td>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
                                 </tr>
                             <?php endfor; ?>
                         <?php endfor; ?>
@@ -1870,9 +2066,32 @@ $histHandledSop = false;
         }
         $headerMaxDepth = max(1, $headerMaxDepth);
 
+        // Deteksi apakah perlu baris header 2 tingkat untuk Time (IN / OUT) sebelum membangun headerRows
+        $tmpHasTimeTree = false;
+        $checkTimeInTree = static function (array $nodes) use (&$checkTimeInTree, &$tmpHasTimeTree): void {
+            foreach ($nodes as $nd) {
+                if (!empty($nd['children']) && empty($nd['children'][0]['posisi_grid'])) {
+                    $checkTimeInTree($nd['children']);
+                } elseif (in_array((string)($nd['kolom_db'] ?? ''), ['par008', 'par009'], true)) {
+                    $tmpHasTimeTree = true;
+                }
+            }
+        };
+        $checkTimeInTree($preparedTree);
+        $showAutoTimeCols = (!$useCustomMetaCols && $kategori_form === 'production' && !$tmpHasTimeTree);
+        if ($showAutoTimeCols || $customHasTimeInOut) {
+            $headerMaxDepth = max(2, $headerMaxDepth);
+        }
+
         $headerRows = [];
         $headerLeaves = [];
         histBuildHorizontalHeaders($preparedTree, 0, $headerRows, $headerLeaves, $headerMaxDepth);
+        ksort($headerRows);
+        for ($hlvl = 0; $hlvl < $headerMaxDepth; $hlvl++) {
+            if (!isset($headerRows[$hlvl])) {
+                $headerRows[$hlvl] = [];
+            }
+        }
         ksort($headerRows);
 
         // Deteksi baris matriks Foregoing (X, Y, Z, θ) & Nama Kolom Header Dinamis (Misal: "Pos")
@@ -1898,22 +2117,17 @@ $histHandledSop = false;
             }
         }
 
-        $hasTimeInTree = false;
-        foreach ($headerLeaves as $hl) {
-            if (in_array($hl['kolom_db'] ?? '', ['par008', 'par009'])) {
-                $hasTimeInTree = true;
-                break;
-            }
-        }
-        $showAutoTimeCols = ($kategori_form === 'production' && !$hasTimeInTree);
-        $showFinishCols   = !empty($show_finish_cols) && ($kategori_form === 'production');
-
-        $metaColCount   = ($kategori_form === 'production') ? ($showFinishCols ? 9 : 7) : (($kategori_form === 'startup_horizontal') ? 6 : 7);
-        $extraTimeCols  = $showAutoTimeCols ? 2 : 0;
-        $extraLabelCol  = !empty($gridRowNames) ? 1 : 0;
-        $totalTableCols = $metaColCount + $extraTimeCols + $extraLabelCol + count($headerLeaves);
+        $showFinishCols   = (!$useCustomMetaCols && !empty($show_finish_cols) && ($kategori_form === 'production'));
+        $metaColCount     = ($kategori_form === 'production') ? ($showFinishCols ? 9 : 7) : (($kategori_form === 'startup_horizontal') ? 6 : 7);
+        $extraTimeCols    = $showAutoTimeCols ? 2 : 0;
+        $leftMetaTotal    = $useCustomMetaCols ? $customLeftSpan : ($metaColCount + $extraTimeCols);
+        $rightMetaTotal   = $useCustomMetaCols ? $customRightSpan : 0;
+        $extraLabelCol    = !empty($gridRowNames) ? 1 : 0;
+        $totalTableCols   = $leftMetaTotal + $extraLabelCol + count($headerLeaves) + $rightMetaTotal;
+        $posColIdx1Based  = (!empty($gridRowNames) && $firstGridLeafIdx !== null) ? ($leftMetaTotal + $firstGridLeafIdx + 1) : 0;
+        $gridRowsDataAttr = !empty($gridRowNames) ? ' data-grid-rows="' . htmlspecialchars(json_encode($gridRowNames, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') . '" data-pos-col-idx="' . $posColIdx1Based . '"' : '';
         ?>
-        <table class="table table-bordered table-hover" id="table1">
+        <table class="table table-bordered table-hover" id="table1"<?= $gridRowsDataAttr ?>>
             <thead align="center">
                 <tr>
                     <th colspan="<?= $totalTableCols ?>" scope="col">
@@ -1923,7 +2137,15 @@ $histHandledSop = false;
                 <?php foreach ($headerRows as $level => $row): ?>
                     <tr>
                         <?php if ($level === 0): ?>
-                            <?php if ($kategori_form === 'production'): ?>
+                            <?php if ($useCustomMetaCols): ?>
+                                <?php foreach ($customLeftCols as $clk): ?>
+                                    <?php if ($clk === 'time_in_out'): ?>
+                                        <th colspan="2" rowspan="<?= max(1, $headerMaxDepth - 1) ?>">Time</th>
+                                    <?php else: ?>
+                                        <th rowspan="<?= $headerMaxDepth ?>"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($clk, $customLabelCtx)) ?></th>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            <?php elseif ($kategori_form === 'production'): ?>
                                 <th rowspan="<?= $headerMaxDepth ?>">No.</th>
                                 <?php if ($showFinishCols): ?>
                                     <th rowspan="<?= $headerMaxDepth ?>">Operator Start</th>
@@ -1957,7 +2179,7 @@ $histHandledSop = false;
                                 <th rowspan="<?= $headerMaxDepth ?>">Shift/Group</th>
                                 <th rowspan="<?= $headerMaxDepth ?>">Date (dd/mm/yyyy)</th>
                             <?php endif; ?>
-                        <?php elseif ($showAutoTimeCols && $level === $headerMaxDepth - 1): ?>
+                        <?php elseif (($showAutoTimeCols || $customHasTimeInOut) && $level === $headerMaxDepth - 1): ?>
                             <th>IN</th>
                             <th>OUT</th>
                         <?php endif; ?>
@@ -1974,12 +2196,18 @@ $histHandledSop = false;
                             endif;
                         ?>
                             <th colspan="<?= $col['colspan'] ?>" rowspan="<?= $col['rowspan'] ?>">
-                                <?= esc($col['name']) ?>
+                                <?= nl2br(esc($col['name'])) ?>
                             </th>
                         <?php
                             $runningCol += $col['colspan'];
                         endforeach;
                         ?>
+
+                        <?php if ($level === 0 && $useCustomMetaCols && !empty($customRightCols)): ?>
+                            <?php foreach ($customRightCols as $crk): ?>
+                                <th rowspan="<?= $headerMaxDepth ?>"><?= esc(\App\Libraries\StartupHistoryConfig::getColLabel($crk, $customLabelCtx)) ?></th>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>
             </thead>
@@ -1994,8 +2222,18 @@ $histHandledSop = false;
                 <?php elseif (empty($gridRowNames)): ?>
                     <!-- BARIS TUNGGAL PER TRANSAKSI (PRODUCTION & STARTUP MENDATAR) -->
                     <?php for ($i = 0; $i < $lenData; $i++): ?>
-                        <?php $row = $alldata[$i]; ?>
+                        <?php $row = $alldata[$i]; $rowMetaCtx = ['row_no' => $i + 1, 'day_lang' => $customDayLang, 'empty_dash' => true]; ?>
                         <tr>
+                            <?php if ($useCustomMetaCols): ?>
+                                <?php foreach ($customLeftCols as $clk): ?>
+                                    <?php if ($clk === 'time_in_out'): ?>
+                                        <td align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue('time_in', $row, $rowMetaCtx)) ?></td>
+                                        <td align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue('time_out', $row, $rowMetaCtx)) ?></td>
+                                    <?php else: ?>
+                                        <td align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($clk, $row, $rowMetaCtx)) ?></td>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            <?php else: ?>
                             <td align="center"><?= $i + 1 ?></td>
                             <?php if ($kategori_form === 'production'): ?>
                                 <?php
@@ -2075,6 +2313,7 @@ $histHandledSop = false;
                                 <td align="center"><?= esc($shiftGroupStr) ?></td>
                                 <td align="center"><?= $dateStr ?></td>
                             <?php endif; ?>
+                            <?php endif; ?>
 
                             <?php
                             $horizPeerMap = [];
@@ -2088,11 +2327,17 @@ $histHandledSop = false;
                             <?php foreach ($headerLeaves as $leaf): ?>
                                 <td align="center"><?= histFormatCellValue($row, $leaf, $isExportMode, $horizPeerMap) ?></td>
                             <?php endforeach; ?>
+
+                            <?php if ($useCustomMetaCols && !empty($customRightCols)): ?>
+                                <?php foreach ($customRightCols as $crk): ?>
+                                    <td align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($crk, $row, $rowMetaCtx)) ?></td>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
                         </tr>
                     <?php endfor; ?>
 
                 <?php else: ?>
-                    <!-- BARIS MATRIKS (FOREGOING) -->
+                    <!-- BARIS MATRIKS (FOREGOING / PRODUCTION MATRIKS 2D) -->
                     <?php
                     $gridCount = count($gridRowNames);
                     $isSplitRowsInDb = ($hasSuffixCols && !isset($alldata[0]['par001a']) && !isset($alldata[0]['par013a']) && !isset($alldata[0]['par021a']));
@@ -2100,14 +2345,24 @@ $histHandledSop = false;
                     $noUrut = 1;
                     ?>
                     <?php for ($i = 0; $i < $lenData; $i += $step): ?>
-                        <?php $baseRow = $alldata[$i]; ?>
+                        <?php $baseRow = $alldata[$i]; $rowNoCur = $noUrut++; $rowMetaCtx = ['row_no' => $rowNoCur, 'day_lang' => $customDayLang, 'empty_dash' => true]; ?>
                         <?php foreach ($gridRowNames as $rIdx => $rowName): ?>
                             <?php
                             $activeRow = ($isSplitRowsInDb && isset($alldata[$i + $rIdx])) ? $alldata[$i + $rIdx] : $baseRow;
                             ?>
                             <tr>
                                 <?php if ($rIdx === 0): ?>
-                                    <td rowspan="<?= $gridCount ?>" align="center"><?= $noUrut++ ?></td>
+                                    <?php if ($useCustomMetaCols): ?>
+                                        <?php foreach ($customLeftCols as $clk): ?>
+                                            <?php if ($clk === 'time_in_out'): ?>
+                                                <td rowspan="<?= $gridCount ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue('time_in', $baseRow, $rowMetaCtx)) ?></td>
+                                                <td rowspan="<?= $gridCount ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue('time_out', $baseRow, $rowMetaCtx)) ?></td>
+                                            <?php else: ?>
+                                                <td rowspan="<?= $gridCount ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($clk, $baseRow, $rowMetaCtx)) ?></td>
+                                            <?php endif; ?>
+                                        <?php endforeach; ?>
+                                    <?php else: ?>
+                                    <td rowspan="<?= $gridCount ?>" align="center"><?= $rowNoCur ?></td>
                                     <?php if ($kategori_form === 'production'): ?>
                                         <?php
                                         $op1Raw = !empty($baseRow['empid']) ? $baseRow['empid'] : (!empty($baseRow['name']) ? $baseRow['name'] : ($baseRow['operator'] ?? '-'));
@@ -2186,6 +2441,7 @@ $histHandledSop = false;
                                         <td rowspan="<?= $gridCount ?>" align="center"><?= esc($shiftGroupStr) ?></td>
                                         <td rowspan="<?= $gridCount ?>" align="center"><?= $dateStr ?></td>
                                     <?php endif; ?>
+                                    <?php endif; ?>
                                 <?php endif; ?>
 
                                 <?php foreach ($headerLeaves as $hIdx => $hLeaf): ?>
@@ -2222,6 +2478,12 @@ $histHandledSop = false;
                                         <td align="center"><?= $valOut ?></td>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
+
+                                <?php if ($rIdx === 0 && $useCustomMetaCols && !empty($customRightCols)): ?>
+                                    <?php foreach ($customRightCols as $crk): ?>
+                                        <td rowspan="<?= $gridCount ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($crk, $baseRow, $rowMetaCtx)) ?></td>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
                             </tr>
                         <?php endforeach; ?>
                     <?php endfor; ?>
