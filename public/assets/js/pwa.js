@@ -2,9 +2,13 @@
   var deferredPrompt = null;
   var swState = 'pending';
   var modalInstance = null;
+  var certModalInstance = null;
+  var domReady = false;
   var hasOpenedAuto = false;
+  var hasOpenedAdminCert = false;
   var closedByInstall = false;
   var SESSION_DISMISS_KEY = 'pwa_login_prompt_dismissed';
+  var SESSION_ADMIN_CERT_DISMISS_KEY = 'pwa_admin_cert_prompt_dismissed';
 
   function isStandaloneMode() {
     return (
@@ -13,17 +17,17 @@
     );
   }
 
-  function getSessionFlag() {
+  function getSessionFlag(key) {
     try {
-      return window.sessionStorage.getItem(SESSION_DISMISS_KEY) === '1';
+      return window.sessionStorage.getItem(key) === '1';
     } catch (e) {
       return false;
     }
   }
 
-  function setSessionDismissed() {
+  function setSessionDismissed(key) {
     try {
-      window.sessionStorage.setItem(SESSION_DISMISS_KEY, '1');
+      window.sessionStorage.setItem(key, '1');
     } catch (e) {
       // Ignore storage errors in restricted contexts
     }
@@ -115,6 +119,59 @@
     }
   }
 
+  function openAdminCertModal() {
+    if (window.PWA_IS_ADMIN !== true || isStandaloneMode()) {
+      return;
+    }
+    var certModalEl = document.getElementById('pwaCertModal');
+    if (!certModalEl) {
+      return;
+    }
+
+    if (window.bootstrap && window.bootstrap.Modal) {
+      certModalInstance = window.bootstrap.Modal.getOrCreateInstance(certModalEl);
+      certModalInstance.show();
+    } else {
+      certModalEl.classList.add('show');
+      certModalEl.style.display = 'block';
+      certModalEl.removeAttribute('aria-hidden');
+      document.body.classList.add('modal-open');
+    }
+  }
+
+  function closeAdminCertModal() {
+    var certModalEl = document.getElementById('pwaCertModal');
+    if (!certModalEl) {
+      return;
+    }
+
+    if (window.bootstrap && window.bootstrap.Modal) {
+      var inst = certModalInstance || window.bootstrap.Modal.getInstance(certModalEl);
+      if (inst) {
+        inst.hide();
+      }
+    } else {
+      certModalEl.classList.remove('show');
+      certModalEl.style.display = 'none';
+      certModalEl.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('modal-open');
+    }
+  }
+
+  function maybeAutoOpenAdminCert() {
+    if (
+      window.PWA_IS_ADMIN === true &&
+      domReady &&
+      swState === 'ssl_error' &&
+      !isStandaloneMode() &&
+      !hasOpenedAdminCert &&
+      !getSessionFlag(SESSION_ADMIN_CERT_DISMISS_KEY)
+    ) {
+      hasOpenedAdminCert = true;
+      openAdminCertModal();
+    }
+  }
+
   function triggerNativeInstall() {
     if (!deferredPrompt) {
       openInstallModal();
@@ -153,6 +210,7 @@
           swState = 'error';
         }
         syncModalContent();
+        maybeAutoOpenAdminCert();
         console.warn('PWA Service Worker registration failed:', err);
       });
   } else if (!window.isSecureContext) {
@@ -169,7 +227,7 @@
       window.PWA_AUTO_PROMPT_LOGIN === true &&
       !isStandaloneMode() &&
       !hasOpenedAuto &&
-      !getSessionFlag()
+      !getSessionFlag(SESSION_DISMISS_KEY)
     ) {
       hasOpenedAuto = true;
       openInstallModal();
@@ -183,10 +241,13 @@
   });
 
   document.addEventListener('DOMContentLoaded', function () {
+    domReady = true;
     var btn = getInstallButton();
     var modalBtn = document.getElementById('btnPwaModalInstall');
     var laterBtn = document.getElementById('btnPwaModalLater');
     var modalEl = document.getElementById('pwaInstallModal');
+    var certModalEl = document.getElementById('pwaCertModal');
+    var certCloseBtn = document.getElementById('btnPwaCertClose');
 
     if (isStandaloneMode()) {
       if (btn) {
@@ -214,7 +275,7 @@
 
     if (laterBtn) {
       laterBtn.addEventListener('click', function () {
-        setSessionDismissed();
+        setSessionDismissed(SESSION_DISMISS_KEY);
         if (!window.bootstrap || !window.bootstrap.Modal) {
           closeInstallModal(false);
         }
@@ -227,15 +288,31 @@
           closedByInstall = false;
           return;
         }
-        setSessionDismissed();
+        setSessionDismissed(SESSION_DISMISS_KEY);
+      });
+    }
+
+    if (certCloseBtn) {
+      certCloseBtn.addEventListener('click', function () {
+        setSessionDismissed(SESSION_ADMIN_CERT_DISMISS_KEY);
+        if (!window.bootstrap || !window.bootstrap.Modal) {
+          closeAdminCertModal();
+        }
+      });
+    }
+
+    if (certModalEl) {
+      certModalEl.addEventListener('hidden.bs.modal', function () {
+        setSessionDismissed(SESSION_ADMIN_CERT_DISMISS_KEY);
       });
     }
 
     syncModalContent();
+    maybeAutoOpenAdminCert();
 
-    if (window.PWA_AUTO_PROMPT_LOGIN === true && !getSessionFlag()) {
+    if (window.PWA_AUTO_PROMPT_LOGIN === true && !getSessionFlag(SESSION_DISMISS_KEY)) {
       window.setTimeout(function () {
-        if (!hasOpenedAuto && !isStandaloneMode()) {
+        if (!hasOpenedAuto && !isStandaloneMode() && swState !== 'ssl_error') {
           hasOpenedAuto = true;
           openInstallModal();
         }

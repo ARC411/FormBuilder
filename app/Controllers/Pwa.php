@@ -117,11 +117,16 @@ class Pwa extends BaseController
     }
 
     /**
-     * Serve the public internal CA certificate (.crt) for Android tablet installation.
+     * Serve the public internal CA certificate (.crt) for Android tablet installation (Admin only).
      */
     public function caCert()
     {
-        $certPath = FCPATH . 'assets/cert/fti-foxconn.crt';
+        $session = \Config\Services::session();
+        if (empty($session->get('empid')) || empty($session->get('isadmin'))) {
+            return $this->response->setStatusCode(403)->setBody('Forbidden: Admin access required.');
+        }
+
+        $certPath = APPPATH . 'Config/certs/fti-foxconn.crt';
         if (! is_file($certPath)) {
             return $this->response->setStatusCode(404)->setBody('Certificate file not found.');
         }

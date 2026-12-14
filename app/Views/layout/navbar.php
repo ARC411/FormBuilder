@@ -229,6 +229,9 @@
                 <li><hr class="dropdown-divider my-1"></li>
                 <li><h6 class="dropdown-header text-uppercase small text-muted pb-1">Monitoring</h6></li>
                 <li><a class="dropdown-item" href="'.base_url().'log-activity"><i class="fas fa-clipboard-list text-info me-2"></i> Log Activity</a></li>
+                <li><hr class="dropdown-divider my-1"></li>
+                <li><h6 class="dropdown-header text-uppercase small text-muted pb-1">Tablet / PWA Setup</h6></li>
+                <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#pwaCertModal"><i class="fas fa-certificate text-danger me-2"></i> Install Sertifikat CA</a></li>
               </ul>
             </li>';
           }
