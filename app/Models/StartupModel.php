@@ -18,7 +18,7 @@ class StartupModel extends Model
         'par037','par038','par039','par040','par041','par042','par043','par044','par045','par046',
         'status','role','foreman','leader','supervisor','name', 'docno', 'revisi',
         'par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 
-        'par021_unit', 'weekly_id', 'edit_status', 'unlocked_by', 'reject_reason', 'reject_by', 'reject_date',
+        'par021_unit', 'weekly_id', 'is_auto_holiday', 'holiday_id', 'edit_status', 'unlocked_by', 'reject_reason', 'reject_by', 'reject_date',
         'created_at', 'updated_at', 'deleted_at'
     ];
 
@@ -63,6 +63,12 @@ class StartupModel extends Model
             }
             if (!$db->fieldExists('par045', 'startup')) {
                 $db->query("ALTER TABLE `startup` ADD COLUMN `par045` VARCHAR(30) NULL AFTER `par044`, ADD COLUMN `par046` VARCHAR(30) NULL AFTER `par045`");
+            }
+            if (!$db->fieldExists('is_auto_holiday', 'startup')) {
+                $db->query("ALTER TABLE `startup` ADD COLUMN `is_auto_holiday` TINYINT(1) NOT NULL DEFAULT 0 AFTER `weekly_id`");
+            }
+            if (!$db->fieldExists('holiday_id', 'startup')) {
+                $db->query("ALTER TABLE `startup` ADD COLUMN `holiday_id` INT UNSIGNED NULL DEFAULT NULL AFTER `is_auto_holiday`");
             }
         } catch (\Throwable $e) {
             // Abaikan jika kolom sudah ada
@@ -601,7 +607,7 @@ class StartupModel extends Model
 
                 if ($isInvalidName) {
                     $rowEmp = $r['empid'] ?? '';
-                    if (!empty($rowEmp)) {
+                    if (!empty($rowEmp) && $rowEmp !== '-') {
                         try {
                             $empData = $empModel->getDataEmp(
                                 $rowEmp

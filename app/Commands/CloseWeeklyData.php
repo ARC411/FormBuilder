@@ -22,6 +22,12 @@ class CloseWeeklyData extends BaseCommand
         date_default_timezone_set('Asia/Jakarta');
         helper('workdate');
 
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'CloseWeeklyData syncDueHolidays error: ' . $e->getMessage());
+        }
+
         $db          = \Config\Database::connect();
         $weeklyModel = new WeeklyApprovalModel();
 

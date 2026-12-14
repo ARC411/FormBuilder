@@ -31,6 +31,12 @@ class Approval extends BaseController
             return redirect()->to(base_url().'login');
         }
 
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Approval::index syncDueHolidays error: ' . $e->getMessage());
+        }
+
         // Cek apakah user adalah operator murni (non-admin)
         $pos = (string) $this->session->get('positionid');
         $isAdmin = (bool) $this->session->get('isadmin');
@@ -49,6 +55,12 @@ class Approval extends BaseController
     {
         if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
+        }
+
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Approval::formApproval syncDueHolidays error: ' . $e->getMessage());
         }
         
         $dateStart = $this->request->getGet('dateStart') ?? date('Y-m-d', strtotime('-1 month'));
@@ -226,6 +238,12 @@ class Approval extends BaseController
     {
         if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
+        }
+
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Approval::weeklyStartup syncDueHolidays error: ' . $e->getMessage());
         }
 
         // Sinkronisasi otomatis data startup minggu berjalan (misal periode 26 Oct s/d 01 Nov) agar langsung muncul real-time
@@ -1537,6 +1555,12 @@ class Approval extends BaseController
             return redirect()->to(base_url().'login');
         }
 
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Approval::detail_mingguan syncDueHolidays error: ' . $e->getMessage());
+        }
+
         $weeklyModel = new WeeklyApprovalModel();
         $dataMingguan = $weeklyModel->find($id);
 
@@ -1804,6 +1828,12 @@ class Approval extends BaseController
     {
         if(!$this->session->has('empid')){
             return redirect()->to(base_url().'login');
+        }
+
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Approval::weekly_form syncDueHolidays error: ' . $e->getMessage());
         }
 
         $weeklyModel = new WeeklyApprovalModel();

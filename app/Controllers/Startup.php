@@ -47,6 +47,12 @@ class Startup extends BaseController
             return redirect()->to(base_url('login'));
         }
 
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Startup::index syncDueHolidays error: ' . $e->getMessage());
+        }
+
         $empFilter  = $this->isRegularOperator() ? (string) $this->session->get('empid') : null;
         $nameFilter = $this->isRegularOperator() ? (string) $this->session->get('name') : null;
 
@@ -221,6 +227,12 @@ class Startup extends BaseController
 
     public function data()
     {
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Startup::data syncDueHolidays error: ' . $e->getMessage());
+        }
+
         $processStr = $this->request->getGet('process');
         $deviceStr = $this->request->getGet('device');
 
@@ -346,6 +358,16 @@ class Startup extends BaseController
             $groupVal     = (string)$this->request->getVar('group-txt');
             $rowCreatedAt = ($customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
             $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
+
+            try {
+                (new \App\Libraries\LongHolidayService())->replacePendingHolidayOnSubmit(
+                    (string)$this->request->getVar('process-txt'),
+                    $machnoVal,
+                    $workDate
+                );
+            } catch (\Throwable $e) {
+                log_message('error', 'Startup::createStartup replacePendingHolidayOnSubmit error: ' . $e->getMessage());
+            }
         }
 
         $suffixes = ['a', 'b', 'c', 'd', 'e'];

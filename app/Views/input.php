@@ -66,6 +66,50 @@
                     <?php endif; ?>
                   </small>
                 </div>
+                <div class="col-sm-4 d-flex flex-column align-items-start">
+                  <?php if (!$isRegularOp): ?>
+                    <button type="button"
+                            class="btn btn-outline-primary btn-sm fw-bold shadow-sm d-inline-flex align-items-center gap-1"
+                            id="btn-libur-panjang"
+                            data-bs-toggle="modal"
+                            data-bs-target="#modalLiburPanjang"
+                            title="Atur jadwal Libur Panjang (otomatis mengisi Mesin Libur pada semua Startup)">
+                      <i class="fas fa-calendar-times"></i>
+                      <span>Libur Panjang</span>
+                      <span id="lh-btn-count" class="badge bg-primary d-none">0</span>
+                    </button>
+                  <?php endif; ?>
+                  <?php
+                    $lhSummary  = $longHolidaySummary ?? ['active' => [], 'upcoming' => null];
+                    $lhActive   = is_array($lhSummary['active'] ?? null) ? $lhSummary['active'] : [];
+                    $lhUpcoming = $lhSummary['upcoming'] ?? null;
+                    $formatLhRange = static function (array $row): string {
+                        $s = date('d/m/Y', strtotime((string)$row['start_date']));
+                        $e = date('d/m/Y', strtotime((string)$row['end_date']));
+                        return ($s === $e) ? $s : ($s . ' - ' . $e);
+                    };
+                    $formatLhSetter = static function (array $row): string {
+                        $emp = trim((string)($row['updated_by_empid'] ?? ''));
+                        if ($emp === '') {
+                            $emp = trim((string)($row['created_by_empid'] ?? ''));
+                        }
+                        return $emp !== '' ? $emp : '-';
+                    };
+                  ?>
+                  <div id="long-holiday-status-note" class="<?= !$isRegularOp ? 'mt-1' : 'mt-0' ?> small">
+                    <?php if (!empty($lhActive)): ?>
+                      <?php foreach ($lhActive as $lhItem): ?>
+                        <div class="text-primary fw-semibold" style="font-size: 0.76rem; line-height: 1.35;">
+                          <i class="fas fa-calendar-check me-1"></i>Libur Panjang aktif: <?= esc($formatLhRange($lhItem)) ?> (Disetting oleh: <strong><?= esc($formatLhSetter($lhItem)) ?></strong>)
+                        </div>
+                      <?php endforeach; ?>
+                    <?php elseif (!empty($lhUpcoming)): ?>
+                      <div class="text-secondary" style="font-size: 0.76rem; line-height: 1.35;">
+                        <i class="fas fa-calendar-alt text-primary me-1"></i>Jadwal Libur Panjang: <?= esc($formatLhRange($lhUpcoming)) ?> (Disetting oleh: <strong><?= esc($formatLhSetter($lhUpcoming)) ?></strong>)
+                      </div>
+                    <?php endif; ?>
+                  </div>
+                </div>
               </div>
 
               <div class="mb-3 row">
@@ -168,7 +212,9 @@
               <div class="mb-3 row">
                 <label for="lotno-txt" class="col-sm-2 col-form-label">Lot Number <span id="req-lot" class="text-danger d-none">*</span></label>
                 <div class="col-sm-6">
-                  <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" onkeyup="this.value = this.value.toUpperCase()">
+                  <select class="form-control" id="lotno-txt" name="lotno-txt">
+                    <option value="">-- Ketik atau Pilih Lot Number --</option>
+                  </select>
                 </div>
               </div>
 
@@ -287,14 +333,221 @@
     </div>
   </form>
 
+  <?php if (!$isRegularOp): ?>
+  <!-- Modal Pengaturan Libur Panjang (terpisah di luar #form-action agar tidak nested form) -->
+  <div class="modal fade" id="modalLiburPanjang" tabindex="-1" aria-labelledby="modalLiburPanjangLabel" aria-hidden="true" style="z-index: 100060;">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content border-0 shadow">
+        <div class="modal-header bg-primary text-white">
+          <h5 class="modal-title fw-bold" id="modalLiburPanjangLabel">
+            <i class="fas fa-calendar-times me-2"></i>Pengaturan Libur Panjang (Startup)
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="lh-modal-alert" class="alert d-none py-2 small" role="alert"></div>
+
+          <div class="card border-primary-subtle bg-light mb-3">
+            <div class="card-body py-3">
+              <h6 class="fw-bold text-primary mb-2" id="lh-form-title">
+                <i class="fas fa-plus-circle me-1"></i>Tambah Jadwal Libur Panjang
+              </h6>
+              <form id="form-long-holiday" novalidate>
+                <input type="hidden" id="lh-id" value="">
+                <div class="row g-2 align-items-end">
+                  <div class="col-md-4">
+                    <label for="lh-start-date" class="form-label small fw-bold mb-1">Tanggal Mulai <span class="text-danger">*</span></label>
+                    <input type="date" class="form-control form-control-sm" id="lh-start-date" required>
+                  </div>
+                  <div class="col-md-4">
+                    <label for="lh-end-date" class="form-label small fw-bold mb-1">Tanggal Selesai <span class="text-danger">*</span></label>
+                    <input type="date" class="form-control form-control-sm" id="lh-end-date" required>
+                  </div>
+                  <div class="col-md-4 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm fw-bold flex-grow-1" id="lh-btn-submit">
+                      <i class="fas fa-save me-1"></i>Simpan Jadwal
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="lh-btn-cancel-edit">
+                      Batal
+                    </button>
+                  </div>
+                </div>
+                <div class="form-text text-muted mt-2" style="font-size: 0.78rem;">
+                  <i class="fas fa-info-circle text-primary me-1"></i>
+                  Keterangan default: <strong>Hari libur</strong> &bull; Berlaku global untuk semua proses <strong>Startup</strong> yang memiliki Machine Number. Jika di rentang tanggal ini ada operator tetap submit, data libur tanggal tersebut otomatis digantikan oleh data submit terbaru.
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="fw-bold text-dark m-0">
+              <i class="fas fa-list-alt me-1 text-primary"></i>Daftar Jadwal Libur Panjang
+            </h6>
+            <span class="small text-muted" id="lh-total-label">Memuat...</span>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered table-hover align-middle mb-0" style="width: 100% !important; table-layout: auto;">
+              <thead class="table-light text-center small">
+                <tr>
+                  <th style="width: 45px;">No</th>
+                  <th>Rentang Tanggal &amp; Status</th>
+                  <th style="width: 110px;">Note</th>
+                  <th>Disetting Oleh</th>
+                  <th style="width: 120px;">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="lh-table-body" class="small">
+                <tr>
+                  <td colspan="5" class="text-center text-muted py-3">Memuat daftar jadwal...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <?php endif; ?>
+
 </main>
 <script>
+var registeredMachinesMap = {};
+
 $(document).ready(function()
 {
     $('#machno-txt').select2({
         placeholder: "-- Ketik atau Pilih Machine Number --",
         allowClear: true,
-        width: '100%'
+        tags: true,
+        width: '100%',
+        createTag: function (params) {
+            var term = $.trim(params.term || '').replace(/\s+/g, ' ').toUpperCase();
+            if (term === '' || term === '-' || registeredMachinesMap[term]) return null;
+            return {
+                id: term,
+                text: term,
+                newTag: true
+            };
+        },
+        templateResult: function (data) {
+            if (data.newTag) {
+                return data.text + ' (+ Daftarkan Mesin Baru)';
+            }
+            return data.text;
+        }
+    });
+
+    $('#machno-txt').on('select2:select', function(e) {
+        var data = e.params ? e.params.data : null;
+        if (!data || !data.newTag) {
+            return;
+        }
+
+        var newMach = $.trim(data.id || '').replace(/\s+/g, ' ').toUpperCase();
+        var processCode = $('#process-txt').val();
+
+        if (!processCode || processCode === '-' || processCode === 'null') {
+            alert('Pilih Device, Process, dan Doc. Type terlebih dahulu sebelum mendaftarkan Machine Number baru!');
+            $('#machno-txt option').filter(function() { return $(this).val() === newMach && !registeredMachinesMap[newMach]; }).remove();
+            $('#machno-txt').val('').trigger('change');
+            return;
+        }
+
+        if (!confirm("Mesin '" + newMach + "' belum terdaftar untuk proses ini.\nYakin ingin mendaftarkan sebagai Machine Number baru?")) {
+            $('#machno-txt option').filter(function() { return $(this).val() === newMach && !registeredMachinesMap[newMach]; }).remove();
+            $('#machno-txt').val('').trigger('change');
+            return;
+        }
+
+        var postData = {
+            process_code: processCode,
+            machine_name: newMach
+        };
+        var $csrfInp = $('#form-action input[name="<?= csrf_token() ?>"]');
+        if ($csrfInp.length) {
+            postData[$csrfInp.attr('name')] = $csrfInp.val();
+        }
+
+        $.post("<?= base_url('machine/auto-register') ?>", postData, function(res) {
+            if (res && (res.status === 'registered' || res.status === 'exists')) {
+                registeredMachinesMap[newMach] = true;
+                data.newTag = false;
+            } else {
+                alert((res && res.message) ? res.message : 'Gagal mendaftarkan Machine Number baru.');
+                $('#machno-txt option').filter(function() { return $(this).val() === newMach; }).remove();
+                $('#machno-txt').val('').trigger('change');
+            }
+        }, 'json').fail(function(xhr) {
+            var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal mendaftarkan Machine Number baru.';
+            alert(msg);
+            $('#machno-txt option').filter(function() { return $(this).val() === newMach; }).remove();
+            $('#machno-txt').val('').trigger('change');
+        });
+    });
+
+    $('#lotno-txt').select2({
+        placeholder: "-- Ketik atau Pilih Lot Number --",
+        allowClear: true,
+        tags: true,
+        width: '100%',
+        ajax: {
+            url: "<?= base_url('lot/list') ?>",
+            dataType: 'json',
+            delay: 250,
+            data: function (params) {
+                return {
+                    device: $('#device-txt').val() || '',
+                    process: $('#process-txt').val() || '',
+                    q: params.term || ''
+                };
+            },
+            processResults: function (data) {
+                return {
+                    results: (data && Array.isArray(data.results)) ? data.results : []
+                };
+            },
+            cache: false
+        },
+        createTag: function (params) {
+            var term = $.trim(params.term || '').toUpperCase();
+            if (term === '' || term === '-') return null;
+            return {
+                id: term,
+                text: term,
+                newTag: true
+            };
+        },
+        templateResult: function (data) {
+            if (data.newTag) {
+                return data.text + ' (Lot Baru)';
+            }
+            return data.text;
+        }
+    });
+
+    $('#lotno-txt').on('select2:select', function(e) {
+        var selectedLot = $.trim($(this).val() || '').toUpperCase();
+        var deviceVal   = $('#device-txt').val() || '';
+        var processCode = $('#process-txt').val() || '';
+
+        if (selectedLot && selectedLot !== '-') {
+            var postData = {
+                device: (deviceVal && deviceVal !== '-') ? deviceVal : '',
+                process_code: (processCode && processCode !== '-') ? processCode : '',
+                lot_number: selectedLot
+            };
+            var $csrfInp = $('#form-action input[name="<?= csrf_token() ?>"]');
+            if ($csrfInp.length) {
+                postData[$csrfInp.attr('name')] = $csrfInp.val();
+            }
+
+            $.post("<?= base_url('lot/auto-register') ?>", postData, function() {}, 'json');
+        }
     });
 
     $('#device-txt').change(updateDevice);
@@ -561,6 +814,7 @@ function stripRevision(docno) {
 function updateDevice() {
     var device = $('#device-txt').val();
     processRows = [];
+    $('#lotno-txt').val(null).trigger('change');
     if (device === '-') {
         populateProcessName();
         return;
@@ -667,9 +921,13 @@ function updateMachine() {
 }
 
 function populateMachine(data, machineSelect) {
+    registeredMachinesMap = {};
     if(data && data.length > 0) {
         for (let i = 0; i < data.length; i++) {
-            var newOption = new Option(data[i].machine_name, data[i].machine_name, false, false);
+            var mName = String(data[i].machine_name || '').trim();
+            if (!mName) continue;
+            registeredMachinesMap[mName.toUpperCase()] = true;
+            var newOption = new Option(mName, mName, false, false);
             machineSelect.append(newOption);
         }
         // Jika proses ini hanya memiliki 1 mesin terdaftar, pilih otomatis agar status Estafet harian langsung termuat!
@@ -677,7 +935,7 @@ function populateMachine(data, machineSelect) {
             machineSelect.val(data[0].machine_name);
         }
     } else {
-         machineSelect.empty().append('<option value="">-- Mesin Belum Didaftarkan --</option>');
+         machineSelect.empty().append('<option value="">-- Mesin Belum Didaftarkan (Ketik untuk Tambah Baru) --</option>');
     }
     machineSelect.trigger('change');
 }
@@ -765,6 +1023,7 @@ function updateInput() {
         document.getElementById('model-txt').required = false;
         document.getElementById('lotno-txt').disabled = true;
         document.getElementById('lotno-txt').required = false;
+        $('#lotno-txt').val(null).trigger('change');
         $('#req-model, #req-lot').addClass('d-none');
         
         typeProcess="startup";
@@ -1086,5 +1345,287 @@ $(document).on('change', '#is-libur', function() {
     }
     applySpecialMachineMode(getActiveSpecialMode());
 });
+
+<?php if (!$isRegularOp): ?>
+(function() {
+    var lhSchedulesCache = [];
+    var lhIsAdmin = <?= $isAdmin ? 'true' : 'false' ?>;
+
+    function escHtml(str) {
+        return String(str === null || str === undefined ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function fmtDmy(ymd) {
+        if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '-';
+        var p = ymd.split('-');
+        return p[2] + '/' + p[1] + '/' + p[0];
+    }
+
+    function fmtRange(s, e) {
+        var ds = fmtDmy(s), de = fmtDmy(e);
+        return ds === de ? ds : (ds + ' - ' + de);
+    }
+
+    function fmtDateTime(dt) {
+        if (!dt) return '-';
+        var m = String(dt).match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+        if (!m) return dt;
+        return m[3] + '/' + m[2] + '/' + m[1] + (m[4] ? (' ' + m[4] + ':' + m[5]) : '');
+    }
+
+    function showLhAlert(type, msg) {
+        var $al = $('#lh-modal-alert');
+        $al.removeClass('d-none alert-success alert-danger alert-warning alert-info')
+           .addClass('alert-' + type)
+           .html(escHtml(msg));
+    }
+
+    function hideLhAlert() {
+        $('#lh-modal-alert').addClass('d-none').empty();
+    }
+
+    function resetLhForm() {
+        $('#lh-id').val('');
+        $('#lh-start-date').val('');
+        $('#lh-end-date').val('');
+        $('#lh-form-title').html('<i class="fas fa-plus-circle me-1"></i>Tambah Jadwal Libur Panjang');
+        $('#lh-btn-submit').html('<i class="fas fa-save me-1"></i>Simpan Jadwal');
+        $('#lh-btn-cancel-edit').addClass('d-none');
+    }
+
+    function renderStatusNote(summary) {
+        var $note = $('#long-holiday-status-note');
+        if (!$note.length) return;
+        var active = (summary && Array.isArray(summary.active)) ? summary.active : [];
+        var upcoming = summary ? summary.upcoming : null;
+        var html = '';
+
+        if (active.length > 0) {
+            active.forEach(function(item) {
+                var setter = item.updated_by_empid || item.created_by_empid || '-';
+                html += '<div class="text-primary fw-semibold" style="font-size: 0.76rem; line-height: 1.35;">'
+                    + '<i class="fas fa-calendar-check me-1"></i>Libur Panjang aktif: '
+                    + escHtml(fmtRange(item.start_date, item.end_date))
+                    + ' (Disetting oleh: <strong>' + escHtml(setter) + '</strong>)</div>';
+            });
+        } else if (upcoming) {
+            var upSetter = upcoming.updated_by_empid || upcoming.created_by_empid || '-';
+            html = '<div class="text-secondary" style="font-size: 0.76rem; line-height: 1.35;">'
+                + '<i class="fas fa-calendar-alt text-primary me-1"></i>Jadwal Libur Panjang: '
+                + escHtml(fmtRange(upcoming.start_date, upcoming.end_date))
+                + ' (Disetting oleh: <strong>' + escHtml(upSetter) + '</strong>)</div>';
+        }
+        $note.html(html);
+    }
+
+    function renderLhTable(schedules) {
+        lhSchedulesCache = Array.isArray(schedules) ? schedules : [];
+        var $tbody = $('#lh-table-body');
+        $('#lh-total-label').text(lhSchedulesCache.length + ' Jadwal Tersimpan');
+
+        if (lhSchedulesCache.length > 0) {
+            $('#lh-btn-count').text(lhSchedulesCache.length).removeClass('d-none');
+        } else {
+            $('#lh-btn-count').text('0').addClass('d-none');
+        }
+
+        if (lhSchedulesCache.length === 0) {
+            $tbody.html('<tr><td colspan="5" class="text-center text-muted py-3">Belum ada jadwal Libur Panjang yang diatur.</td></tr>');
+            return;
+        }
+
+        var rowsHtml = '';
+        lhSchedulesCache.forEach(function(row, idx) {
+            var stateBadge = '';
+            if (row.state === 'active') {
+                stateBadge = '<span class="badge bg-primary ms-1">Sedang Berjalan</span>';
+            } else if (row.state === 'upcoming') {
+                stateBadge = '<span class="badge bg-info text-dark ms-1">Akan Datang</span>';
+            } else {
+                stateBadge = '<span class="badge bg-secondary ms-1">Selesai</span>';
+            }
+
+            var appCount = parseInt(row.approved_count || 0, 10);
+            var appBadge = appCount > 0
+                ? '<div class="mt-1"><span class="badge bg-success-subtle text-success border border-success-subtle">'
+                    + '<i class="fas fa-lock me-1"></i>' + appCount + ' data sudah di-Approve</span></div>'
+                : '';
+
+            var creatorLine = '<div><strong>' + escHtml(row.created_by_empid || '-') + '</strong>'
+                + (row.created_by_name ? (' - ' + escHtml(row.created_by_name)) : '') + '</div>'
+                + '<div class="text-muted" style="font-size: 0.72rem;">Dibuat: ' + escHtml(fmtDateTime(row.created_at)) + '</div>';
+
+            var editorLine = '';
+            if (row.updated_by_empid && (row.updated_by_empid !== row.created_by_empid || (row.updated_at && row.updated_at !== row.created_at))) {
+                editorLine = '<div class="text-muted mt-1" style="font-size: 0.72rem;">Diubah: <strong>'
+                    + escHtml(row.updated_by_empid) + '</strong> (' + escHtml(fmtDateTime(row.updated_at)) + ')</div>';
+            }
+
+            rowsHtml += '<tr>'
+                + '<td class="text-center fw-bold">' + (idx + 1) + '</td>'
+                + '<td><div class="fw-bold text-dark">' + escHtml(fmtRange(row.start_date, row.end_date)) + stateBadge + '</div>' + appBadge + '</td>'
+                + '<td class="text-center"><span class="badge bg-light text-dark border">' + escHtml(row.note || 'Hari libur') + '</span></td>'
+                + '<td>' + creatorLine + editorLine + '</td>'
+                + '<td class="text-center">'
+                + '<div class="btn-group btn-group-sm">'
+                + '<button type="button" class="btn btn-outline-primary btn-lh-edit" data-id="' + row.id + '" title="Edit Jadwal"><i class="fas fa-edit"></i></button>'
+                + '<button type="button" class="btn btn-outline-danger btn-lh-delete" data-id="' + row.id + '" title="Hapus Jadwal"><i class="fas fa-trash"></i></button>'
+                + '</div></td></tr>';
+        });
+
+        $tbody.html(rowsHtml);
+    }
+
+    function getCsrfData() {
+        var csrfInput = $('#form-action input[name="<?= csrf_token() ?>"]');
+        if (csrfInput.length) {
+            var obj = {};
+            obj[csrfInput.attr('name')] = csrfInput.val();
+            return obj;
+        }
+        return {};
+    }
+
+    function loadLongHolidays() {
+        $.getJSON("<?= base_url('long-holiday/list') ?>")
+            .done(function(res) {
+                if (res && res.status === 'success') {
+                    lhIsAdmin = !!res.is_admin;
+                    renderStatusNote(res.summary);
+                    renderLhTable(res.schedules);
+                }
+            })
+            .fail(function() {
+                $('#lh-table-body').html('<tr><td colspan="5" class="text-center text-danger py-3">Gagal memuat jadwal Libur Panjang.</td></tr>');
+            });
+    }
+
+    $('#modalLiburPanjang').on('show.bs.modal', function() {
+        hideLhAlert();
+        loadLongHolidays();
+    });
+
+    $('#lh-btn-cancel-edit').on('click', function() {
+        hideLhAlert();
+        resetLhForm();
+    });
+
+    $('#lh-start-date').on('change', function() {
+        var sv = $(this).val();
+        if (sv && (!$('#lh-end-date').val() || $('#lh-end-date').val() < sv)) {
+            $('#lh-end-date').val(sv);
+        }
+    });
+
+    $('#form-long-holiday').on('submit', function(e) {
+        e.preventDefault();
+        hideLhAlert();
+
+        var id = $('#lh-id').val();
+        var startDate = $('#lh-start-date').val();
+        var endDate = $('#lh-end-date').val();
+
+        if (!startDate || !endDate) {
+            showLhAlert('danger', 'Tanggal Mulai dan Tanggal Selesai wajib diisi.');
+            return;
+        }
+        if (startDate > endDate) {
+            showLhAlert('danger', 'Tanggal Mulai tidak boleh lebih besar dari Tanggal Selesai.');
+            return;
+        }
+
+        var $btn = $('#lh-btn-submit');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i>Menyimpan...');
+
+        var payload = $.extend(getCsrfData(), {
+            id: id,
+            start_date: startDate,
+            end_date: endDate
+        });
+
+        $.post("<?= base_url('long-holiday/save') ?>", payload, function(res) {
+            if (res && res.status === 'success') {
+                lhIsAdmin = !!res.is_admin;
+                showLhAlert('success', res.message || 'Jadwal Libur Panjang berhasil disimpan.');
+                resetLhForm();
+                renderStatusNote(res.summary);
+                renderLhTable(res.schedules);
+            } else {
+                showLhAlert('danger', (res && res.message) ? res.message : 'Gagal menyimpan jadwal.');
+            }
+        }, 'json').fail(function(xhr) {
+            var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Terjadi kesalahan saat menyimpan jadwal.';
+            showLhAlert('danger', msg);
+        }).always(function() {
+            $btn.prop('disabled', false).html(origHtml);
+        });
+    });
+
+    $(document).on('click', '.btn-lh-edit', function() {
+        var id = parseInt($(this).data('id'), 10);
+        var item = lhSchedulesCache.find(function(x) { return parseInt(x.id, 10) === id; });
+        if (!item) return;
+
+        hideLhAlert();
+        $('#lh-id').val(item.id);
+        $('#lh-start-date').val(item.start_date);
+        $('#lh-end-date').val(item.end_date);
+        $('#lh-form-title').html('<i class="fas fa-edit me-1"></i>Edit Jadwal Libur Panjang (' + escHtml(fmtRange(item.start_date, item.end_date)) + ')');
+        $('#lh-btn-submit').html('<i class="fas fa-save me-1"></i>Update Jadwal');
+        $('#lh-btn-cancel-edit').removeClass('d-none');
+    });
+
+    $(document).on('click', '.btn-lh-delete', function() {
+        var id = parseInt($(this).data('id'), 10);
+        var item = lhSchedulesCache.find(function(x) { return parseInt(x.id, 10) === id; });
+        if (!item) return;
+
+        var appCount = parseInt(item.approved_count || 0, 10);
+        var confirmMsg = 'Hapus jadwal Libur Panjang ' + fmtRange(item.start_date, item.end_date) + '?\n'
+            + 'Data auto-libur yang masih Pending/Reject akan ikut terhapus (data input sungguhan tetap aman).';
+
+        if (appCount > 0) {
+            if (lhIsAdmin) {
+                confirmMsg += '\n\nPERHATIAN (ADMIN): Terdapat ' + appCount + ' data auto-libur yang sudah di-Approve dan AKAN IKUT TERHAPUS.';
+            } else {
+                confirmMsg += '\n\nCATATAN: Terdapat ' + appCount + ' data auto-libur yang sudah di-Approve dan TIDAK akan terhapus (hanya Admin yang dapat menghapus data sudah di-Approve).';
+            }
+        }
+
+        if (!confirm(confirmMsg)) {
+            return;
+        }
+
+        hideLhAlert();
+        $.post("<?= base_url('long-holiday/delete/') ?>" + id, getCsrfData(), function(res) {
+            if (res && res.status === 'success') {
+                lhIsAdmin = !!res.is_admin;
+                showLhAlert('success', res.message || 'Jadwal Libur Panjang berhasil dihapus.');
+                if (parseInt($('#lh-id').val(), 10) === id) {
+                    resetLhForm();
+                }
+                renderStatusNote(res.summary);
+                renderLhTable(res.schedules);
+            } else {
+                showLhAlert('danger', (res && res.message) ? res.message : 'Gagal menghapus jadwal.');
+            }
+        }, 'json').fail(function(xhr) {
+            var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Terjadi kesalahan saat menghapus jadwal.';
+            showLhAlert('danger', msg);
+        });
+    });
+
+    $(document).ready(function() {
+        $('#modalLiburPanjang').appendTo('body');
+        loadLongHolidays();
+    });
+})();
+<?php endif; ?>
 </script>
 <?= $this->endSection(); ?>

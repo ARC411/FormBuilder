@@ -5,10 +5,14 @@ $pwaSession = \Config\Services::session();
 $pwaIsAdmin = ! empty($pwaSession->get('empid')) && ! empty($pwaSession->get('isadmin'));
 ?>
 <style>
-  #pwaInstallModal,
-  #pwaCertModal {
+  .modal {
     z-index: 100050;
   }
+  #pwaInstallModal,
+  #pwaCertModal {
+    z-index: 100055;
+  }
+  .modal-backdrop,
   .modal-backdrop.show {
     z-index: 100040;
   }

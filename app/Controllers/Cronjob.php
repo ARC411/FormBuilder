@@ -17,6 +17,12 @@ class Cronjob extends BaseController
         date_default_timezone_set('Asia/Jakarta');
         helper('workdate');
 
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Cronjob::closeWeeklyData syncDueHolidays error: ' . $e->getMessage());
+        }
+
         $weeklyModel  = new WeeklyApprovalModel();
         $todayOp      = getOperationalTodayYmd();
         $targetPeriod = getMonthlyWeeklyPeriod($todayOp);
@@ -92,5 +98,21 @@ class Cronjob extends BaseController
 
         $email->setMessage($message);
         $email->send();
+    }
+
+    public function syncLongHoliday()
+    {
+        if (!is_cli()) {
+            return "Akses ditolak. Hanya untuk Cronjob.";
+        }
+
+        date_default_timezone_set('Asia/Jakarta');
+        helper('workdate');
+
+        $service = new \App\Libraries\LongHolidayService();
+        $res     = $service->syncDueHolidays();
+        $todayOp = getOperationalTodayYmd();
+
+        echo "Sync Libur Panjang ({$todayOp}): jadwal={$res['synced_schedules']}, inserted={$res['inserted']}, skipped={$res['skipped']}\n";
     }
 }

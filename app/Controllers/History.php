@@ -36,6 +36,11 @@ class History extends BaseController
     public function index(): string
     {
         error_reporting(0);
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'History::index syncDueHolidays error: ' . $e->getMessage());
+        }
         $data = ['title' => 'History | Startup Management'];
         return view('history', $data);
     }
@@ -454,6 +459,12 @@ class History extends BaseController
 
     public function exportExcel()
     {
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'History::exportExcel syncDueHolidays error: ' . $e->getMessage());
+        }
+
         $req = $this->request;
         $typeProcess = (string) $req->getGet('typeProcess');
         $process     = (string) $req->getGet('process');
@@ -512,6 +523,12 @@ class History extends BaseController
     {
         ini_set('memory_limit', '1024M');
         set_time_limit(300);
+
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'History::exportPDF syncDueHolidays error: ' . $e->getMessage());
+        }
 
         $req = $this->request;
         $typeProcess = (string) $req->getGet('typeProcess');

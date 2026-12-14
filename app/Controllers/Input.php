@@ -36,12 +36,24 @@ class Input extends BaseController
     public function index()
     {
         error_reporting(0); // Tambahkan ini agar halaman utama tidak dilabeli 500
-        $data = [
-            'title' => 'Input | Startup Management'
-        ];
         if(!$this->session->has('empid')){
             return redirect()->to(base_url()."login");
         }
+
+        $longHolidaySummary = ['today_op' => date('Y-m-d'), 'active' => [], 'upcoming' => null];
+        try {
+            $holidayService = new \App\Libraries\LongHolidayService();
+            $holidayService->syncDueHolidays();
+            $holidayModel = new \App\Models\LongHolidayModel();
+            $longHolidaySummary = $holidayModel->getActiveAndUpcomingSummary();
+        } catch (\Throwable $e) {
+            log_message('error', 'Input::index LongHoliday sync error: ' . $e->getMessage());
+        }
+
+        $data = [
+            'title'              => 'Input | Startup Management',
+            'longHolidaySummary' => $longHolidaySummary,
+        ];
         return view('input', $data);
     }
     
