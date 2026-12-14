@@ -14,6 +14,8 @@ $routes->get('/login', 'Auth::index');
 $routes->post('/login', 'Auth::login');
 $routes->get('/logout', 'Auth::logout');
 $routes->get('/forbidden', 'Auth::forbidden');
+$routes->get('/manifest.webmanifest', 'Pwa::manifest');
+$routes->get('/pwa/ca-cert', 'Pwa::caCert');
 $routes->get('auth/cek_role', 'Auth::cek_role');
 $routes->cli('cronjob/closeweeklydata', 'Cronjob::closeWeeklyData');
 

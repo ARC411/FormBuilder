@@ -100,6 +100,23 @@
     max-width: 240px;
     white-space: normal;
   }
+  .cms-navbar .cms-pwa-install-btn {
+    border: 1px solid #0d6efd;
+    color: #0d6efd;
+    background: #ffffff;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  }
+  .cms-navbar .cms-pwa-install-btn:hover {
+    background-color: #0d6efd;
+    color: #ffffff;
+    border-color: #0d6efd;
+  }
   @media all and (min-width: 992px) {
     .hover-dropdown .dropdown-menu {
       display: none;
@@ -116,10 +133,16 @@
     <a class="navbar-brand" href="<?= base_url(); ?>">
       Checksheet Management<br>System
     </a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
-      <span class="navbar-toggler-icon"></span>
-    </button>
-    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+    <div class="d-flex align-items-center gap-2 ms-auto order-lg-3">
+      <button type="button" id="btnPwaInstall" class="btn btn-sm cms-pwa-install-btn d-none align-items-center gap-1" title="Install aplikasi ke layar utama">
+        <i class="fas fa-download"></i>
+        <span>Install App</span>
+      </button>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse order-lg-2" id="navbarSupportedContent">
       <ul class="navbar-nav me-auto mb-2 mb-lg-0 align-items-lg-center">
         <?php
           $session = \Config\Services::session();
