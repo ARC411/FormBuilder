@@ -164,5 +164,19 @@ class Input extends BaseController
         }
     }
 
-    
+    public function serverDate()
+    {
+        if (!$this->session->has('empid')) {
+            return $this->response->setStatusCode(401)->setJSON(['error' => 'Unauthorized']);
+        }
+
+        return $this->response
+            ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+            ->setJSON([
+                'today'     => date('Y-m-d'),
+                'yesterday' => date('Y-m-d', strtotime('-1 day')),
+                'epoch_ms'  => time() * 1000,
+                'is_admin'  => (bool) $this->session->get('isadmin'),
+            ]);
+    }
 }

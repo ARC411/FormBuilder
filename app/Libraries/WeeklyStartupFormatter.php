@@ -212,6 +212,229 @@ class WeeklyStartupFormatter
     }
 
     /**
+     * Mempersiapkan array $displayRows dan metadata slot berdasarkan rentang tanggal bebas
+     * (History / Daily Startup), mendukung lintas bulan dengan pemisahan halaman otomatis per bulan
+     * saat mode export ($forExport = true).
+     *
+     * @param array       $rawRows      Baris mentah dari StartupModel::getAll()
+     * @param string      $dateStart    Y-m-d
+     * @param string      $dateEnd      Y-m-d
+     * @param string|null $viewFilePath Path absolut file view
+     * @param bool        $forExport    True untuk mode Excel/PDF (pad per bulan ke kelipatan 7)
+     * @param int         $maxDays      Batas maksimum hari kalender
+     * @return array{
+     *     display_rows: array,
+     *     slots: array,
+     *     rows_per_submission: int,
+     *     period_dates: string[],
+     *     target_days: int,
+     *     filled_days: int,
+     *     actual_submissions: int
+     * }
+     */
+    public static function prepareDateRange(
+        array $rawRows,
+        string $dateStart,
+        string $dateEnd,
+        ?string $viewFilePath = null,
+        bool $forExport = false,
+        int $maxDays = 93
+    ): array {
+        helper('workdate');
+
+        $periodDates = getDateRangeDates($dateStart, $dateEnd, $maxDays);
+        if (empty($periodDates)) {
+            return [
+                'display_rows'        => [],
+                'slots'               => [],
+                'rows_per_submission' => 1,
+                'period_dates'        => [],
+                'target_days'         => 0,
+                'filled_days'         => 0,
+                'actual_submissions'  => 0,
+            ];
+        }
+
+        $targetDays     = count($periodDates);
+        $allowedDateSet = array_flip($periodDates);
+        $todayOp        = getOperationalTodayYmd();
+
+        $viewStep   = self::detectViewStep($viewFilePath);
+        $noteParKey = self::detectNoteParKey($viewFilePath);
+
+        $submissions  = [];
+        $templateMeta = [
+            'device'       => '',
+            'process'      => '',
+            'machno'       => '',
+            'process_name' => '',
+            'device_name'  => '',
+            'docno'        => '',
+        ];
+
+        foreach ($rawRows as $idx => $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            if ($templateMeta['process'] === '') {
+                foreach ($templateMeta as $mk => $_) {
+                    if (!empty($row[$mk])) {
+                        $templateMeta[$mk] = (string) $row[$mk];
+                    }
+                }
+            }
+            $numKey = !empty($row['number']) ? ('num_' . $row['number']) : ('idx_' . $idx);
+            if (!isset($submissions[$numKey])) {
+                $submissions[$numKey] = [];
+            }
+            $submissions[$numKey][] = $row;
+        }
+
+        $maxObservedRows = 1;
+        foreach ($submissions as $subRows) {
+            $cnt = count($subRows);
+            if ($cnt > $maxObservedRows) {
+                $maxObservedRows = $cnt;
+            }
+        }
+        $rowsPerSubmission = max(1, $viewStep > 1 ? $viewStep : $maxObservedRows);
+
+        $subsByDate        = [];
+        $filledDatesMap    = [];
+        $actualSubmissions = 0;
+
+        foreach ($submissions as $subRows) {
+            usort($subRows, static function ($a, $b) {
+                return ((int)($a['par000'] ?? 1)) <=> ((int)($b['par000'] ?? 1));
+            });
+
+            $primary = $subRows[0];
+            $wDate   = getRecordWorkDate($primary, 'Y-m-d');
+            if ($wDate === '-' || !isset($allowedDateSet[$wDate])) {
+                continue;
+            }
+
+            while (count($subRows) < $rowsPerSubmission) {
+                $clone           = $primary;
+                $clone['par000'] = (string)(count($subRows) + 1);
+                $subRows[]       = $clone;
+            }
+            if (count($subRows) > $rowsPerSubmission) {
+                $subRows = array_slice($subRows, 0, $rowsPerSubmission);
+            }
+
+            foreach ($subRows as &$sr) {
+                $sr['_weekly_slot_type'] = 'actual';
+            }
+            unset($sr);
+
+            if (!isset($subsByDate[$wDate])) {
+                $subsByDate[$wDate] = [];
+            }
+            $subsByDate[$wDate][]   = $subRows;
+            $filledDatesMap[$wDate] = true;
+            $actualSubmissions++;
+        }
+
+        // Kelompokkan tanggal periode berdasarkan bulan (Y-m) secara berurutan
+        $monthGroups = [];
+        foreach ($periodDates as $d) {
+            $ym = substr($d, 0, 7);
+            if (!isset($monthGroups[$ym])) {
+                $monthGroups[$ym] = [];
+            }
+            $monthGroups[$ym][] = $d;
+        }
+
+        $slots       = [];
+        $displayRows = [];
+        $monthKeys   = array_keys($monthGroups);
+        $totalMonths = count($monthKeys);
+
+        foreach ($monthKeys as $mIdx => $ym) {
+            $monthSlots       = [];
+            $monthDisplayRows = [];
+
+            foreach ($monthGroups[$ym] as $d) {
+                if (!empty($subsByDate[$d])) {
+                    foreach ($subsByDate[$d] as $subRows) {
+                        $monthSlots[] = [
+                            'type'  => 'actual',
+                            'date'  => $d,
+                            'month' => $ym,
+                        ];
+                        foreach ($subRows as $sr) {
+                            $monthDisplayRows[] = $sr;
+                        }
+                    }
+                } else {
+                    $slotType = ($d < $todayOp) ? 'missing' : 'upcoming';
+                    $monthSlots[] = [
+                        'type'  => $slotType,
+                        'date'  => $d,
+                        'month' => $ym,
+                    ];
+                    $placeholderSub = self::buildPlaceholderSubmission(
+                        $slotType,
+                        $d,
+                        $rowsPerSubmission,
+                        $templateMeta,
+                        $noteParKey
+                    );
+                    foreach ($placeholderSub as $pr) {
+                        $monthDisplayRows[] = $pr;
+                    }
+                }
+            }
+
+            if ($forExport) {
+                $isLastMonth     = ($mIdx === $totalMonths - 1);
+                $lastDateInMonth = end($monthGroups[$ym]) ?: '';
+                $monthEndYmd     = date('Y-m-t', strtotime($ym . '-01'));
+                $isMonthEnded    = (!$isLastMonth || $lastDateInMonth === $monthEndYmd);
+                $monthSlotCount  = count($monthSlots);
+                $padNeeded       = ($monthSlotCount === 0) ? 7 : ((7 - ($monthSlotCount % 7)) % 7);
+                $padType         = $isMonthEnded ? 'dash_pad' : 'empty_pad';
+
+                for ($p = 0; $p < $padNeeded; $p++) {
+                    $monthSlots[] = [
+                        'type'  => $padType,
+                        'date'  => '',
+                        'month' => $ym,
+                    ];
+                    $padSub = self::buildPlaceholderSubmission(
+                        $padType,
+                        self::SENTINEL_EMPTY_DATE,
+                        $rowsPerSubmission,
+                        $templateMeta,
+                        null
+                    );
+                    foreach ($padSub as $pr) {
+                        $monthDisplayRows[] = $pr;
+                    }
+                }
+            }
+
+            foreach ($monthSlots as $ms) {
+                $slots[] = $ms;
+            }
+            foreach ($monthDisplayRows as $mdr) {
+                $displayRows[] = $mdr;
+            }
+        }
+
+        return [
+            'display_rows'        => $displayRows,
+            'slots'               => $slots,
+            'rows_per_submission' => $rowsPerSubmission,
+            'period_dates'        => $periodDates,
+            'target_days'         => $targetDays,
+            'filled_days'         => count($filledDatesMap),
+            'actual_submissions'  => $actualSubmissions,
+        ];
+    }
+
+    /**
      * Post-processing HTML tabel hasil render template startup agar:
      * - Kolom/baris 'missing' pasti memiliki Note "Tidak terinput", Judgment "-", dan tanpa centang palsu.
      * - Kolom/baris 'upcoming' memiliki tanggal + "-", Note "-", Judgment "-".

@@ -154,6 +154,7 @@ class History extends BaseController
         string $machno = '',
         int $weeklyId = 0
     ): array {
+        $isWeeklyExport = ($weeklyId > 0);
         $alldata = [];
         if ($typeProcess === 'production') {
             if ($weeklyId > 0) {
@@ -424,18 +425,35 @@ class History extends BaseController
 
         $wsfSlots      = [];
         $wsfRowsPerSub = 1;
-        if ($typeProcess === 'startup' && $weeklyId > 0 && !empty($weeklyInfo['period_start']) && !empty($weeklyInfo['period_end'])) {
+        if ($typeProcess === 'startup') {
             $viewFilePath = APPPATH . 'Views/layout/' . $device . '/history/' . $typeProcess . '/' . $process . '.php';
-            $formatted    = \App\Libraries\WeeklyStartupFormatter::prepare(
-                $alldata,
-                $weeklyInfo['period_start'],
-                $weeklyInfo['period_end'],
-                $viewFilePath,
-                true
-            );
-            $alldata       = $formatted['display_rows'];
-            $wsfSlots      = $formatted['slots'];
-            $wsfRowsPerSub = $formatted['rows_per_submission'];
+            if ($isWeeklyExport && !empty($weeklyInfo['period_start']) && !empty($weeklyInfo['period_end'])) {
+                $formatted = \App\Libraries\WeeklyStartupFormatter::prepare(
+                    $alldata,
+                    $weeklyInfo['period_start'],
+                    $weeklyInfo['period_end'],
+                    $viewFilePath,
+                    true
+                );
+                $alldata       = $formatted['display_rows'];
+                $wsfSlots      = $formatted['slots'];
+                $wsfRowsPerSub = $formatted['rows_per_submission'];
+            } else {
+                $tsStart = !empty($dateStart) ? strtotime($dateStart) : false;
+                $tsEnd   = !empty($dateEnd) ? strtotime($dateEnd) : false;
+                if ($tsStart && $tsEnd && $tsEnd >= $tsStart) {
+                    $formatted = \App\Libraries\WeeklyStartupFormatter::prepareDateRange(
+                        $alldata,
+                        date('Y-m-d', $tsStart),
+                        date('Y-m-d', $tsEnd),
+                        $viewFilePath,
+                        true
+                    );
+                    $alldata       = $formatted['display_rows'];
+                    $wsfSlots      = $formatted['slots'];
+                    $wsfRowsPerSub = $formatted['rows_per_submission'];
+                }
+            }
         }
 
         return compact(

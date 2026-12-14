@@ -234,25 +234,67 @@ class Startup extends BaseController
         }
 
         $processStr = $this->request->getGet('process');
-        $deviceStr = $this->request->getGet('device');
+        $deviceStr  = $this->request->getGet('device');
+        $dateStart  = $this->request->getGet('dateStart') ?? date('Y-m-d', strtotime('-1 month'));
+        $dateEnd    = $this->request->getGet('dateEnd') ?? date('Y-m-d');
+        $model      = (string) ($this->request->getGet('model') ?? '');
+        $lotno      = (string) ($this->request->getGet('lotno') ?? '');
+        $machno     = (string) ($this->request->getGet('machno') ?? '');
+
+        $rawAlldata = $this->StartupModel->getAll(
+            $dateStart,
+            $dateEnd,
+            $deviceStr,
+            $processStr,
+            $model,
+            $lotno,
+            $machno
+        );
+
+        $folder        = $this->getFolderType($processStr);
+        $wsfSlots      = [];
+        $wsfRowsPerSub = 1;
+        $displayRows   = $rawAlldata;
+
+        if ($folder === 'startup' && trim($model) === '' && trim($lotno) === '') {
+            $tsStart = strtotime((string) $dateStart);
+            $tsEnd   = strtotime((string) $dateEnd);
+            if ($tsStart && $tsEnd && $tsEnd >= $tsStart) {
+                $startYmd = date('Y-m-d', $tsStart);
+                $endYmd   = date('Y-m-d', $tsEnd);
+                $diffDays = (int) floor((strtotime($endYmd) - strtotime($startYmd)) / 86400) + 1;
+
+                if ($diffDays <= 93) {
+                    $viewFilePath = APPPATH . 'Views/layout/' . $deviceStr . '/history/' . $folder . '/' . $processStr . '.php';
+                    $formatted    = \App\Libraries\WeeklyStartupFormatter::prepareDateRange(
+                        $rawAlldata,
+                        $startYmd,
+                        $endYmd,
+                        $viewFilePath,
+                        false
+                    );
+                    $displayRows   = $formatted['display_rows'];
+                    $wsfSlots      = $formatted['slots'];
+                    $wsfRowsPerSub = (int) ($formatted['rows_per_submission'] ?? 1);
+                }
+            }
+        }
 
         $data = [
-            'title' => 'History | Startup Management',
-            'alldata' => $this->StartupModel->getAll(
-                $this->request->getGet('dateStart') ?? date('Y-m-d', strtotime('-1 month')), 
-                $this->request->getGet('dateEnd') ?? date('Y-m-d'), 
-                $deviceStr, 
-                $processStr, 
-                $this->request->getGet('model') ?? '', 
-                $this->request->getGet('lotno') ?? '', 
-                $this->request->getGet('machno') ?? ''
-            )
+            'title'   => 'History | Startup Management',
+            'alldata' => $displayRows,
         ];
 
-        $folder = $this->getFolderType($processStr);
-
         try {
-            return view("/layout/".$deviceStr."/history/".$folder."/".$processStr, $data);
+            $html = view("/layout/" . $deviceStr . "/history/" . $folder . "/" . $processStr, $data);
+            if (!empty($wsfSlots)) {
+                $html = \App\Libraries\WeeklyStartupFormatter::postProcessHtml(
+                    $html,
+                    $wsfSlots,
+                    $wsfRowsPerSub
+                );
+            }
+            return $html;
         } catch (\CodeIgniter\View\Exceptions\ViewException $e) {
             return "<div class='alert alert-danger'>Maaf, tampilan history untuk proses " . $processStr . " belum tersedia (File tidak ditemukan).</div>";
         }
@@ -302,27 +344,14 @@ class Startup extends BaseController
             helper('workdate');
             $shiftVal = getAutoShift();
         }
-        $inputDate = trim((string)$this->request->getVar('date'));
-        if (!$isEdit && $this->isRegularOperator()) {
-            $inputDate = date('Y-m-d');
-        }
 
-        // === LOGIKA ROLLBACK REALTIME ===
-        // Selalu gunakan jam aktual (H:i:s) sesuai tanggal input untuk seluruh shift
-        $customCreatedAt = null;
-        if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
-            if ($inputDate < date('Y-m-d') && $shiftVal === 'C' && (int)date('H') < 7) {
-                $customCreatedAt = $inputDate . ' 23:30:00';
-            } else {
-                $customCreatedAt = $inputDate . ' ' . date('H:i:s');
-            }
-        }
-
-                $redirectUrl = $isEdit ? base_url('startup') : base_url('input');
+        $isAdmin = (bool) $this->session->get('isadmin');
         $existingRow = $isEdit ? ($this->StartupModel->getByNumber($number)[0] ?? null) : null;
-        $isRegOpEdit = $isEdit && $this->isRegularOperator();
+        $isEditMode = $isEdit && !empty($existingRow);
+        $redirectUrl = $isEditMode ? base_url('startup') : base_url('input');
+        $isRegOpEdit = $isEditMode && $this->isRegularOperator();
 
-        if ($isEdit && $existingRow) {
+        if ($isEditMode) {
             if ($isRegOpEdit) {
                 // Operator tidak boleh mengubah header transaksi saat edit
                 $modelVal     = (string)($existingRow['model'] ?? $this->request->getVar('model-txt'));
@@ -336,27 +365,61 @@ class Startup extends BaseController
                 $origCreated  = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
                 $workDate     = !empty($existingRow['work_date']) ? $existingRow['work_date'] : calculateWorkDate($origCreated, $shiftVal);
             } else {
-                // Non-Operator boleh mengubah header transaksi termasuk Date & Shift
+                // Non-Operator boleh mengubah header transaksi (Date hanya bisa diubah oleh Admin)
                 $modelVal  = (string)$this->request->getVar('model-txt');
                 $lotnoVal  = (string)$this->request->getVar('lotno-txt');
                 $machnoVal = (string)$this->request->getVar('machno-txt');
                 $empidVal  = (string)$this->request->getVar('empid-txt');
                 $groupVal  = (string)$this->request->getVar('group-txt');
-                $origTime  = !empty($existingRow['created_at']) ? date('H:i:s', strtotime($existingRow['created_at'])) : date('H:i:s');
-                if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
-                    $rowCreatedAt = $inputDate . ' ' . $origTime;
+
+                $origCreated   = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                $origShiftNorm = strtoupper(trim((string)($existingRow['shift'] ?? '')));
+                if ($origShiftNorm === '3') $origShiftNorm = 'C';
+
+                if ($isAdmin) {
+                    $dateCheck = validateInputChecksheetDate($this->request->getVar('date'), true);
+                    if (!$dateCheck['valid']) {
+                        session()->setFlashdata('message', $dateCheck['error']);
+                        return redirect()->to(base_url('startup/edit/' . $number));
+                    }
+                    $origDate = date('Y-m-d', strtotime($origCreated));
+                    $origTime = date('H:i:s', strtotime($origCreated));
+                    if ($dateCheck['date'] !== $origDate) {
+                        $rowCreatedAt = $dateCheck['date'] . ' ' . $origTime;
+                        $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
+                    } else {
+                        $rowCreatedAt = null;
+                        $workDate     = ($shiftVal !== $origShiftNorm || empty($existingRow['work_date']))
+                            ? calculateWorkDate($origCreated, $shiftVal)
+                            : $existingRow['work_date'];
+                    }
                 } else {
-                    $rowCreatedAt = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                    // Non-Admin tidak boleh mengubah Date di halaman Edit (Option B)
+                    $rowCreatedAt = null;
+                    $workDate     = ($shiftVal !== $origShiftNorm || empty($existingRow['work_date']))
+                        ? calculateWorkDate($origCreated, $shiftVal)
+                        : $existingRow['work_date'];
                 }
-                $workDate = calculateWorkDate($rowCreatedAt, $shiftVal);
             }
         } else {
+            $dateCheck = validateInputChecksheetDate($this->request->getVar('date'), $isAdmin);
+            if (!$dateCheck['valid']) {
+                session()->setFlashdata('message', $dateCheck['error']);
+                return redirect()->to(base_url('input'));
+            }
+            $inputDate = $dateCheck['date'];
+            if ($inputDate < date('Y-m-d') && $shiftVal === 'C' && (int)date('H') < 7) {
+                $customCreatedAt = $inputDate . ' 23:30:00';
+            } else {
+                $customCreatedAt = $inputDate . ' ' . date('H:i:s');
+            }
+
             $modelVal     = (string)$this->request->getVar('model-txt');
             $lotnoVal     = (string)$this->request->getVar('lotno-txt');
             $machnoVal    = (string)$this->request->getVar('machno-txt');
             $empidVal     = (string)$this->request->getVar('empid-txt');
             $groupVal     = (string)$this->request->getVar('group-txt');
-            $rowCreatedAt = ($customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
+            $rowCreatedAt = $customCreatedAt;
             $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
 
             try {

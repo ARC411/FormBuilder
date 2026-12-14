@@ -56,7 +56,10 @@ if (!function_exists('getRecordWorkDate')) {
         }
 
         $shift = strtoupper(trim((string)($record['shift'] ?? '')));
-        $createdAt = trim((string)($record['created_at'] ?? ''));
+        $actualCreated = trim((string)($record['created_at_actual'] ?? ''));
+        $createdAt = ($actualCreated !== '' && $actualCreated !== '-')
+            ? $actualCreated
+            : trim((string)($record['created_at'] ?? ''));
         $workDate = trim((string)($record['work_date'] ?? ''));
 
         // Jika Shift C dini hari (< 07:00 / s/d 06:59:59) dan work_date belum mundur ke H-1 (masih NULL atau sama dengan tanggal created_at)
@@ -292,6 +295,40 @@ if (!function_exists('getWeeklyPeriodDates')) {
     }
 }
 
+if (!function_exists('getDateRangeDates')) {
+    /**
+     * Mengembalikan seluruh daftar tanggal kalender (Y-m-d) dari dateStart s/d dateEnd inklusif
+     * (dapat lintas bulan dan lebih dari 7 hari, dibatasi maksimal $maxDays untuk keamanan).
+     *
+     * @param string $dateStart Y-m-d (atau datetime valid)
+     * @param string $dateEnd   Y-m-d (atau datetime valid)
+     * @param int    $maxDays   Batas maksimum hari (default 93)
+     * @return string[]
+     */
+    function getDateRangeDates(string $dateStart, string $dateEnd, int $maxDays = 93): array
+    {
+        $rawStartTs = strtotime($dateStart);
+        $rawEndTs   = strtotime($dateEnd);
+        if (!$rawStartTs || !$rawEndTs) {
+            return [];
+        }
+
+        $tsStart = strtotime(date('Y-m-d', $rawStartTs));
+        $tsEnd   = strtotime(date('Y-m-d', $rawEndTs));
+        if (!$tsStart || !$tsEnd || $tsEnd < $tsStart) {
+            return [];
+        }
+
+        $dates = [];
+        $cur = $tsStart;
+        while ($cur <= $tsEnd && count($dates) < $maxDays) {
+            $dates[] = date('Y-m-d', $cur);
+            $cur = strtotime('+1 day', $cur);
+        }
+        return $dates;
+    }
+}
+
 if (!function_exists('getPeriodDayCount')) {
     /**
      * Jumlah hari operasional target dalam 1 periode mingguan (1..7 hari).
@@ -371,5 +408,73 @@ if (!function_exists('formatWeeklyPeriodOpenTime')) {
             return '-';
         }
         return date('d M Y 07:00', $closeTs) . ' WIB';
+    }
+}
+
+if (!function_exists('validateInputChecksheetDate')) {
+    /**
+     * Validasi tanggal header checksheet berdasarkan jam server (Asia/Jakarta).
+     * - Admin (isAdmin = true): bebas memilih tanggal valid apa saja (maju atau mundur).
+     * - Non-Admin (semua user selain Admin): dibatasi strictly H-1 (kemarin) s/d hari ini.
+     *
+     * @return array{valid:bool, date:string, min:string, max:string, error:?string}
+     */
+    function validateInputChecksheetDate(?string $inputDate, bool $isAdmin = false): array
+    {
+        $today     = date('Y-m-d');
+        $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $raw       = trim((string) $inputDate);
+
+        if ($raw === '') {
+            $raw = $today;
+        }
+
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return [
+                'valid' => false,
+                'date'  => $today,
+                'min'   => $yesterday,
+                'max'   => $today,
+                'error' => 'GAGAL: Format atau nilai tanggal input tidak valid.',
+            ];
+        }
+
+        if ($isAdmin) {
+            return [
+                'valid' => true,
+                'date'  => $raw,
+                'min'   => $yesterday,
+                'max'   => $today,
+                'error' => null,
+            ];
+        }
+
+        if ($raw > $today) {
+            return [
+                'valid' => false,
+                'date'  => $today,
+                'min'   => $yesterday,
+                'max'   => $today,
+                'error' => 'GAGAL: Tanggal input tidak boleh diatur maju dari hari ini (' . date('d/m/Y', strtotime($today)) . ').',
+            ];
+        }
+
+        if ($raw < $yesterday) {
+            return [
+                'valid' => false,
+                'date'  => $today,
+                'min'   => $yesterday,
+                'max'   => $today,
+                'error' => 'GAGAL: Tanggal input hanya boleh mundur maksimal H-1 (' . date('d/m/Y', strtotime($yesterday)) . ') s/d hari ini (' . date('d/m/Y', strtotime($today)) . ').',
+            ];
+        }
+
+        return [
+            'valid' => true,
+            'date'  => $raw,
+            'min'   => $yesterday,
+            'max'   => $today,
+            'error' => null,
+        ];
     }
 }

@@ -337,34 +337,20 @@ class Foregoing extends BaseController
             $operatorName = trim((string)($this->session->get('name') ?? $this->session->get('username') ?? $this->session->get('empid') ?? ''));
         }
 
-        $nowHour = (int)date('H');
         $shiftVal = strtoupper(trim((string)$this->request->getVar('shift-txt')));
         if ($shiftVal === '3') $shiftVal = 'C';
         if (empty($shiftVal)) {
             helper('workdate');
             $shiftVal = getAutoShift();
         }
-        $inputDate = trim((string)$this->request->getVar('date'));
-        if (!$isEdit && $this->isRegularOperator()) {
-            $inputDate = date('Y-m-d');
-        }
-        $yesterday = date('Y-m-d', strtotime('-1 day'));
 
-
-        $customCreatedAt = null;
-        if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
-            if ($inputDate < date('Y-m-d') && $shiftVal === 'C' && (int)date('H') < 7) {
-                $customCreatedAt = $inputDate . ' 23:30:00';
-            } else {
-                $customCreatedAt = $inputDate . ' ' . date('H:i:s');
-            }
-        }
-
-                $redirectUrl = $isEdit ? base_url('foregoing') : base_url('input');
+        $isAdmin = (bool) $this->session->get('isadmin');
         $existingRow = $isEdit ? ($this->ForegoingModel->getByNumber($number)[0] ?? null) : null;
-        $isRegOpEdit = $isEdit && $this->isRegularOperator();
+        $isEditMode = $isEdit && !empty($existingRow);
+        $redirectUrl = $isEditMode ? base_url('foregoing') : base_url('input');
+        $isRegOpEdit = $isEditMode && $this->isRegularOperator();
 
-        if ($isEdit && $existingRow) {
+        if ($isEditMode) {
             if ($isRegOpEdit) {
                 // Operator tidak boleh mengubah header transaksi saat edit
                 $modelVal     = (string)($existingRow['model'] ?? $this->request->getVar('model-txt'));
@@ -378,27 +364,61 @@ class Foregoing extends BaseController
                 $origCreated  = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
                 $workDate     = !empty($existingRow['work_date']) ? $existingRow['work_date'] : calculateWorkDate($origCreated, $shiftVal);
             } else {
-                // Non-Operator boleh mengubah header transaksi termasuk Date & Shift
+                // Non-Operator boleh mengubah header transaksi (Date hanya bisa diubah oleh Admin)
                 $modelVal  = (string)$this->request->getVar('model-txt');
                 $lotnoVal  = (string)$this->request->getVar('lotno-txt');
                 $machnoVal = (string)$this->request->getVar('machno-txt');
                 $empidVal  = (string)$this->request->getVar('empid-txt');
                 $groupVal  = (string)$this->request->getVar('group-txt');
-                $origTime  = !empty($existingRow['created_at']) ? date('H:i:s', strtotime($existingRow['created_at'])) : date('H:i:s');
-                if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
-                    $rowCreatedAt = $inputDate . ' ' . $origTime;
+
+                $origCreated   = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                $origShiftNorm = strtoupper(trim((string)($existingRow['shift'] ?? '')));
+                if ($origShiftNorm === '3') $origShiftNorm = 'C';
+
+                if ($isAdmin) {
+                    $dateCheck = validateInputChecksheetDate($this->request->getVar('date'), true);
+                    if (!$dateCheck['valid']) {
+                        session()->setFlashdata('message', $dateCheck['error']);
+                        return redirect()->to(base_url('foregoing/edit/' . $number));
+                    }
+                    $origDate = date('Y-m-d', strtotime($origCreated));
+                    $origTime = date('H:i:s', strtotime($origCreated));
+                    if ($dateCheck['date'] !== $origDate) {
+                        $rowCreatedAt = $dateCheck['date'] . ' ' . $origTime;
+                        $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
+                    } else {
+                        $rowCreatedAt = null;
+                        $workDate     = ($shiftVal !== $origShiftNorm || empty($existingRow['work_date']))
+                            ? calculateWorkDate($origCreated, $shiftVal)
+                            : $existingRow['work_date'];
+                    }
                 } else {
-                    $rowCreatedAt = !empty($existingRow['created_at']) ? $existingRow['created_at'] : date('Y-m-d H:i:s');
+                    // Non-Admin tidak boleh mengubah Date di halaman Edit (Option B)
+                    $rowCreatedAt = null;
+                    $workDate     = ($shiftVal !== $origShiftNorm || empty($existingRow['work_date']))
+                        ? calculateWorkDate($origCreated, $shiftVal)
+                        : $existingRow['work_date'];
                 }
-                $workDate = calculateWorkDate($rowCreatedAt, $shiftVal);
             }
         } else {
+            $dateCheck = validateInputChecksheetDate($this->request->getVar('date'), $isAdmin);
+            if (!$dateCheck['valid']) {
+                session()->setFlashdata('message', $dateCheck['error']);
+                return redirect()->to(base_url('input'));
+            }
+            $inputDate = $dateCheck['date'];
+            if ($inputDate < date('Y-m-d') && $shiftVal === 'C' && (int)date('H') < 7) {
+                $customCreatedAt = $inputDate . ' 23:30:00';
+            } else {
+                $customCreatedAt = $inputDate . ' ' . date('H:i:s');
+            }
+
             $modelVal     = (string)$this->request->getVar('model-txt');
             $lotnoVal     = (string)$this->request->getVar('lotno-txt');
             $machnoVal    = (string)$this->request->getVar('machno-txt');
             $empidVal     = (string)$this->request->getVar('empid-txt');
             $groupVal     = (string)$this->request->getVar('group-txt');
-            $rowCreatedAt = ($customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
+            $rowCreatedAt = $customCreatedAt;
             $workDate     = calculateWorkDate($rowCreatedAt, $shiftVal);
         }
 

@@ -25,9 +25,10 @@
     $yesterday = date('Y-m-d', strtotime('-1 day'));
     $initialDate = $today;
     $autoShift = function_exists('getAutoShift') ? getAutoShift() : 'A';
+    $isAdmin = (bool) $session->get('isadmin');
     $isRegularOp = \App\Models\EmpModel::isOperatorPosition(
         (string) $session->get('positionid'),
-        (bool) $session->get('isadmin')
+        $isAdmin
     );
     $isEarlyShiftC = ((int) date('H') < 7);
   ?>
@@ -46,23 +47,25 @@
               <div class="mb-3 row">
                 <label for="date" class="col-sm-2 col-form-label">Date</label>
                 <div class="col-sm-6">
-                  <?php if ($isRegularOp): ?>
+                  <?php if ($isAdmin): ?>
+                    <input type="date" class="form-control font-weight-bold" id="date" name="date"
+                           value="<?= $initialDate ?>" required>
+                  <?php else: ?>
                     <input type="date" class="form-control font-weight-bold" id="date" name="date"
                            value="<?= $initialDate ?>"
-                           readonly style="background-color: #e9ecef; pointer-events: none;" required>
-                  <?php else: ?>
-                    <input type="date" class="form-control font-weight-bold" id="date" name="date" 
-                           value="<?= $initialDate ?>" 
-                           min="<?= $yesterday ?>" 
-                           max="<?= $today ?>" required>
+                           min="<?= $yesterday ?>"
+                           max="<?= $today ?>"
+                           data-min-date="<?= $yesterday ?>"
+                           data-max-date="<?= $today ?>"
+                           required>
                   <?php endif; ?>
                   <small class="form-text text-muted d-block mt-1">
                     <?php if ($isEarlyShiftC): ?>
-                      <i class="fas fa-info-circle text-primary"></i> Jam server saat ini dini hari (00:00&ndash;06:59). Untuk Shift C, biarkan tanggal hari ini &mdash; sistem otomatis mencatat ke tanggal operasional kemarin (<strong><?= date('d/m/Y', strtotime('-1 day')) ?></strong>).
-                    <?php elseif ($isRegularOp): ?>
-                      Tanggal mengikuti jam server secara otomatis.
+                      <i class="fas fa-info-circle text-primary"></i> Jam server saat ini dini hari (00:00&ndash;06:59). Untuk Shift C, biarkan tanggal hari ini &mdash; sistem otomatis mencatat ke tanggal operasional kemarin (<strong><?= date('d/m/Y', strtotime('-1 day')) ?></strong>).<?= !$isAdmin ? ' (Batas pilih tanggal: H-1 s/d hari ini, tidak bisa maju.)' : '' ?>
+                    <?php elseif ($isAdmin): ?>
+                      Mode Admin: tanggal input dapat diatur bebas (maju/mundur). Khusus input Shift C dini hari (00:00&ndash;06:59), gunakan tanggal hari ini agar otomatis masuk ke operasional H-1.
                     <?php else: ?>
-                      Khusus input Shift C dini hari (00:00&ndash;06:59), gunakan tanggal hari ini agar otomatis masuk ke operasional H-1.
+                      Batas tanggal: <strong><?= date('d/m/Y', strtotime('-1 day')) ?></strong> (H-1) s/d <strong><?= date('d/m/Y') ?></strong> (Hari ini) &mdash; tidak dapat diatur maju. Khusus Shift C dini hari (00:00&ndash;06:59), gunakan tanggal hari ini agar otomatis masuk ke operasional H-1.
                     <?php endif; ?>
                   </small>
                 </div>
@@ -278,9 +281,9 @@
           </div>
           <?php
             if (session()->getFlashdata('message')){
-              echo '<p id=msgsuccess class="invisible">' . session()->getFlashdata('message').'</p>';
+              echo '<p id="msgsuccess" class="invisible">' . esc(session()->getFlashdata('message')) . '</p>';
             }else{
-              echo '<p id=msgsuccess class="invisible">Kosong</p>';
+              echo '<p id="msgsuccess" class="invisible">Kosong</p>';
             }
           ?>
           <div id="standby-wrapper" class="card border-warning mb-3 shadow-sm" style="display: none; background: #fffdf5; border-radius: 6px;">
@@ -417,9 +420,124 @@
 </main>
 <script>
 var registeredMachinesMap = {};
+var IS_ADMIN_USER = <?= $isAdmin ? 'true' : 'false' ?>;
+var DATE_BOUNDS_STATE = {
+    min: "<?= $yesterday ?>",
+    max: "<?= $today ?>",
+    epochAtSyncMs: <?= time() * 1000 ?>,
+    perfAtSyncMs: (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0
+};
+
+function formatJakartaYmd(epochMs) {
+    var d = new Date(epochMs + (7 * 3600 * 1000));
+    var y = d.getUTCFullYear();
+    var m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    var day = String(d.getUTCDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+}
+
+function formatDmy(ymd) {
+    if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '-';
+    var p = ymd.split('-');
+    return p[2] + '/' + p[1] + '/' + p[0];
+}
+
+function getAllowedDateBounds() {
+    var nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+    var elapsed = Math.max(0, nowPerf - DATE_BOUNDS_STATE.perfAtSyncMs);
+    var curServerEpoch = DATE_BOUNDS_STATE.epochAtSyncMs + elapsed;
+    return {
+        min: formatJakartaYmd(curServerEpoch - (24 * 3600 * 1000)),
+        max: formatJakartaYmd(curServerEpoch)
+    };
+}
+
+function syncServerDateBounds(updateDefaultIfUnchanged) {
+    $.ajax({
+        url: "<?= base_url('input/server-date') ?>",
+        type: "GET",
+        dataType: "json",
+        cache: false
+    }).done(function(res) {
+        if (!res || !res.today || !res.yesterday) return;
+        var prevMax = DATE_BOUNDS_STATE.max;
+        DATE_BOUNDS_STATE.min = res.yesterday;
+        DATE_BOUNDS_STATE.max = res.today;
+        if (typeof res.epoch_ms === 'number' && res.epoch_ms > 0) {
+            DATE_BOUNDS_STATE.epochAtSyncMs = res.epoch_ms;
+            DATE_BOUNDS_STATE.perfAtSyncMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+        }
+        var $dateEl = $('#date');
+        if (!IS_ADMIN_USER && $dateEl.length) {
+            $dateEl.attr('min', res.yesterday).attr('max', res.today);
+            $dateEl.attr('data-min-date', res.yesterday).attr('data-max-date', res.today);
+            var curVal = $.trim($dateEl.val() || '');
+            if (updateDefaultIfUnchanged && curVal === prevMax && res.today !== prevMax) {
+                $dateEl.val(res.today);
+            } else if (curVal && (curVal > res.today || curVal < res.yesterday)) {
+                $dateEl.val(res.today);
+            }
+        }
+    });
+}
+
+function enforceInputDateBounds(showAlert) {
+    if (IS_ADMIN_USER) return true;
+    var $dateEl = $('#date');
+    if (!$dateEl.length) return true;
+
+    var bounds = getAllowedDateBounds();
+    $dateEl.attr('min', bounds.min).attr('max', bounds.max);
+    $dateEl.attr('data-min-date', bounds.min).attr('data-max-date', bounds.max);
+
+    var val = $.trim($dateEl.val() || '');
+    if (!val || !/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        $dateEl.val(bounds.max);
+        if (showAlert) {
+            alert('GAGAL: Tanggal input tidak valid. Tanggal dikembalikan ke hari ini (' + formatDmy(bounds.max) + ').');
+        }
+        return false;
+    }
+
+    if (val > bounds.max) {
+        $dateEl.val(bounds.max);
+        if (showAlert) {
+            alert('GAGAL: Tanggal input tidak boleh diatur maju dari hari ini (' + formatDmy(bounds.max) + ').\nTanggal dikembalikan ke hari ini.');
+        }
+        return false;
+    }
+
+    if (val < bounds.min) {
+        $dateEl.val(bounds.max);
+        if (showAlert) {
+            alert('GAGAL: Tanggal input hanya boleh mundur maksimal H-1 (' + formatDmy(bounds.min) + ') s/d hari ini (' + formatDmy(bounds.max) + ').\nTanggal dikembalikan ke hari ini.');
+        }
+        return false;
+    }
+
+    return true;
+}
 
 $(document).ready(function()
 {
+    $('#date').on('change blur', function() {
+        enforceInputDateBounds(true);
+    });
+    $('#form-action').on('submit', function(e) {
+        if (!enforceInputDateBounds(true)) {
+            e.preventDefault();
+            return false;
+        }
+    });
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden) syncServerDateBounds(true);
+    });
+    window.addEventListener('focus', function() {
+        syncServerDateBounds(true);
+    });
+    window.addEventListener('pageshow', function(e) {
+        if (e.persisted) syncServerDateBounds(true);
+    });
     $('#machno-txt').select2({
         placeholder: "-- Ketik atau Pilih Machine Number --",
         allowClear: true,
@@ -553,8 +671,9 @@ $(document).ready(function()
     $('#device-txt').change(updateDevice);
     updateDevice();
     $('#submit').hide();
-    if($('#msgsuccess').html()!="Kosong"){
-        alert($('#msgsuccess').html());
+    var flashMsg = $.trim($('#msgsuccess').text());
+    if(flashMsg && flashMsg !== "Kosong"){
+        alert(flashMsg);
     }
 
     $('#process-name-txt').change(fillDocType);
@@ -687,6 +806,11 @@ function applyDynamicModelStandards(stds, modelName) {
 }
 
 function checkSubmit() {
+    if (!enforceInputDateBounds(true)) {
+        $('#date').focus();
+        return false;
+    }
+
     var machno = $('#machno-txt').val();
     if (!machno || machno === "") {
         alert("GAGAL: Machine Number WAJIB dipilih atau diisi sebelum Submit!");

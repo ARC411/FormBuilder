@@ -312,10 +312,11 @@
     function convertDate() {
       const date = $('#daterange span').html().split(" - ");
       var map = { "January": 1, "February": 2, "March": 3, "April": 4, "May": 5, "June": 6, "July": 7, "August": 8, "September": 9, "October": 10, "November": 11, "December": 12 }
+      const pad2 = (v) => String(v).padStart(2, '0');
       const date0 = date[0]; const date1 = date[1];
       const splitDate0 = date0.split(" "); const splitDate1 = date1.split(" ");
-      const dateStart = splitDate0[2] + "-" + map[splitDate0[1]] + "-" + splitDate0[0];
-      const dateEnd = splitDate1[2] + "-" + map[splitDate1[1]] + "-" + splitDate1[0];
+      const dateStart = splitDate0[2] + "-" + pad2(map[splitDate0[1]]) + "-" + pad2(splitDate0[0]);
+      const dateEnd = splitDate1[2] + "-" + pad2(map[splitDate1[1]]) + "-" + pad2(splitDate1[0]);
       return { dateStart, dateEnd };
     }
 

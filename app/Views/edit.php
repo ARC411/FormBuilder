@@ -15,8 +15,10 @@
 
 <?php
   $session       = \Config\Services::session();
-  $isRegularOp   = !(bool)$session->get('isadmin') && (stripos((string)$session->get('positionid'), 'operator') !== false);
+  $isAdmin       = (bool)$session->get('isadmin');
+  $isRegularOp   = !$isAdmin && (stripos((string)$session->get('positionid'), 'operator') !== false);
   $canEditHeader = !$isRegularOp;
+  $canEditDate   = $isAdmin;
   $roAttr        = $canEditHeader ? '' : 'readonly';
   $editDateVal   = !empty($alldata[0]['created_at']) ? date('Y-m-d', strtotime($alldata[0]['created_at'])) : date('Y-m-d');
 ?>
@@ -52,10 +54,12 @@
             <div class="mb-3 row">
               <label class="col-sm-2 col-form-label">Date</label>
               <div class="col-sm-6">
-                <?php if ($canEditHeader): ?>
-                <input type="date" class="form-control font-weight-bold" id="date" name="date" value="<?= $editDateVal ?>" required>
+                <?php if ($canEditDate): ?>
+                <input type="date" class="form-control font-weight-bold" id="date" name="date" value="<?= esc($editDateVal) ?>" required>
+                <small class="form-text text-muted d-block mt-1">Mode Admin: tanggal dapat diubah bebas.</small>
                 <?php else: ?>
-                <input type="text" class="form-control" id="date" name="date" value="<?= $editDateVal ?>" readonly>
+                <input type="text" class="form-control" id="date" name="date" value="<?= esc($editDateVal) ?>" readonly tabindex="-1" style="background-color: #e9ecef; pointer-events: none;">
+                <small class="form-text text-muted d-block mt-1">Tanggal tidak dapat diubah pada halaman Edit (khusus Admin).</small>
                 <?php endif; ?>
               </div>
             </div>
@@ -263,9 +267,9 @@
           </div>
           <?php 
             if (session()->getFlashdata('message')){ 
-              echo '<p id=msgsuccess class="invisible">' . session()->getFlashdata('message').'</p>'; 
+              echo '<p id="msgsuccess" class="invisible">' . esc(session()->getFlashdata('message')) . '</p>'; 
             }else{ 
-              echo '<p id=msgsuccess class="invisible">Kosong</p>';
+              echo '<p id="msgsuccess" class="invisible">Kosong</p>';
             }
           ?>
 
