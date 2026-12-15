@@ -519,6 +519,7 @@ if (!function_exists('histBuildHorizontalHeaders')) {
             $colspan  = histCountLeaves($node, true);
             $subDepth = histGetSubtreeDepth($node, true);
             $rowspan  = max(1, ($maxDepth - $level) - ($subDepth - 1));
+            $startLeaf = count($headerLeaves);
 
             $headerDisplay = $node['nama_parameter'];
             if (!empty($node['standar_dinamis'])) {
@@ -526,10 +527,11 @@ if (!function_exists('histBuildHorizontalHeaders')) {
             }
 
             $headerRows[$level][] = [
-                'name'      => $headerDisplay,
-                'colspan'   => $colspan,
-                'rowspan'   => $rowspan,
-                'node_data' => $node
+                'name'       => $headerDisplay,
+                'colspan'    => $colspan,
+                'rowspan'    => $rowspan,
+                'start_leaf' => $startLeaf,
+                'node_data'  => $node
             ];
 
             if ($isHeaderLeaf) {
@@ -2094,46 +2096,49 @@ $histHandledSop = false;
         }
         ksort($headerRows);
 
-        // Deteksi baris matriks Foregoing (X, Y, Z, θ) & Nama Kolom Header Dinamis (Misal: "Pos")
-        $gridRowNames     = [];
-        $firstGridLeafIdx = null;
-        $hasSuffixCols    = false;
-        $gridHeaderLabel  = ($kategori_form === 'foregoing' || str_contains($process_code ?? '', '-f-')) ? 'Measure Die Bond Pos' : 'Sample / Label';
-
-        foreach ($headerLeaves as $hIdx => $hLeaf) {
-            if (!empty($hLeaf['children']) && !empty($hLeaf['children'][0]['posisi_grid'])) {
-                if ($firstGridLeafIdx === null) $firstGridLeafIdx = $hIdx;
-                foreach ($hLeaf['children'] as $gridChild) {
-                    if (!empty($gridChild['standar_nilai'])) {
-                        $gridHeaderLabel = $gridChild['standar_nilai'];
-                    }
-                    if (!empty($gridChild['posisi_grid']) && !in_array($gridChild['posisi_grid'], $gridRowNames)) {
-                        $gridRowNames[] = $gridChild['posisi_grid'];
-                    }
-                    if (!empty($gridChild['kolom_db']) && preg_match('/^par\d+[a-z]$/i', $gridChild['kolom_db'])) {
-                        $hasSuffixCols = true;
-                    }
-                }
-            }
-        }
+        // Analisa kolom Multi-Baris / Matriks (campuran 1-baris, label inline 1./2. & X./Y./r./s., dan kolom label kiri terpisah)
+        $defaultGridHdr   = ($kategori_form === 'foregoing' || str_contains($process_code ?? '', '-f-')) ? 'Measure Die Bond Pos' : 'Sample / Label';
+        $gridAnalysis     = \App\Libraries\GridBlockHelper::analyzeTable($headerLeaves, $defaultGridHdr);
+        $hasAnyGrid       = !empty($gridAnalysis['has_any_grid']);
+        $gridTotalRows    = max(1, (int)($gridAnalysis['total_rows'] ?? 1));
+        $colSpecs         = $gridAnalysis['col_specs'] ?? [];
+        $labelColsBefore  = $gridAnalysis['label_cols_before'] ?? [];
+        $gridRowNames     = $gridAnalysis['legacy_grid_rows'] ?? [];
+        $firstGridLeafIdx = $gridAnalysis['legacy_first_grid_idx'];
+        $hasSuffixCols    = !empty($gridAnalysis['has_suffix_cols']);
+        $maxSuffixRows    = max(1, (int)($gridAnalysis['max_suffix_rows'] ?? 1));
 
         $showFinishCols   = (!$useCustomMetaCols && !empty($show_finish_cols) && ($kategori_form === 'production'));
         $metaColCount     = ($kategori_form === 'production') ? ($showFinishCols ? 9 : 7) : (($kategori_form === 'startup_horizontal') ? 6 : 7);
         $extraTimeCols    = $showAutoTimeCols ? 2 : 0;
         $leftMetaTotal    = $useCustomMetaCols ? $customLeftSpan : ($metaColCount + $extraTimeCols);
         $rightMetaTotal   = $useCustomMetaCols ? $customRightSpan : 0;
-        $extraLabelCol    = !empty($gridRowNames) ? 1 : 0;
-        $totalTableCols   = $leftMetaTotal + $extraLabelCol + count($headerLeaves) + $rightMetaTotal;
-        $posColIdx1Based  = (!empty($gridRowNames) && $firstGridLeafIdx !== null) ? ($leftMetaTotal + $firstGridLeafIdx + 1) : 0;
-        $gridRowsDataAttr = !empty($gridRowNames) ? ' data-grid-rows="' . htmlspecialchars(json_encode($gridRowNames, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') . '" data-pos-col-idx="' . $posColIdx1Based . '"' : '';
+        $extraLabelCols   = \App\Libraries\GridBlockHelper::countExtraLabelCols($gridAnalysis);
+        $totalTableCols   = $leftMetaTotal + $extraLabelCols + count($headerLeaves) + $rightMetaTotal;
+
+        $dummyBlockTpl    = $hasAnyGrid
+            ? \App\Libraries\GridBlockHelper::buildDummyBlockTemplate($gridAnalysis, $leftMetaTotal, $rightMetaTotal)
+            : [];
+        $tableDataAttrs   = '';
+        if ($gridTotalRows > 1) {
+            $tableDataAttrs .= ' data-rows-per-entry="' . $gridTotalRows . '"';
+        }
+        if ($hasAnyGrid && !empty($dummyBlockTpl)) {
+            $tableDataAttrs .= ' data-block-template="' . htmlspecialchars(json_encode($dummyBlockTpl, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') . '"';
+        }
+        if (count($labelColsBefore) === 1 && !empty($gridRowNames) && $firstGridLeafIdx !== null) {
+            $posColIdx1Based = $leftMetaTotal + $firstGridLeafIdx + 1;
+            $tableDataAttrs .= ' data-grid-rows="' . htmlspecialchars(json_encode($gridRowNames, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') . '" data-pos-col-idx="' . $posColIdx1Based . '"';
+        }
         ?>
-        <table class="table table-bordered table-hover" id="table1"<?= $gridRowsDataAttr ?>>
+        <table class="table table-bordered table-hover" id="table1"<?= $tableDataAttrs ?>>
             <thead align="center">
                 <tr>
                     <th colspan="<?= $totalTableCols ?>" scope="col">
                         <?= strtoupper(esc($judul_proses ?? $process_code)) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
                     </th>
                 </tr>
+                <?php $emittedLabelCols = []; ?>
                 <?php foreach ($headerRows as $level => $row): ?>
                     <tr>
                         <?php if ($level === 0): ?>
@@ -2185,23 +2190,22 @@ $histHandledSop = false;
                         <?php endif; ?>
 
                         <?php
-                        $runningCol = 0;
-                        $labelInserted = false;
                         foreach ($row as $col):
-                            if (!empty($gridRowNames) && $level === 0 && !$labelInserted && $runningCol === $firstGridLeafIdx):
-                                $labelInserted = true;
+                            $sLeaf    = (int)($col['start_leaf'] ?? 0);
+                            $origSpan = (int)$col['colspan'];
+                            if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf])):
+                                $emittedLabelCols[$sLeaf] = true;
+                                $lblMeta = $labelColsBefore[$sLeaf];
                         ?>
-                                <th rowspan="<?= $headerMaxDepth ?>"><?= esc($gridHeaderLabel) ?></th>
+                                <th rowspan="<?= max(1, $headerMaxDepth - $level) ?>"><?= esc($lblMeta['header_label']) ?></th>
                         <?php
                             endif;
+                            $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan);
                         ?>
-                            <th colspan="<?= $col['colspan'] ?>" rowspan="<?= $col['rowspan'] ?>">
+                            <th colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>">
                                 <?= nl2br(esc($col['name'])) ?>
                             </th>
-                        <?php
-                            $runningCol += $col['colspan'];
-                        endforeach;
-                        ?>
+                        <?php endforeach; ?>
 
                         <?php if ($level === 0 && $useCustomMetaCols && !empty($customRightCols)): ?>
                             <?php foreach ($customRightCols as $crk): ?>
@@ -2214,12 +2218,22 @@ $histHandledSop = false;
 
             <tbody>
                 <?php if ($lenData === 0): ?>
-                    <tr>
-                        <?php for ($c = 0; $c < $totalTableCols; $c++): ?>
-                            <td align="center">-</td>
-                        <?php endfor; ?>
-                    </tr>
-                <?php elseif (empty($gridRowNames)): ?>
+                    <?php if ($hasAnyGrid && !empty($dummyBlockTpl)): ?>
+                        <?php foreach ($dummyBlockTpl as $tplCells): ?>
+                            <tr>
+                                <?php foreach ($tplCells as $tc): ?>
+                                    <td<?= ((int)$tc[1] > 1) ? ' rowspan="' . (int)$tc[1] . '"' : '' ?> align="center"><?= esc((string)$tc[2]) ?></td>
+                                <?php endforeach; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php else: ?>
+                        <tr>
+                            <?php for ($c = 0; $c < $totalTableCols; $c++): ?>
+                                <td align="center">-</td>
+                            <?php endfor; ?>
+                        </tr>
+                    <?php endif; ?>
+                <?php elseif (!$hasAnyGrid): ?>
                     <!-- BARIS TUNGGAL PER TRANSAKSI (PRODUCTION & STARTUP MENDATAR) -->
                     <?php for ($i = 0; $i < $lenData; $i++): ?>
                         <?php $row = $alldata[$i]; $rowMetaCtx = ['row_no' => $i + 1, 'day_lang' => $customDayLang, 'empty_dash' => true]; ?>
@@ -2337,21 +2351,35 @@ $histHandledSop = false;
                     <?php endfor; ?>
 
                 <?php else: ?>
-                    <!-- BARIS MATRIKS (FOREGOING / PRODUCTION MATRIKS 2D) -->
+                    <!-- BARIS MATRIKS / MULTI-BARIS CAMPURAN (FOREGOING / PRODUCTION / STARTUP MENDATAR) -->
                     <?php
-                    $gridCount = count($gridRowNames);
+                    $gridCount = $gridTotalRows;
                     $isSplitRowsInDb = ($hasSuffixCols && !isset($alldata[0]['par001a']) && !isset($alldata[0]['par013a']) && !isset($alldata[0]['par021a']));
-                    $step = $isSplitRowsInDb ? max(1, $gridCount) : 1;
+                    $step = $isSplitRowsInDb ? max(1, $maxSuffixRows) : 1;
                     $noUrut = 1;
+
+                    $matrixPeerMap = [];
+                    foreach ($headerLeaves as $hlPeer) {
+                        if (!empty($hlPeer['children']) && !empty($hlPeer['children'][0]['posisi_grid'])) {
+                            foreach ($hlPeer['children'] as $gcPeer) {
+                                $pCol = strtolower(trim((string)($gcPeer['kolom_db'] ?? '')));
+                                if ($pCol !== '' && ($gcPeer['tipe_input'] ?? '') !== 'auto_judgment' && ($gcPeer['tipe_input'] ?? '') !== 'header_only') {
+                                    $matrixPeerMap[$pCol] = $gcPeer;
+                                }
+                            }
+                        } else {
+                            $pCol = strtolower(trim((string)($hlPeer['kolom_db'] ?? '')));
+                            if ($pCol !== '' && ($hlPeer['tipe_input'] ?? '') !== 'auto_judgment' && ($hlPeer['tipe_input'] ?? '') !== 'header_only') {
+                                $matrixPeerMap[$pCol] = $hlPeer;
+                            }
+                        }
+                    }
                     ?>
                     <?php for ($i = 0; $i < $lenData; $i += $step): ?>
                         <?php $baseRow = $alldata[$i]; $rowNoCur = $noUrut++; $rowMetaCtx = ['row_no' => $rowNoCur, 'day_lang' => $customDayLang, 'empty_dash' => true]; ?>
-                        <?php foreach ($gridRowNames as $rIdx => $rowName): ?>
-                            <?php
-                            $activeRow = ($isSplitRowsInDb && isset($alldata[$i + $rIdx])) ? $alldata[$i + $rIdx] : $baseRow;
-                            ?>
+                        <?php for ($vRow = 0; $vRow < $gridCount; $vRow++): ?>
                             <tr>
-                                <?php if ($rIdx === 0): ?>
+                                <?php if ($vRow === 0): ?>
                                     <?php if ($useCustomMetaCols): ?>
                                         <?php foreach ($customLeftCols as $clk): ?>
                                             <?php if ($clk === 'time_in_out'): ?>
@@ -2368,7 +2396,6 @@ $histHandledSop = false;
                                         $op1Raw = !empty($baseRow['empid']) ? $baseRow['empid'] : (!empty($baseRow['name']) ? $baseRow['name'] : ($baseRow['operator'] ?? '-'));
                                         $op1Emp = histResolveEmpId($op1Raw);
 
-                                        // Pertahankan logic Operator Finish & Shift/Group Finish
                                         $op2Raw = !empty($baseRow['empid2']) ? $baseRow['empid2'] : ($baseRow['name2'] ?? '');
                                         $op2Emp = ($op2Raw !== '' && $op2Raw !== '-') ? histResolveEmpId($op2Raw) : '';
                                         $hasOpFinish = ($op2Emp !== '' && $op2Emp !== '-');
@@ -2445,47 +2472,46 @@ $histHandledSop = false;
                                 <?php endif; ?>
 
                                 <?php foreach ($headerLeaves as $hIdx => $hLeaf): ?>
-                                    <?php if ($hIdx === $firstGridLeafIdx): ?>
-                                        <th scope="row" align="center"><?= esc($rowName) ?></th>
+                                    <?php
+                                    if (isset($labelColsBefore[$hIdx]['slot_map'][$vRow])):
+                                        $lblSlot = $labelColsBefore[$hIdx]['slot_map'][$vRow];
+                                        $lblSpan = (int)$lblSlot['rowspan'];
+                                    ?>
+                                        <th scope="row"<?= $lblSpan > 1 ? ' rowspan="' . $lblSpan . '"' : '' ?> align="center"><?= esc($lblSlot['label']) ?></th>
                                     <?php endif; ?>
 
-                                    <?php if (empty($hLeaf['children'])): ?>
-                                        <?php if ($rIdx === 0): ?>
-                                            <td rowspan="<?= $gridCount ?>" align="center">
-                                                <?= histFormatCellValue($baseRow, $hLeaf, $isExportMode) ?>
-                                            </td>
-                                        <?php endif; ?>
-                                    <?php else: ?>
-                                        <?php
-                                        $matchedCell = null;
-                                        foreach ($hLeaf['children'] as $gChild) {
-                                            if ($gChild['posisi_grid'] === $rowName) {
-                                                $matchedCell = $gChild;
-                                                break;
-                                            }
+                                    <?php
+                                    $spec = $colSpecs[$hIdx] ?? null;
+                                    if ($spec && isset($spec['slot_map'][$vRow])):
+                                        $slot     = $spec['slot_map'][$vRow];
+                                        $rSpan    = (int)$slot['rowspan'];
+                                        $cellCopy = $slot['node'];
+                                        $colKey   = (string)($cellCopy['kolom_db'] ?? '');
+                                        $isSfxCol = ($colKey !== '' && preg_match('/^(par\d+)[a-z]$/i', $colKey, $mBase));
+                                        $cellRow  = ($isSplitRowsInDb && $isSfxCol && isset($alldata[$i + (int)$slot['row_idx']]))
+                                            ? $alldata[$i + (int)$slot['row_idx']]
+                                            : $baseRow;
+                                        if ($isSfxCol && !isset($cellRow[$colKey])) {
+                                            $cellCopy['kolom_db'] = strtolower($mBase[1]);
                                         }
-                                        if ($matchedCell) {
-                                            $cellCopy = $matchedCell;
-                                            $colKey = $cellCopy['kolom_db'] ?? '';
-                                            if (!isset($activeRow[$colKey]) && preg_match('/^(par\d+)[a-z]$/i', $colKey, $mBase)) {
-                                                $cellCopy['kolom_db'] = strtolower($mBase[1]);
-                                            }
-                                            $valOut = histFormatCellValue($activeRow, $cellCopy, $isExportMode);
-                                        } else {
-                                            $valOut = '-';
+                                        $valOut = histFormatCellValue($cellRow, $cellCopy, $isExportMode, $matrixPeerMap);
+                                        if (!empty($spec['is_grid']) && ($spec['label_mode'] ?? '') === 'inline' && ($slot['label'] ?? '') !== '') {
+                                            $valOut = $isExportMode
+                                                ? (esc($slot['label']) . ' ' . $valOut)
+                                                : ('<span class="fw-bold me-1">' . esc($slot['label']) . '</span>' . $valOut);
                                         }
-                                        ?>
-                                        <td align="center"><?= $valOut ?></td>
+                                    ?>
+                                        <td<?= $rSpan > 1 ? ' rowspan="' . $rSpan . '"' : '' ?> align="center"><?= $valOut ?></td>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
 
-                                <?php if ($rIdx === 0 && $useCustomMetaCols && !empty($customRightCols)): ?>
+                                <?php if ($vRow === 0 && $useCustomMetaCols && !empty($customRightCols)): ?>
                                     <?php foreach ($customRightCols as $crk): ?>
                                         <td rowspan="<?= $gridCount ?>" align="center"><?= esc(\App\Libraries\StartupHistoryConfig::getMetaValue($crk, $baseRow, $rowMetaCtx)) ?></td>
                                     <?php endforeach; ?>
                                 <?php endif; ?>
                             </tr>
-                        <?php endforeach; ?>
+                        <?php endfor; ?>
                     <?php endfor; ?>
                 <?php endif; ?>
             </tbody>

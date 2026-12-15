@@ -111,6 +111,9 @@ class PdfGenerator
             $attrGridRowsRaw = (string)($tableElement->getAttribute('data-grid-rows') ?: '');
             $parsedGridRows  = $attrGridRowsRaw !== '' ? json_decode($attrGridRowsRaw, true) : null;
             $gridRowsCycle   = (is_array($parsedGridRows) && !empty($parsedGridRows)) ? array_values($parsedGridRows) : [];
+            $attrBlockTplRaw = (string)($tableElement->getAttribute('data-block-template') ?: '');
+            $parsedBlockTpl  = $attrBlockTplRaw !== '' ? json_decode($attrBlockTplRaw, true) : null;
+            $blockTemplate   = (is_array($parsedBlockTpl) && !empty($parsedBlockTpl)) ? $parsedBlockTpl : [];
             $perPageRows  = ($rowsPerEntry > 1)
                 ? max($rowsPerEntry, (int)floor(20 / $rowsPerEntry) * $rowsPerEntry)
                 : 20;
@@ -130,7 +133,8 @@ class PdfGenerator
                     $typeProcess,
                     $rowsPerEntry,
                     $attrPosColIdx,
-                    $gridRowsCycle
+                    $gridRowsCycle,
+                    $blockTemplate
                 );
                 $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
             }
@@ -868,7 +872,8 @@ class PdfGenerator
         string $typeProcess,
         int $rowsPerEntry = 1,
         int $posColIdx = 0,
-        array $gridRowsCycle = []
+        array $gridRowsCycle = [],
+        array $blockTemplate = []
     ): string {
         $totalCols = $grid['totalCols'];
 
@@ -1024,7 +1029,29 @@ class PdfGenerator
         // 3. Tambahkan Dummy Rows hingga genap 20 baris per halaman
         $dummyNeeded = max(0, $perPageRows - $actualRowsRendered);
         if ($dummyNeeded > 0) {
-            if ($typeProcess === 'foregoing') {
+            if (!empty($blockTemplate)) {
+                $tplLen = count($blockTemplate);
+                $d = 0;
+                while ($d < $dummyNeeded) {
+                    $blockSize = min($tplLen, $dummyNeeded - $d);
+                    for ($s = 0; $s < $blockSize; $s++) {
+                        $html .= '<tr style="height: ' . $dataRowHeightPt . 'pt;">';
+                        foreach (($blockTemplate[$s] ?? []) as $cellDef) {
+                            $col1   = (int)$cellDef[0];
+                            if ($col1 < 1 || $col1 > $totalCols) {
+                                continue;
+                            }
+                            $rs     = max(1, min((int)$cellDef[1], $blockSize - $s));
+                            $rsAttr = ($rs > 1) ? ' rowspan="' . $rs . '"' : '';
+                            $wPct   = $sumSpanPct($col1, 1);
+                            $txt    = $this->formatPdfCellHtml((string)($cellDef[2] ?? '-'));
+                            $html  .= "<td{$rsAttr} style='width: {$wPct}%;'>{$txt}</td>";
+                        }
+                        $html .= '</tr>';
+                    }
+                    $d += $blockSize;
+                }
+            } elseif ($typeProcess === 'foregoing') {
                 $posCycle = !empty($gridRowsCycle) ? $gridRowsCycle : ['X', 'Y', 'Z', 'θ'];
                 $cycleLen = max(1, count($posCycle));
                 $posCol   = ($posColIdx > 0) ? $posColIdx : 8;

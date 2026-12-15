@@ -242,7 +242,44 @@ class ExcelGenerator
             $dummyRowsNeeded = $targetDataRowCount - $dataRowCount;
 
             if ($dummyRowsNeeded > 0) {
-                if ($typeProcess === 'foregoing') {
+                $attrBlockTplRaw = (string)($tableElement->getAttribute('data-block-template') ?: '');
+                $blockTemplate   = $attrBlockTplRaw !== '' ? json_decode($attrBlockTplRaw, true) : null;
+
+                if (is_array($blockTemplate) && !empty($blockTemplate)) {
+                    $tplLen = count($blockTemplate);
+                    $d = 0;
+                    while ($d < $dummyRowsNeeded) {
+                        $blockSize     = min($tplLen, $dummyRowsNeeded - $d);
+                        $blockStartRow = $lastRow + 1;
+                        $blockEndRow   = $blockStartRow + $blockSize - 1;
+
+                        for ($s = 0; $s < $blockSize; $s++) {
+                            $rCurr = $blockStartRow + $s;
+                            foreach (($blockTemplate[$s] ?? []) as $cellDef) {
+                                $sheetCol = ((int)$cellDef[0]) + 1; // +1 karena kolom A adalah margin
+                                if ($sheetCol < 2 || $sheetCol > $lastColIndex) {
+                                    continue;
+                                }
+                                $rs     = max(1, min((int)$cellDef[1], $blockSize - $s));
+                                $txt    = (string)($cellDef[2] ?? '-');
+                                $colLet = Coordinate::stringFromColumnIndex($sheetCol);
+                                $coord  = $colLet . $rCurr;
+                                $sheet->setCellValue($coord, $txt);
+                                $sheet->getStyle($coord)
+                                    ->getAlignment()
+                                    ->setVertical(Alignment::VERTICAL_CENTER)
+                                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                                    ->setWrapText(true);
+                                if ($rs > 1) {
+                                    $sheet->mergeCells($colLet . $rCurr . ':' . $colLet . ($rCurr + $rs - 1));
+                                }
+                            }
+                        }
+
+                        $lastRow = $blockEndRow;
+                        $d += $blockSize;
+                    }
+                } elseif ($typeProcess === 'foregoing') {
                     $attrGridRowsRaw = (string)($tableElement->getAttribute('data-grid-rows') ?: '');
                     $parsedGridRows  = $attrGridRowsRaw !== '' ? json_decode($attrGridRowsRaw, true) : null;
                     $posCycle        = (is_array($parsedGridRows) && !empty($parsedGridRows)) ? array_values($parsedGridRows) : ['X', 'Y', 'Z', 'θ'];

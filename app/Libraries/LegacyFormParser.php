@@ -587,6 +587,7 @@ class LegacyFormParser
                         'stepValue'      => 'any',
                         'rentangGanda'   => null,
                         'targetEvaluasi' => null,
+                        'placeholder'    => '',
                     ];
 
                     $cellHtml = $cell->ownerDocument ? $cell->ownerDocument->saveHTML($cell) : '';
@@ -745,14 +746,14 @@ class LegacyFormParser
             } elseif (
                 $typeAttr === 'number' ||
                 $hasUnitDropdown ||
-                $visibleNode->hasAttribute('step') ||
+                ($visibleNode->hasAttribute('step') && $typeAttr !== 'text') ||
                 $visibleNode->hasAttribute('data-min') ||
                 $visibleNode->hasAttribute('data-max') ||
                 stripos($cellHtml, 'changeRange') !== false ||
                 in_array($dbCol, ['par013', 'par014', 'par015', 'par016'], true)
             ) {
-                // Jangan paksa 'par015'/'par016' jadi number jika file menuliskan type="text" eksplisit tanpa min/max/step (mis. Note di fl18-s-cs / fl18-s-bi2)
-                $explicitTextOnly = ($typeAttr === 'text' && !$visibleNode->hasAttribute('step') && !$visibleNode->hasAttribute('data-min') && !$visibleNode->hasAttribute('data-max') && stripos($cellHtml, 'changeRange') === false);
+                // Jangan paksa type="text" eksplisit jadi number kecuali ada min/max/changeRange/unitDropdown (mis. 1st Lot & Notes di sl38-f-fcs, Note di fl18-s-cs)
+                $explicitTextOnly = ($typeAttr === 'text' && !$hasUnitDropdown && !$visibleNode->hasAttribute('data-min') && !$visibleNode->hasAttribute('data-max') && stripos($cellHtml, 'changeRange') === false);
                 if (!$explicitTextOnly) {
                     $inputType = 'number';
                 }
@@ -900,6 +901,8 @@ class LegacyFormParser
             $isRequired = 0;
         }
 
+        $placeholder = trim((string)$visibleNode->getAttribute('placeholder'));
+
         return [
             'dbCol'          => $dbCol ?: null,
             'inputType'      => $inputType,
@@ -915,6 +918,7 @@ class LegacyFormParser
             'stepValue'      => $stepValue,
             'rentangGanda'   => $rentangGanda,
             'targetEvaluasi' => $targetEvaluasi,
+            'placeholder'    => $placeholder,
         ];
     }
 
@@ -1574,29 +1578,50 @@ class LegacyFormParser
             }
         }
 
+        // Pre-scan: deteksi header terdalam (colspan > 1) yang menaungi >= 2 kolom multi-baris berdampingan
+        // (mis. @ Dimension Measurement & Middle Electrode (@20000 kali) di sl38-p-cs: 2 kolom x 2 baris = 1./2. & 3./4.)
+        $chainByCol           = [];
+        $colsPerDeepestHeader = [];
+        $placeholdersByCol    = [];
+        foreach ($bodyLeaves as $lcPre) {
+            $colPre = $lcPre['c'];
+            $phPre  = trim((string)($lcPre['placeholder'] ?? ''));
+            if ($phPre !== '') {
+                if (!isset($placeholdersByCol[$colPre])) {
+                    $placeholdersByCol[$colPre] = [];
+                }
+                if (!in_array($phPre, $placeholdersByCol[$colPre], true)) {
+                    $placeholdersByCol[$colPre][] = $phPre;
+                }
+            }
+            if (isset($chainByCol[$colPre])) {
+                continue;
+            }
+            $topLimPre = $firstInputRow[$colPre] ?? $lcPre['r'];
+            $chPre = [];
+            for ($rPre = 0; $rPre < $topLimPre; $rPre++) {
+                if (!isset($matrix[$rPre][$colPre])) continue;
+                $upIdPre = $matrix[$rPre][$colPre];
+                if (in_array($upIdPre, $chPre, true)) continue;
+                $upNodePre = $cellList[$upIdPre];
+                if ($upNodePre['isLeaf'] || $upNodePre['name'] === '') continue;
+                $chPre[] = $upIdPre;
+            }
+            $chainByCol[$colPre] = $chPre;
+            if (!empty($chPre) && (($inputsPerCol[$colPre] ?? 1) > 1)) {
+                $deepId = $chPre[count($chPre) - 1];
+                $colsPerDeepestHeader[$deepId][$colPre] = true;
+            }
+        }
+
         $rootNodes   = [];
         $nodeRefById = [];
+        $colOrdCounterByHdr = [];
 
         foreach ($bodyLeaves as $leafCell) {
             $rInput   = $leafCell['r'];
             $c        = $leafCell['c'];
-            $topLimit = $firstInputRow[$c] ?? $rInput;
-
-            $chain = [];
-            for ($r = 0; $r < $topLimit; $r++) {
-                if (!isset($matrix[$r][$c])) {
-                    continue;
-                }
-                $upId = $matrix[$r][$c];
-                if (in_array($upId, $chain, true)) {
-                    continue;
-                }
-                $upNode = $cellList[$upId];
-                if ($upNode['isLeaf'] || $upNode['name'] === '') {
-                    continue;
-                }
-                $chain[] = $upId;
-            }
+            $chain    = $chainByCol[$c] ?? [];
 
             $totalChain    = count($chain);
             $isMultiRowCol = (($inputsPerCol[$c] ?? 1) > 1);
@@ -1750,8 +1775,35 @@ class LegacyFormParser
             }
 
             if ($isMultiRowCol || empty($chain)) {
+                // Jika header terdalam menaungi >= 2 kolom multi-baris berdampingan (colspan > 1), pisahkan menjadi sub-kolom terpisah (cth: "1. / 2." dan "3. / 4.")
+                if ($isMultiRowCol && !empty($chain)) {
+                    $deepId = $chain[$totalChain - 1];
+                    if (count($colsPerDeepestHeader[$deepId] ?? []) > 1) {
+                        $subKey = $deepId . '__subc_' . $c;
+                        if (!isset($nodeRefById[$subKey])) {
+                            $colOrdCounterByHdr[$deepId] = ($colOrdCounterByHdr[$deepId] ?? 0) + 1;
+                            $phList   = $placeholdersByCol[$c] ?? [];
+                            $subTitle = !empty($phList) ? implode(' / ', $phList) : ('Kolom ' . $colOrdCounterByHdr[$deepId]);
+                            $subBranch = [
+                                'table_index'     => $tableIdx,
+                                'nama_parameter'  => $subTitle,
+                                'kolom_db'        => null,
+                                'tipe_input'      => null,
+                                'standar_dinamis' => null,
+                                'children'        => [],
+                            ];
+                            $targetList[] = $subBranch;
+                            $lastSubIdx = count($targetList) - 1;
+                            $nodeRefById[$subKey] = &$targetList[$lastSubIdx];
+                        }
+                        $targetList = &$nodeRefById[$subKey]['children'];
+                    }
+                }
+
                 // Bangun label baris dari sisi kiri (gabungkan Sample 1 + Side 1 jika ada label induk ber-rowspan > 1!)
-                $rowLabelParts = [];
+                // Sekaligus tangkap judul header kolom label tsb (mis. "Label" pada sl38-f-fcs, "Pos" pada foregoing lain)
+                $rowLabelParts    = [];
+                $localHdrParts    = [];
                 for ($cLeft = 0; $cLeft < $c; $cLeft++) {
                     if (!isset($matrix[$rInput][$cLeft])) {
                         continue;
@@ -1759,9 +1811,27 @@ class LegacyFormParser
                     $leftNode = $cellList[$matrix[$rInput][$cLeft]];
                     if (!$leftNode['isLeaf'] && $leftNode['name'] !== '' && !in_array($leftNode['name'], $rowLabelParts, true)) {
                         $rowLabelParts[] = $leftNode['name'];
+                        if ($numTheadRows > 0 && !isset($inputsPerCol[$cLeft])) {
+                            for ($hrL = $numTheadRows - 1; $hrL >= 0; $hrL--) {
+                                if (!isset($matrix[$hrL][$cLeft])) continue;
+                                $hcL = $cellList[$matrix[$hrL][$cLeft]];
+                                if ($hcL['name'] !== '' && $hcL['colspan'] <= 1 && !in_array($hcL['name'], $localHdrParts, true)) {
+                                    $localHdrParts[] = $hcL['name'];
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
-                $rowLabel = !empty($rowLabelParts) ? implode(' - ', $rowLabelParts) : '';
+                $hasLeftRowLabel = !empty($rowLabelParts);
+                $rowLabel        = $hasLeftRowLabel ? implode(' - ', $rowLabelParts) : '';
+                $effectiveHdrLbl = !empty($localHdrParts) ? implode(' / ', $localHdrParts) : $gridHeaderLabel;
+                $isInlineLabel   = false;
+
+                if ($rowLabel === '' && !empty($leafCell['placeholder'])) {
+                    $rowLabel      = trim((string)$leafCell['placeholder']);
+                    $isInlineLabel = true;
+                }
 
                 if ($rowLabel === '' && !empty($leafCell['dbCol']) && preg_match('/^par\d+([a-z])$/i', $leafCell['dbCol'], $mSuf)) {
                     $suf = strtolower($mSuf[1]);
@@ -1776,6 +1846,15 @@ class LegacyFormParser
                 }
 
                 $isGridChild = ($isMultiRowCol || $kategori === 'foregoing');
+                $gridStdVal  = $leafCell['stdNilai'];
+                if ($isGridChild) {
+                    if ($isInlineLabel) {
+                        $gridStdVal = GridBlockHelper::INLINE_LABEL_MARKER;
+                    } elseif ($effectiveHdrLbl !== '') {
+                        $gridStdVal = $effectiveHdrLbl;
+                    }
+                }
+
                 $targetList[] = [
                     'table_index'     => $tableIdx,
                     'nama_parameter'  => $rowLabel,
@@ -1792,7 +1871,7 @@ class LegacyFormParser
                     'rentang_ganda'   => $leafCell['rentangGanda'],
                     'target_evaluasi' => $leafCell['targetEvaluasi'],
                     'posisi_grid'     => $isGridChild ? $rowLabel : null,
-                    'standar_nilai'   => ($isGridChild && $gridHeaderLabel !== '') ? $gridHeaderLabel : $leafCell['stdNilai'],
+                    'standar_nilai'   => $gridStdVal,
                     'children'        => [],
                 ];
             }
