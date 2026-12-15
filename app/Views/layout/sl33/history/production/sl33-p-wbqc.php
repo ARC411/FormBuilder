@@ -1,187 +1,184 @@
+<?php
+/**
+ * TABEL HISTORY - SL33-P-WBQC (NS-WB-005 Revisi 05)
+ * Inspection Wire Bonding Control Check Sheet (Single Laser 3.3)
+ */
+if (!function_exists('hcResolveEmpId')) {
+    function hcResolveEmpId($val): string {
+        $clean = trim((string)$val);
+        if ($clean === '' || $clean === '-') return '-';
+        if (class_exists('\App\Models\EmpModel') && method_exists('\App\Models\EmpModel', 'resolveNameToEmpId')) {
+            return \App\Models\EmpModel::resolveNameToEmpId($clean);
+        }
+        return $clean;
+    }
+}
+
+$rawRows = is_array($alldata ?? null) ? $alldata : [];
+$groupedLots = [];
+$idxMap = [];
+foreach ($rawRows as $r) {
+    $numKey = isset($r['number']) && $r['number'] !== '' ? (string)$r['number'] : ('row_' . count($groupedLots));
+    $bNo = (int)($r['par001'] ?? 1);
+    if (!isset($idxMap[$numKey])) {
+        $idxMap[$numKey] = count($groupedLots);
+        $groupedLots[] = [1 => null, 2 => null];
+    }
+    $gIdx = $idxMap[$numKey];
+    if ($bNo === 2) {
+        $groupedLots[$gIdx][2] = $r;
+    } else {
+        if ($groupedLots[$gIdx][1] === null) {
+            $groupedLots[$gIdx][1] = $r;
+        } else {
+            $groupedLots[$gIdx][2] = $r;
+        }
+    }
+}
+$rejectCols = [];
+for ($p = 17; $p <= 41; $p++) {
+    $rejectCols[] = 'par' . str_pad((string)$p, 3, '0', STR_PAD_LEFT);
+}
+?>
 <div class="table-responsive mt-3" id="sl33-p-wbqc">
-<?= csrf_field(); ?>
-<input type="hidden" id="cnt-table" value="1">
-<input type="hidden" name="cnt-proses" value="1">
-  <table class="table table-bordered table-hover" id="table1"
-    >
-    <thead align="center">
-        <tr>
-        <th colspan="41" scope="col"><?php echo nl2br("INSPECTION WIRE BONDING CONTROL CHECK SHEET\n (Single Laser 3.3)")?></th>
-        </tr>
-    </thead>
-    <thead align="center">
-        <tr>
-            <th rowspan="4">No</th>
-            <th rowspan="4">Operator Start</th>
-            <th rowspan="4">Shift/Group</th>
-            <th rowspan="4">Operator Finish</th>
-            <th rowspan="4">Shift/Group</th>
-            <th rowspan="4" >Mch. No.</th>         
-            <th rowspan="4" >Model</th>
-            <th rowspan="4" >Lot No.</th> 
-            <th rowspan="4" >Date (dd/mm/yyyy)</th>
-            <th rowspan="2" colspan="2" scope="col" >Time</th>
-            <th rowspan="4">Machine WB</th>
-            <th colspan="4" scope="col" >Quantity</th>
-            <th colspan="25" scope="col" >Reject Item</th>
-        </tr>
-        <tr>
-            <th rowspan="3" >Input</th>
-            <th rowspan="3" >Output</th>
-            <th rowspan="3" >Reject</th>
-            <th rowspan="3" >Yield</th>
-            <th >GD 1st Diff</th>
-            <th >GD 2nd Diff</th>
-            <th >GD 2nd Miss</th>
-            <th >GD Loop NG</th>
-            <th >GD No Wire</th>
-            <th >G. Ball <br> For 2nd <br> GND Diff</th>
-            <th >No Gold <br> Ball For <br> 2nd GND</th>
-            <th >LD 1st Diff</th>
-            <th >LD 2nd Diff</th>
-            <th >LD 1st Miss</th>
-            <th >LD 2nd Miss</th>
-            <th >LD Loop NG</th>
-            <th >G. Ball <br> Pusher <br> Miss</th>
-            <th >G. Ball <br> Pusher <br> 1st Diff</th>
-            <th >G. Ball <br> Pusher <br> 2nd Diff</th>
-            <th >W Det Miss</th>
-            <th >LD Lack</th>
-            <th >LD Dirt</th>
-            <th >SM 1st Diff</th>
-            <th >SM 2nd Diff</th>
-            <th >SM 2nd Miss</th>
-            <th >SM LooS NG</th>
-            <th >SM No Wire</th>
-            <th >G. Ball <br> For 2nd <br> SM Diff</th>
-            <th >No Gold <br> Ball For <br> 2nd SM</th>
-        </tr>
-
-        <tr>
-            <th rowspan="2" >In</th>
-            <th rowspan="2" >Out</th>
-            <th rowspan="2">LD Peel</th>
-            <th rowspan="2">Sic Peel</th>
-            <th rowspan="2">Stem NG</th>
-            <th rowspan="2">LD nothing</th>
-            <th rowspan="2">Pull Test</th>
-            <th rowspan="2">AG Paste NG</th>
-            <th rowspan="2">B. Point NG</th>
-            <th rowspan="2">Gold Thick</th>
-            <th rowspan="2">Pos. Gold</th>
-            <th rowspan="2">Tail NG</th>
-            <th rowspan="2">PD 1st Diff</th>
-            <th rowspan="2">PD 2nd Diff</th>
-            <th rowspan="2">PD 2nd Miss</th>
-            <th rowspan="2">PD Loop NG</th>
-            <th rowspan="2">PD No Wire</th>
-            <th rowspan="2">G. Ball <br> For 2nd <br> PD Diff</th>
-            <th rowspan="2">No Gold <br> Ball For <br> 2nd PD</th>
-            <th colspan="8">Others</th>
-        </tr>
-
-        <tr>
-            <th >LD Chip Float</th>
-            <th >Sic Float</th>
-            <th >A Failure</th>
-            <th >Diameter gold Ball</th>
-            <th >2nd bond position</th>
-            <th >2nd stich</th>
-            <th >Loop Shape</th>
-            <th >Others</th>
-        </tr>
-    </thead>
-    <tbody>
-        <?php for($i = 0; $i < count($alldata); $i=$i+2) { ?>
+    <?= csrf_field(); ?>
+    <input type="hidden" id="cnt-table" value="1">
+    <input type="hidden" name="cnt-proses" value="2">
+    <table class="table table-bordered table-hover" id="table1">
+        <thead align="center">
             <tr>
-                <td rowspan="2" ><?= $i/2+1; ?></td>
-                <td rowspan="2" ><?= (string)$alldata[$i]['name'];?></td>
-                  <td rowspan="2" ><?= (string)$alldata[$i]['shift'] .' / '. (string)$alldata[$i]['group'];?></td>
-                  <td rowspan="2" >
-                  <?php
-                      if((string)$alldata[$i]['name2']){
-                      echo  (string)$alldata[$i]['name2'];
-                      }
-                      else{
-                      echo "";
-                      }
-                  ?>
-                  </td>
-                  <td rowspan="2" >
-                  <?php
-                      if((string)$alldata[$i]['shift2']){
-                      echo (string)$alldata[$i]['shift2'] . ' / ' . (string)$alldata[$i]['group2'];
-                      }
-                      else{
-                      echo "";
-                      }
-                  ?>
-                  </td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['machno']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['model']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['lotno']; ?></td>
-                    <td rowspan="2" ><?= date('d/m/Y', strtotime((string)$alldata[$i]['par008'])); ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['par008']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['par009']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['par002']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['par013']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['par014']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['par015']; ?></td>
-                    <td rowspan="2" ><?= (string)$alldata[$i]['par016']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par017']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par018']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par019']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par020']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par021']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par022']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par023']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par024']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par025']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par026']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par027']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par028']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par029']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par030']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par031']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par032']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par033']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par034']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par035']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par036']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par037']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par038']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par039']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par040']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par041']; ?></td>
+                <th colspan="41" scope="col"><?= nl2br("INSPECTION WIRE BONDING CONTROL CHECK SHEET\n(Single Laser 3.3 - NS-WB-005 REV. 05)") ?></th>
             </tr>
             <tr>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par017']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par018']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par019']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par020']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par021']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par022']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par023']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par024']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par025']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par026']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par027']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par028']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par029']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par030']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par031']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par032']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par033']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par034']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par035']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par036']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par037']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par038']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par039']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par040']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par041']; ?></td>
+                <th rowspan="4">No</th>
+                <th rowspan="4">Operator Start</th>
+                <th rowspan="4">Shift/Group</th>
+                <th rowspan="4">Operator Finish</th>
+                <th rowspan="4">Shift/Group</th>
+                <th rowspan="4">Mch. No.</th>
+                <th rowspan="4">Model</th>
+                <th rowspan="4">Lot No.</th>
+                <th rowspan="4">Date (dd/mm/yyyy)</th>
+                <th rowspan="2" colspan="2" scope="col">Time</th>
+                <th rowspan="4">Machine WB</th>
+                <th colspan="4" scope="col">Quantity</th>
+                <th colspan="25" scope="col">Reject Item</th>
             </tr>
-        <?php }; ?>
-    </tbody>
+            <tr>
+                <th rowspan="3">Input</th>
+                <th rowspan="3">Output</th>
+                <th rowspan="3">Reject</th>
+                <th rowspan="3">Yield</th>
+                <th>GD 1st<br>Diff</th>
+                <th>GD 2nd<br>Diff</th>
+                <th>GD 2nd<br>Miss</th>
+                <th>GD Loop<br>NG</th>
+                <th>GD NG<br>Wire</th>
+                <th>G. Ball<br>For 2nd<br>GND Diff</th>
+                <th>No Gold<br>Ball For<br>2nd GND</th>
+                <th>LD 1st<br>Diff</th>
+                <th>LD 2nd<br>Diff</th>
+                <th>LD 1st<br>Miss</th>
+                <th>LD 2nd<br>Miss</th>
+                <th>LD<br>Loop<br>NG</th>
+                <th>G. Ball<br>Pusher<br>Miss</th>
+                <th>G. Ball<br>Pusher<br>1st Diff</th>
+                <th>G. Ball<br>Pusher<br>2nd Diff</th>
+                <th>W dest<br>Miss</th>
+                <th>LD<br>Lack</th>
+                <th>LD Dirt</th>
+                <th>SM 1st<br>Diff</th>
+                <th>SM 2nd<br>Diff</th>
+                <th>SM 2nd<br>Miss</th>
+                <th>SM Loop<br>NG</th>
+                <th>SM No<br>Wire</th>
+                <th>G. Ball<br>For 2nd<br>SM Diff</th>
+                <th>No Gold<br>Ball For<br>2nd SM</th>
+            </tr>
+            <tr>
+                <th rowspan="2">In</th>
+                <th rowspan="2">Out</th>
+                <th rowspan="2">LD<br>Peel</th>
+                <th rowspan="2">Sic<br>Peel</th>
+                <th rowspan="2">Stem<br>NG</th>
+                <th rowspan="2">LD<br>nothing</th>
+                <th rowspan="2">Pull<br>Test</th>
+                <th rowspan="2">AG Paste<br>NG</th>
+                <th rowspan="2">B. Point<br>NG</th>
+                <th rowspan="2">Gold<br>Thick</th>
+                <th rowspan="2">Pos. Gold</th>
+                <th rowspan="2">Tail<br>NG</th>
+                <th rowspan="2">PD 1st<br>Diff</th>
+                <th rowspan="2">PD 2nd<br>Diff</th>
+                <th rowspan="2">PD 2nd<br>Miss</th>
+                <th rowspan="2">PD Loop<br>NG</th>
+                <th rowspan="2">PD No<br>Wire</th>
+                <th rowspan="2">G. Ball<br>For 2nd<br>PD Diff</th>
+                <th rowspan="2">No Gold<br>Ball For<br>2nd PD</th>
+                <th colspan="8">Others</th>
+            </tr>
+            <tr>
+                <th>LD Chip Float</th>
+                <th>Sic Float</th>
+                <th>A' Failure</th>
+                <th>Diameter gold Ball</th>
+                <th>2nd bond position</th>
+                <th>2nd stich</th>
+                <th>Loop Shape</th>
+                <th>Others</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php if (count($groupedLots) > 0): ?>
+                <?php foreach ($groupedLots as $lotIdx => $pair):
+                    $r1 = $pair[1] ?? $pair[2] ?? [];
+                    $r2 = $pair[2] ?? [];
+                    $op1 = hcResolveEmpId(!empty($r1['empid']) && $r1['empid'] !== '-' ? $r1['empid'] : ($r1['name'] ?? '-'));
+                    $sg1 = (!empty($r1['shift']) && $r1['shift'] !== '-') ? ($r1['shift'] . ' / ' . ($r1['group'] ?? '-')) : '-';
+                    $op2Raw = !empty($r1['empid2']) && $r1['empid2'] !== '-' ? $r1['empid2'] : ($r1['name2'] ?? '');
+                    $hasOp2 = ($op2Raw !== '' && $op2Raw !== '-');
+                    $op2 = $hasOp2 ? hcResolveEmpId($op2Raw) : '-';
+                    $sg2 = ($hasOp2 && !empty($r1['shift2']) && $r1['shift2'] !== '-') ? ($r1['shift2'] . ' / ' . ($r1['group2'] ?? '-')) : '-';
+                    $dateStr = function_exists('getRecordWorkDate')
+                        ? getRecordWorkDate($r1, 'd/m/Y')
+                        : (!empty($r1['created_at']) && $r1['created_at'] !== '-' ? date('d/m/Y', strtotime((string)$r1['created_at'])) : '-');
+                    $tInRaw = trim((string)($r1['par008'] ?? ''));
+                    $tInStr = ($tInRaw !== '' && $tInRaw !== '-' && strtotime($tInRaw)) ? date('H:i', strtotime($tInRaw)) : ($tInRaw !== '' ? $tInRaw : '-');
+                    $tOutRaw = trim((string)($r1['par009'] ?? ''));
+                    $tOutStr = ($hasOp2 && $tOutRaw !== '' && $tOutRaw !== '-' && strtotime($tOutRaw)) ? date('H:i', strtotime($tOutRaw)) : '-';
+                ?>
+                <tr>
+                    <td rowspan="2"><?= $lotIdx + 1 ?></td>
+                    <td rowspan="2"><?= esc($op1) ?></td>
+                    <td rowspan="2"><?= esc($sg1) ?></td>
+                    <td rowspan="2"><?= esc($op2) ?></td>
+                    <td rowspan="2"><?= esc($sg2) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['machno'] ?? '-')) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['model'] ?? '-')) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['lotno'] ?? '-')) ?></td>
+                    <td rowspan="2"><?= esc($dateStr) ?></td>
+                    <td rowspan="2"><?= esc($tInStr) ?></td>
+                    <td rowspan="2"><?= esc($tOutStr) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['par002'] ?? '-')) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['par013'] ?? '-')) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['par014'] ?? '-')) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['par015'] ?? '-')) ?></td>
+                    <td rowspan="2"><?= esc((string)($r1['par016'] ?? '-')) ?></td>
+                    <?php foreach ($rejectCols as $rc): ?>
+                        <td><?= esc((string)($r1[$rc] ?? '-')) ?></td>
+                    <?php endforeach; ?>
+                </tr>
+                <tr>
+                    <?php foreach ($rejectCols as $rc): ?>
+                        <td><?= esc((string)($r2[$rc] ?? '-')) ?></td>
+                    <?php endforeach; ?>
+                </tr>
+                <?php endforeach; ?>
+            <?php else: ?>
+                <tr>
+                    <td colspan="41" class="text-center text-muted">Belum ada data history.</td>
+                </tr>
+            <?php endif; ?>
+        </tbody>
     </table>
 </div>

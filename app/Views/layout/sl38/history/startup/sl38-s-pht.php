@@ -1,241 +1,130 @@
+<?php
+/**
+ * TABEL HISTORY - SL38-S-PHT (MP-SMHT-001 Revisi 01)
+ * Periodical Checksheet of Hot Test Machine Alphax (LD1220TE) for Single Laser Ø 3.8
+ */
+if (!function_exists('hcResolveEmpId')) {
+    function hcResolveEmpId($val): string {
+        $clean = trim((string)$val);
+        if ($clean === '' || $clean === '-') return '-';
+        if (class_exists('\App\Models\EmpModel') && method_exists('\App\Models\EmpModel', 'resolveNameToEmpId')) {
+            return \App\Models\EmpModel::resolveNameToEmpId($clean);
+        }
+        return $clean;
+    }
+}
+if (!function_exists('hcFormatCheckedEmpId')) {
+    function hcFormatCheckedEmpId($row): string {
+        if (!is_array($row)) return '-';
+        $st = strtolower(trim((string)($row['status'] ?? '')));
+        if ($st === '' || $st === '-' || (strpos($st, 'approve') === false && strpos($st, 'bypass') === false && strpos($st, 'check') === false)) {
+            return '-';
+        }
+        if (!empty($row['supervisor']) && $row['supervisor'] !== '-') return hcResolveEmpId($row['supervisor']) . ' (Supervisor)';
+        if (!empty($row['leader']) && $row['leader'] !== '-') return hcResolveEmpId($row['leader']) . ' (Leader)';
+        if (!empty($row['foreman']) && $row['foreman'] !== '-') return hcResolveEmpId($row['foreman']) . ' (Foreman)';
+        return '-';
+    }
+}
+if (!function_exists('renderPhtCell')) {
+    function renderPhtCell($val): string {
+        $s = trim((string)$val);
+        $u = strtoupper($s);
+        if ($s === '✔' || in_array($u, ['OK', 'V', 'GOOD', 'PASS', 'CHECK', '√'], true)) return '<strong>&#10004;</strong>';
+        if ($s === '✖' || in_array($u, ['NG', 'X', 'NOT'], true)) return '<strong>&#10008;</strong>';
+        if (in_array($u, ['A', 'CP', 'WP'], true)) return '<strong>' . esc($u) . '</strong>';
+        return ($s !== '') ? esc($s) : '-';
+    }
+}
+$rows = is_array($alldata ?? null) ? $alldata : [];
+$lenData = count($rows);
+$dataColsSpan = max(1, $lenData);
+?>
 <div class="table-responsive mt-3" id="sl38-s-pht">
-<?= csrf_field(); ?>
-<?php $lenData = count($alldata) ?>
-<input type="hidden" id="cnt-table" value="1">
-<table class="table table-bordered table-hover" id="table1">
-    <thead align="center">
-        <tr>
-        <th colspan=<?= 4+$lenData ?> scope="col"><?php echo nl2br("HOT TEST MACHINE START UP (LD1220TE Type)")?></th>
-        </tr>
-    </thead>
-    <thead align="center">
-        <tr>
-            <th scope="col" rowspan="2">No</th>
-            <th scope="col" rowspan="2">Start Up Check Item</th>
-            <th colspan="2" rowspan="2" scope="col" >Standard</th>
-            <th scope="col" colspan=<?= $lenData ?>>Hasil Start Up Check</th>
-        </tr>
-
-        <tr>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= date('d/m/Y', strtotime((string)$alldata[$i]['created_at'])); ?></td>
-            <?php } ?>
-        </tr>
-    </thead>
-
-    <tbody>
-        <tr>
-            <td>1</td>
-            <td >@ Air Pressure</td>
-            <td colspan="2">0.4 ~ 0.6 MPa</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par001']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td rowspan="8">2</td>
-            <td rowspan="8">* Standard Sample Measurement <br> (Pengukuran Standard Sample)</td>
-            <td rowspan="8">Ukur standard sample pada setiap holder</td>
-            <td >1</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par002']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >2</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par003']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >3</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par004']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >4</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par005']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >5</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par006']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >6</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par007']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >7</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par008']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >8</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par009']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >3</td>
-            <td >* Checking of Contact pin <br> (Memeriksa Contact Pin)</td>
-            <td colspan="2">Check kondisi probe pin holder apakah terjadi pembengkokan, patah.</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par010']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td rowspan="2">4</td>
-            <td rowspan="2">* Checking of Clasification <br> *(Memeriksa klasifikasi)</td>
-            <td colspan="2">Good Product</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par011']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td colspan="2">NG Product</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par012']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >5</td>
-            <td >* Cleaning of Machine <br> *(Membersihkan Mesin)</td>
-            <td colspan="2">Bersihkan mesin dari debu atau kotoran dengan Lap dan dari device yang terjatuh.</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par013']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td rowspan="8">6</td>
-            <td rowspan="8">* Cek temperature holder <br> * (Memeriksa temperatur holder)</td>
-            <td rowspan="8">78° ~ 82°C</td>
-            <td >1</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par014']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >2</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par015']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >3</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par016']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >4</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par017']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >5</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par018']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >6</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par019']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >7</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par020']; ?></td>
-            <?php } ?>
-        </tr>
-        <tr>
-            <td >8</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par021']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >7</td>
-            <td >* Check & Wear Safety goggles <br> *(Memeriksa & memakai kacamata pengaman)</td>
-            <td colspan="2">Check kondisi kacamata pengaman <br> Ketika mengukur model High Power, harus menggunakan kacamata pengaman</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par022']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >8</td>
-            <td >* Check Over Ride Setting, Cover Panel & Door Lock <br> *(Memeriksa setting over ride, panel penutup & kunci pintu)</td>
-            <td colspan="2">Confirm setting Over Ride "OFF" <br> Confirm semua bagian panel penutup mesin <br> Confirm kunci pintu saat auto running</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par023']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >9</td>
-            <td >* Check movement of sensor at holder unit of supply position <br> *(Memeriksa pergerakan sensor pada unit holder)</td>
-            <td colspan="2">Check pergerakan sensor pada holder stage open/close <br> Ketika pressing-down device tertutup dan output sensor terbuka</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par024']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td >10</td>
-            <td >* Check Hot blower temperature</td>
-            <td colspan="2">Pastikan bahwa temperature (A sensor) dari hot blower berada di bawah ± 1°C dari setting temperature</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par025']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td colspan="4" >Note</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['par026']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td colspan="4">Status Approval</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= (string)$alldata[$i]['status']; ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td colspan="4">Operator</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= esc(getOperatorName($alldata[$i] ?? null)); ?></td>
-            <?php } ?>
-        </tr>
-
-        <tr>
-            <td colspan="4">Time</td>
-            <?php for($i = 0; $i < $lenData; $i=$i+1) { ?>
-                <td colspan="col"><?= date('H:i', strtotime((string)$alldata[$i]['updated_at'])); ?></td>
-            <?php } ?>
-        </tr>
-    </tbody>   
+    <?= csrf_field(); ?>
+    <input type="hidden" id="cnt-table" value="1">
+    <table class="table table-bordered table-hover" id="table1" data-cols-per-day="1">
+        <thead align="center">
+            <tr>
+                <th colspan="<?= 4 + $dataColsSpan ?>" scope="col">
+                    PERIODICAL CHECKSHEET OF HOT TEST MACHINE ALPHAX (LD1220TE) (Single Laser Ø 3.8 - MP-SMHT-001 REV. 01)
+                </th>
+            </tr>
+            <tr>
+                <th scope="col" rowspan="2">No.</th>
+                <th scope="col" rowspan="2">Periodical Check Item</th>
+                <th scope="col" rowspan="2">Standard</th>
+                <th scope="col" rowspan="2">Interval</th>
+                <th scope="col" colspan="<?= $dataColsSpan ?>">Date / Month / Year &amp; Judgement (J)</th>
+            </tr>
+            <tr>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>
+                    <td><?= function_exists('getRecordWorkDate') ? getRecordWorkDate($rows[$i], 'd/m/Y') : (!empty($rows[$i]['created_at']) ? date('d/m/Y', strtotime((string)$rows[$i]['created_at'])) : '-') ?></td>
+                <?php endfor; else: ?>
+                    <td>-</td>
+                <?php endif; ?>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td align="center">1</td>
+                <td>Membersihkan saringan udara<br>Cleaning of air filter</td>
+                <td>Bersihkan saringan udara dengan udara bertekanan atau ganti dengan yang baru jika tidak bisa dibersihkan</td>
+                <td align="center">1 Bulan</td>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>
+                    <td align="center"><?= renderPhtCell($rows[$i]['par001'] ?? '-') ?></td>
+                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>
+            </tr>
+            <tr>
+                <td align="center">2</td>
+                <td>Setiap drive parts dan slide parts<br>Each drive parts and slide parts</td>
+                <td>Mengoleskan grease</td>
+                <td align="center">1 Bulan</td>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>
+                    <td align="center"><?= renderPhtCell($rows[$i]['par002'] ?? '-') ?></td>
+                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>
+            </tr>
+            <tr>
+                <td align="center">3</td>
+                <td>Baut dan mur utama<br>Main bolt and screw</td>
+                <td>Periksa baut dan mur utama, kencangkan apabila longgar</td>
+                <td align="center">6 Bulan</td>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>
+                    <td align="center"><?= renderPhtCell($rows[$i]['par003'] ?? '-') ?></td>
+                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>
+            </tr>
+            <tr>
+                <td align="center">4</td>
+                <td>Bersihkan dan ganti probe pin in holder<br>Clean up &amp; Exchange probe pin in holder</td>
+                <td>Bersihkan probe pin in holder; jika probe mengalami kerusakan, ganti probe pin</td>
+                <td align="center">1 Bulan</td>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>
+                    <td align="center"><?= renderPhtCell($rows[$i]['par004'] ?? '-') ?></td>
+                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>
+            </tr>
+            <tr>
+                <td colspan="4"><strong>Operator</strong></td>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>
+                    <td align="center"><?= esc(hcResolveEmpId(!empty($rows[$i]['empid']) && $rows[$i]['empid'] !== '-' ? $rows[$i]['empid'] : ($rows[$i]['name'] ?? '-'))) ?></td>
+                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>
+            </tr>
+            <tr>
+                <td colspan="4"><strong>Checked</strong></td>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++): ?>
+                    <td align="center"><?= esc(hcFormatCheckedEmpId($rows[$i] ?? null)) ?></td>
+                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>
+            </tr>
+            <tr>
+                <td colspan="4"><strong>Note</strong></td>
+                <?php if ($lenData > 0): for ($i = 0; $i < $lenData; $i++):
+                    $nv = trim((string)($rows[$i]['par005'] ?? ''));
+                    if (($nv === '' || strtoupper($nv) === 'OK') && trim((string)($rows[$i]['par026'] ?? '')) !== '') {
+                        $nv = trim((string)$rows[$i]['par026']);
+                    }
+                ?>
+                    <td align="center"><?= $nv !== '' ? esc($nv) : '-' ?></td>
+                <?php endfor; else: ?><td align="center">-</td><?php endif; ?>
+            </tr>
+        </tbody>
     </table>
 </div>

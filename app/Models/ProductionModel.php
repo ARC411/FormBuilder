@@ -22,11 +22,11 @@ class ProductionModel extends Model
             if ($db->tableExists($this->table) && !$db->fieldExists('work_date', $this->table)) {
                 $db->query("ALTER TABLE `production` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_prod_work_date` (`work_date`)");
             }
-            // Penyelarasan work_date Shift C dini hari (< 08:00 WIB) yang masih NULL atau belum mundur ke H-1
-            $db->query("UPDATE `production`
-                        SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY)
-                        WHERE (`shift` = 'C' OR `shift` = '3')
-                          AND TIME(`created_at`) < '08:00:00'
+            // Penyelarasan work_date Shift C dini hari (< 07:00 WIB / s/d 06:59:59) yang masih NULL atau belum mundur ke H-1
+            $db->query("UPDATE `production` 
+                        SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY) 
+                        WHERE (`shift` = 'C' OR `shift` = '3') 
+                          AND TIME(`created_at`) < '07:00:00' 
                           AND (`work_date` IS NULL OR `work_date` = DATE(`created_at`))");
             $db->query("UPDATE `production`
                         SET `work_date` = DATE(`created_at`)

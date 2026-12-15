@@ -3,7 +3,6 @@
 namespace App\Controllers;
 
 use App\Controllers\BaseController;
-use App\Models\StartupModel;
 use App\Models\WeeklyApprovalModel;
 
 class Cronjob extends BaseController
@@ -16,48 +15,66 @@ class Cronjob extends BaseController
         }
 
         date_default_timezone_set('Asia/Jakarta');
-        
-        $startupModel = new StartupModel();
-        $weeklyModel = new WeeklyApprovalModel();
+        helper('workdate');
 
-        // Mengambil rentang tanggal minggu ini (Senin - Minggu)
-        // Karena Cron berjalan di hari Minggu 23:59, maka "this week" akurat.
-        $nowAdjusted = time() - (7 * 3600);
-        $baseMonday = date('Y-m-d', strtotime('monday this week', $nowAdjusted));
-        
-        $startOfWeek = $baseMonday . ' 07:00:00';
-        $endOfWeek   = date('Y-m-d', strtotime($baseMonday . ' +7 days')) . ' 06:59:59';
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'Cronjob::closeWeeklyData syncDueHolidays error: ' . $e->getMessage());
+        }
 
-        // 1. Cek apakah ada data startup di minggu ini yang sudah di-check harian tapi belum masuk mingguan
-        // Asumsi data sudah di-approve harian memiliki status yang tidak 'Pending' (Bisa disesuaikan logika querynya)
-        $db = \Config\Database::connect();
-        $builder = $db->table('startup');
-        $builder->where('created_at >=', $startOfWeek);
-        $builder->where('created_at <=', $endOfWeek);
-        $builder->where('weekly_id', null); // Yang belum masuk form mingguan
-        
-        $pendingData = $builder->countAllResults(false);
+        $weeklyModel  = new WeeklyApprovalModel();
+        $todayOp      = getOperationalTodayYmd();
+        $targetPeriod = getMonthlyWeeklyPeriod($todayOp);
+        $periodStart  = $targetPeriod['period_start'];
+        $periodEnd    = $targetPeriod['period_end'];
+
+        $db          = \Config\Database::connect();
+        $workDateSql = getWorkDateSql('');
+        $rowsToClose = $db->query(
+            "SELECT id FROM `startup` WHERE ({$workDateSql}) >= ? AND ({$workDateSql}) <= ? AND (`weekly_id` IS NULL OR `weekly_id` = 0)",
+            [$periodStart, $periodEnd]
+        )->getResultArray();
+
+        $pendingData = count($rowsToClose);
 
         if ($pendingData > 0) {
-            // 2. Buat ID Weekly Approval baru
-            $weeklyData = [
-                'period_start'      => date('Y-m-d', strtotime($startOfWeek)),
-                'period_end'        => date('Y-m-d', strtotime($endOfWeek)),
-                'status_qc'         => 'Pending',
-                'status_production' => 'Pending'
-            ];
-            $weeklyModel->insert($weeklyData);
-            $newWeeklyId = $weeklyModel->getInsertID();
+            $existing = $weeklyModel->where('period_start', $periodStart)
+                ->where('period_end', $periodEnd)
+                ->groupStart()
+                    ->where('doc_type', 'startup')
+                    ->orWhere('doc_type IS NULL')
+                    ->orWhere('doc_type', '')
+                ->groupEnd()
+                ->first();
 
-            // 3. Update semua data startup minggu ini agar masuk ke id mingguan tersebut
-            $builder->update(['weekly_id' => $newWeeklyId]);
+            if ($existing) {
+                $newWeeklyId = $existing['id'];
+            } else {
+                $weeklyData = [
+                    'doc_type'          => 'startup',
+                    'device'            => null,
+                    'process'           => null,
+                    'period_start'      => $periodStart,
+                    'period_end'        => $periodEnd,
+                    'status'            => 'Pending',
+                    'status_qc'         => 'Pending',
+                    'status_production' => 'Pending'
+                ];
+                $weeklyModel->insert($weeklyData);
+                $newWeeklyId = $weeklyModel->getInsertID();
+            }
 
-            // 4. Kirim Notifikasi (Contoh menggunakan Email Bawaan CI4)
-            $this->sendNotification($newWeeklyId, $weeklyData['period_start'], $weeklyData['period_end']);
+            $ids = array_column($rowsToClose, 'id');
+            foreach (array_chunk($ids, 500) as $chunk) {
+                $db->table('startup')->whereIn('id', $chunk)->update(['weekly_id' => $newWeeklyId]);
+            }
 
-            echo "Cronjob Berhasil: Minggu " . $weeklyData['period_start'] . " s/d " . $weeklyData['period_end'] . " di-close. (Total: $pendingData dokumen)\n";
+            $this->sendNotification($newWeeklyId, $periodStart, $periodEnd);
+
+            echo "Cronjob Berhasil: Periode {$periodStart} s/d {$periodEnd} di-close ke Weekly ID #{$newWeeklyId}. (Total: {$pendingData} baris)\n";
         } else {
-            echo "Cronjob Selesai: Tidak ada data baru untuk minggu ini.\n";
+            echo "Cronjob Selesai: Tidak ada data baru untuk periode {$periodStart} s/d {$periodEnd}.\n";
         }
     }
 
@@ -65,22 +82,37 @@ class Cronjob extends BaseController
     {
         $email = \Config\Services::email();
 
-        // Ganti dengan email departemen terkait
-        $to_emails = ['qc_dept@domain.com', 'production_dept@domain.com']; 
-        
+        $to_emails = ['qc_dept@domain.com', 'production_dept@domain.com'];
+
         $email->setTo($to_emails);
         $email->setSubject("Approval Mingguan Diperlukan - Periode $start s/d $end");
-        
+
         $message = "
         <h3>Halo Tim QC & Production,</h3>
-        <p>Data Checksheet Mingguan untuk periode <b>$start</b> sampai <b>$end</b> telah di-close secara otomatis oleh sistem.</p>
+        <p>Data Checksheet Mingguan untuk periode <b>$start (07:00)</b> sampai <b>$end (Akhir Shift C 06:59)</b> telah di-close secara otomatis oleh sistem.</p>
         <p>Mohon segera lakukan pengecekan dan Approval melalui sistem Checksheet.</p>
         <p><b>ID Approval Mingguan:</b> #$weeklyId</p>
         <br>
         <p>Terima kasih.</p>
         ";
-        
+
         $email->setMessage($message);
         $email->send();
+    }
+
+    public function syncLongHoliday()
+    {
+        if (!is_cli()) {
+            return "Akses ditolak. Hanya untuk Cronjob.";
+        }
+
+        date_default_timezone_set('Asia/Jakarta');
+        helper('workdate');
+
+        $service = new \App\Libraries\LongHolidayService();
+        $res     = $service->syncDueHolidays();
+        $todayOp = getOperationalTodayYmd();
+
+        echo "Sync Libur Panjang ({$todayOp}): jadwal={$res['synced_schedules']}, inserted={$res['inserted']}, skipped={$res['skipped']}\n";
     }
 }

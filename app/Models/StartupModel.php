@@ -18,7 +18,7 @@ class StartupModel extends Model
         'par037','par038','par039','par040','par041','par042','par043','par044','par045','par046','extra_params',
         'status','role','foreman','leader','supervisor','name', 'docno', 'revisi',
         'par015_unit', 'par016_unit', 'par018_unit', 'par019_unit', 'par020_unit', 
-        'par021_unit', 'weekly_id', 'edit_status', 'unlocked_by', 'reject_reason', 'reject_by', 'reject_date',
+        'par021_unit', 'weekly_id', 'is_auto_holiday', 'holiday_id', 'edit_status', 'unlocked_by', 'reject_reason', 'reject_by', 'reject_date',
         'created_at', 'updated_at', 'deleted_at'
     ];
 
@@ -44,11 +44,11 @@ class StartupModel extends Model
             if (!$db->fieldExists('work_date', 'startup')) {
                 $db->query("ALTER TABLE `startup` ADD COLUMN `work_date` DATE NULL AFTER `shift`, ADD INDEX `idx_startup_work_date` (`work_date`)");
             }
-            // Penyelarasan work_date Shift C dini hari (< 08:00 WIB) yang masih NULL atau belum mundur ke H-1
+            // Penyelarasan work_date Shift C dini hari (< 07:00 WIB / s/d 06:59:59) yang masih NULL atau belum mundur ke H-1
             $db->query("UPDATE `startup` 
                         SET `work_date` = DATE_SUB(DATE(`created_at`), INTERVAL 1 DAY) 
                         WHERE (`shift` = 'C' OR `shift` = '3') 
-                          AND TIME(`created_at`) < '08:00:00' 
+                          AND TIME(`created_at`) < '07:00:00' 
                           AND (`work_date` IS NULL OR `work_date` = DATE(`created_at`))");
             $db->query("UPDATE `startup` 
                         SET `work_date` = DATE(`created_at`) 
@@ -73,6 +73,12 @@ class StartupModel extends Model
             if (!$db->fieldExists('extra_params', 'startup')) {
                 $afterCol = $db->fieldExists('par046', 'startup') ? ' AFTER `par046`' : '';
                 $db->query("ALTER TABLE `startup` ADD COLUMN `extra_params` LONGTEXT NULL DEFAULT NULL{$afterCol}");
+            }
+            if (!$db->fieldExists('is_auto_holiday', 'startup')) {
+                $db->query("ALTER TABLE `startup` ADD COLUMN `is_auto_holiday` TINYINT(1) NOT NULL DEFAULT 0 AFTER `weekly_id`");
+            }
+            if (!$db->fieldExists('holiday_id', 'startup')) {
+                $db->query("ALTER TABLE `startup` ADD COLUMN `holiday_id` INT UNSIGNED NULL DEFAULT NULL AFTER `is_auto_holiday`");
             }
         } catch (\Throwable $e) {
             // Abaikan jika kolom sudah ada
@@ -386,20 +392,13 @@ class StartupModel extends Model
         $whereWeekly = "s.weekly_id = " . $escWeekly;
 
         $workDateSql = getWorkDateSql('s');
-        if (!empty($periodStart)) {
-            if (!empty($periodEnd)) {
-                $tsStart = strtotime($periodStart);
-                $tsEnd = strtotime($periodEnd);
-                $startStr = date('Y-m-d', $tsStart);
-                $endStr = date('Y-m-d', $tsEnd);
-                $whereWeekly = "(s.weekly_id = "
-                    . $escWeekly
-                    . " OR (" . $workDateSql . " >= '"
-                    . $startStr
-                    . "' AND " . $workDateSql . " <= '"
-                    . $endStr
-                    . "'))";
-            }
+        if (!empty($periodStart) && !empty($periodEnd)) {
+            $tsStart = strtotime($periodStart);
+            $tsEnd = strtotime($periodEnd);
+            $startStr = date('Y-m-d', $tsStart);
+            $endStr = date('Y-m-d', $tsEnd);
+            // Filter ketat sesuai rentang work_date periode agar tidak membocorkan tanggal di luar periode/bulan lain
+            $whereWeekly = "(" . $workDateSql . " >= '" . $startStr . "' AND " . $workDateSql . " <= '" . $endStr . "')";
         }
 
         $sql = "SELECT DISTINCT s.id, s.number, s.created_at, s.work_date, s.process, s.device, COALESCE(s.device, p.device) as final_device, d.name as device_name, s.machno, s.model, s.lotno, s.empid, s.shift, s.group, s.status, s.role, s.foreman, s.leader, s.supervisor, p.name as process_name, s.reject_reason, s.reject_by, s.reject_date
@@ -455,36 +454,22 @@ class StartupModel extends Model
         $hasEnd = !empty($periodEnd);
 
         $workDateSql = getWorkDateSql('s');
-        if ($hasWeekly && $hasStart && $hasEnd) {
-            $escW = $this->db->escape(
-                $weeklyId
-            );
+        if ($hasStart && $hasEnd) {
             $tsS = strtotime($periodStart);
             $tsE = strtotime($periodEnd);
             $startStr = date('Y-m-d', $tsS);
             $endStr = date('Y-m-d', $tsE);
-            $sql .= " AND (s.weekly_id = "
-                . $escW
-                . " OR (" . $workDateSql . " >= '"
-                . $startStr
-                . "' AND " . $workDateSql . " <= '"
-                . $endStr
-                . "'))";
-        } elseif ($hasWeekly) {
-            $escW = $this->db->escape(
-                $weeklyId
-            );
-            $sql .= " AND s.weekly_id = " . $escW;
-        } elseif ($hasStart && $hasEnd) {
-            $tsS = strtotime($periodStart);
-            $tsE = strtotime($periodEnd);
-            $startStr = date('Y-m-d', $tsS);
-            $endStr = date('Y-m-d', $tsE);
+            // Filter ketat berdasarkan work_date periode (maks 7 hari dalam 1 bulan) agar tidak bocor ke minggu/bulan lain
             $sql .= " AND " . $workDateSql . " >= '"
                 . $startStr
                 . "' AND " . $workDateSql . " <= '"
                 . $endStr
                 . "'";
+        } elseif ($hasWeekly) {
+            $escW = $this->db->escape(
+                $weeklyId
+            );
+            $sql .= " AND s.weekly_id = " . $escW;
         }
 
         $ignoreMach = ['', 'ALL', 'null', '-'];
@@ -683,7 +668,7 @@ class StartupModel extends Model
 
                 if ($isInvalidName) {
                     $rowEmp = $r['empid'] ?? '';
-                    if (!empty($rowEmp)) {
+                    if (!empty($rowEmp) && $rowEmp !== '-') {
                         try {
                             $empData = $empModel->getDataEmp(
                                 $rowEmp

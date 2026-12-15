@@ -3,7 +3,7 @@
 
     $chk = function (bool $checked): string {
         if ($checked) {
-            return '<span class="cb cb-checked">&#10003;</span>';
+            return '<span class="cb cb-checked"><span class="cb-mark">&#10004;</span></span>';
         }
         return '<span class="cb">&nbsp;</span>';
     };
@@ -45,6 +45,12 @@
     while (count($printImplRows) < 2) {
         $printImplRows[] = ['date' => '', 'model_name' => '', 'lot_number' => '', 'remarks' => ''];
     }
+
+    // Simbol revisi segitiga "4" (embedded base64 agar 100% tampil di Print & Dompdf PDF)
+    $rev4ImgPath = FCPATH . 'assets/img/rev4-triangle.png';
+    $rev4ImgSrc  = is_file($rev4ImgPath)
+        ? 'data:image/png;base64,' . base64_encode((string) file_get_contents($rev4ImgPath))
+        : base_url('assets/img/rev4-triangle.png');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -127,19 +133,29 @@
             margin-bottom: 2px;
         }
         .cb {
+            position: relative;
             display: inline-block;
-            width: 9.5px;
-            height: 9.5px;
-            border: 1px solid #111;
+            width: 10.5px;
+            height: 10.5px;
+            border: 1.2px solid #111;
             text-align: center;
-            line-height: 8.5px;
-            font-size: 7.5px;
+            line-height: 10px;
+            font-size: 8px;
             vertical-align: middle;
-            margin-right: 2px;
+            margin-right: 3px;
+            overflow: visible;
         }
         .cb-checked {
+            background: #ffffff;
+        }
+        .cb-mark {
+            position: absolute;
+            top: -4.5px;
+            left: 0px;
+            font-size: 15px;
             font-weight: bold;
-            background: #eef4ff;
+            line-height: 1;
+            color: #111;
         }
         .info-table td {
             padding: 1.5px 4px;
@@ -277,6 +293,29 @@
             margin-left: auto;
             margin-top: 4px;
         }
+        .confirm-outer {
+            width: 100%;
+            margin-top: 4px;
+            border-collapse: collapse;
+        }
+        .confirm-outer td.confirm-rev-cell {
+            width: 46%;
+            text-align: right;
+            vertical-align: top;
+            padding: 3px 12px 0 0;
+            border: none;
+        }
+        .confirm-outer td.confirm-box-cell {
+            width: 54%;
+            vertical-align: top;
+            padding: 0;
+            border: none;
+        }
+        .rev-triangle-img {
+            width: 28px;
+            height: auto;
+            display: inline-block;
+        }
         .confirm-table td {
             border: 1px solid #111;
             padding: 2.5px 5px;
@@ -382,12 +421,12 @@
                     <tr>
                         <td class="km-lbl">Rev. No</td>
                         <td class="km-col">:</td>
-                        <td class="km-val">3</td>
+                        <td class="km-val">4</td>
                     </tr>
                     <tr>
                         <td class="km-lbl">Effective Date</td>
                         <td class="km-col">:</td>
-                        <td class="km-val">7 April 2026</td>
+                        <td class="km-val">1 Desember 2026</td>
                     </tr>
                     <tr>
                         <td class="km-lbl">Page</td>
@@ -534,31 +573,38 @@
     </table>
     <div class="note-small">* Please continue to 2nd page if the column does not enough.</div>
 
-    <!-- CONFIRMATION BLOCK #1 (Image 2): EXECUTOR DOCUMENT -->
-    <div class="confirm-wrap">
-        <table class="confirm-table">
-            <tr>
-                <td style="width: 44%; font-weight: bold; background: #f2f2f2;">Date of Confirmation</td>
-                <td style="width: 56%; font-weight: bold; background: #f2f2f2;">Signature of confirmed section</td>
-            </tr>
-            <tr>
-                <td class="confirm-sig-cell">
-                    <?= !empty($form['exec_confirmed_date']) ? date('d F Y', strtotime($form['exec_confirmed_date'])) : '' ?>
-                </td>
-                <td class="confirm-sig-cell">
-                    <?php if (!empty($form['exec_confirmed_at'])): ?>
-                        <div class="stamp-sec-head">
-                            <div class="st-hdr">CONFIRMED (EXECUTOR)</div>
-                            <div class="st-nm"><?= esc($form['exec_confirmed_by_name']) ?></div>
-                            <div class="st-dt"><?= date('d/m/Y H:i', strtotime($form['exec_confirmed_at'])) ?></div>
-                        </div>
-                    <?php endif; ?>
-                    <div class="sec-head-label">Section Head</div>
-                </td>
-            </tr>
-        </table>
-        <div class="confirm-caption">Confirmed section is executor document</div>
-    </div>
+    <!-- CONFIRMATION BLOCK #1 (Image 2): EXECUTOR DOCUMENT + SIMBOL REVISI 4 -->
+    <table class="confirm-outer">
+        <tr>
+            <td class="confirm-rev-cell">
+                <img src="<?= $rev4ImgSrc ?>" alt="Rev 4" class="rev-triangle-img">
+            </td>
+            <td class="confirm-box-cell">
+                <table class="confirm-table">
+                    <tr>
+                        <td style="width: 44%; font-weight: bold; background: #f2f2f2;">Date of Confirmation</td>
+                        <td style="width: 56%; font-weight: bold; background: #f2f2f2;">Signature of confirmed section</td>
+                    </tr>
+                    <tr>
+                        <td class="confirm-sig-cell">
+                            <?= !empty($form['exec_confirmed_date']) ? date('d F Y', strtotime($form['exec_confirmed_date'])) : '' ?>
+                        </td>
+                        <td class="confirm-sig-cell">
+                            <?php if (!empty($form['exec_confirmed_at'])): ?>
+                                <div class="stamp-sec-head">
+                                    <div class="st-hdr">CONFIRMED (EXECUTOR)</div>
+                                    <div class="st-nm"><?= esc($form['exec_confirmed_by_name']) ?></div>
+                                    <div class="st-dt"><?= date('d/m/Y H:i', strtotime($form['exec_confirmed_at'])) ?></div>
+                                </div>
+                            <?php endif; ?>
+                            <div class="sec-head-label">Section Head</div>
+                        </td>
+                    </tr>
+                </table>
+                <div class="confirm-caption">Confirmed section is executor document</div>
+            </td>
+        </tr>
+    </table>
 
     <!-- SECTION III: IMPLEMENTATION RECORD (Image 3: 4-column table DATE | MODEL NAME | LOT NUMBER | REMARKS) -->
     <div class="section-bar">III. Implementation Record</div>
@@ -640,12 +686,12 @@
                         <tr>
                             <td class="km-lbl">Rev. No</td>
                             <td class="km-col">:</td>
-                            <td class="km-val">3</td>
+                            <td class="km-val">4</td>
                         </tr>
                         <tr>
                             <td class="km-lbl">Effective Date</td>
                             <td class="km-col">:</td>
-                            <td class="km-val">7 April 2026</td>
+                            <td class="km-val">1 Desember 2026</td>
                         </tr>
                         <tr>
                             <td class="km-lbl">Page</td>
@@ -704,30 +750,37 @@
         </table>
 
         <!-- IMAGE 5: Otomatis timpa/mirror stempel Section Head Executor dari Halaman 1 -->
-        <div class="confirm-wrap" style="margin-top: 8px;">
-            <table class="confirm-table">
-                <tr>
-                    <td style="width: 44%; font-weight: bold; background: #f2f2f2;">Date of Confirmation</td>
-                    <td style="width: 56%; font-weight: bold; background: #f2f2f2;">Signature of confirmed section</td>
-                </tr>
-                <tr>
-                    <td class="confirm-sig-cell">
-                        <?= !empty($form['exec_confirmed_date']) ? date('d F Y', strtotime($form['exec_confirmed_date'])) : '' ?>
-                    </td>
-                    <td class="confirm-sig-cell">
-                        <?php if (!empty($form['exec_confirmed_at'])): ?>
-                            <div class="stamp-sec-head">
-                                <div class="st-hdr">CONFIRMED (EXECUTOR)</div>
-                                <div class="st-nm"><?= esc($form['exec_confirmed_by_name']) ?></div>
-                                <div class="st-dt"><?= date('d/m/Y H:i', strtotime($form['exec_confirmed_at'])) ?></div>
-                            </div>
-                        <?php endif; ?>
-                        <div class="sec-head-label">Section Head</div>
-                    </td>
-                </tr>
-            </table>
-            <div class="confirm-caption">Confirmed section is executor document</div>
-        </div>
+        <table class="confirm-outer" style="margin-top: 8px;">
+            <tr>
+                <td class="confirm-rev-cell">
+                    <img src="<?= $rev4ImgSrc ?>" alt="Rev 4" class="rev-triangle-img">
+                </td>
+                <td class="confirm-box-cell">
+                    <table class="confirm-table">
+                        <tr>
+                            <td style="width: 44%; font-weight: bold; background: #f2f2f2;">Date of Confirmation</td>
+                            <td style="width: 56%; font-weight: bold; background: #f2f2f2;">Signature of confirmed section</td>
+                        </tr>
+                        <tr>
+                            <td class="confirm-sig-cell">
+                                <?= !empty($form['exec_confirmed_date']) ? date('d F Y', strtotime($form['exec_confirmed_date'])) : '' ?>
+                            </td>
+                            <td class="confirm-sig-cell">
+                                <?php if (!empty($form['exec_confirmed_at'])): ?>
+                                    <div class="stamp-sec-head">
+                                        <div class="st-hdr">CONFIRMED (EXECUTOR)</div>
+                                        <div class="st-nm"><?= esc($form['exec_confirmed_by_name']) ?></div>
+                                        <div class="st-dt"><?= date('d/m/Y H:i', strtotime($form['exec_confirmed_at'])) ?></div>
+                                    </div>
+                                <?php endif; ?>
+                                <div class="sec-head-label">Section Head</div>
+                            </td>
+                        </tr>
+                    </table>
+                    <div class="confirm-caption">Confirmed section is executor document</div>
+                </td>
+            </tr>
+        </table>
     </div>
 <?php endforeach; ?>
 

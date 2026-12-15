@@ -25,6 +25,12 @@
     $yesterday = date('Y-m-d', strtotime('-1 day'));
     $initialDate = $today;
     $autoShift = function_exists('getAutoShift') ? getAutoShift() : 'A';
+    $isAdmin = (bool) $session->get('isadmin');
+    $isRegularOp = \App\Models\EmpModel::isOperatorPosition(
+        (string) $session->get('positionid'),
+        $isAdmin
+    );
+    $isEarlyShiftC = ((int) date('H') < 7);
   ?>
 
     <div class="container-fluid">
@@ -41,10 +47,71 @@
               <div class="mb-3 row">
                 <label for="date" class="col-sm-2 col-form-label">Date</label>
                 <div class="col-sm-6">
-                  <input type="date" class="form-control font-weight-bold" id="date" name="date" 
-                         value="<?= $initialDate ?>" 
-                         min="<?= $yesterday ?>" 
-                         max="<?= $today ?>" required>
+                  <?php if ($isAdmin): ?>
+                    <input type="date" class="form-control font-weight-bold" id="date" name="date"
+                           value="<?= $initialDate ?>" required>
+                  <?php else: ?>
+                    <input type="date" class="form-control font-weight-bold" id="date" name="date"
+                           value="<?= $initialDate ?>"
+                           min="<?= $yesterday ?>"
+                           max="<?= $today ?>"
+                           data-min-date="<?= $yesterday ?>"
+                           data-max-date="<?= $today ?>"
+                           required>
+                  <?php endif; ?>
+                  <small class="form-text text-muted d-block mt-1">
+                    <?php if ($isEarlyShiftC): ?>
+                      <i class="fas fa-info-circle text-primary"></i> Jam server saat ini dini hari (00:00&ndash;06:59). Untuk Shift C, biarkan tanggal hari ini &mdash; sistem otomatis mencatat ke tanggal operasional kemarin (<strong><?= date('d/m/Y', strtotime('-1 day')) ?></strong>).<?= !$isAdmin ? ' (Batas pilih tanggal: H-1 s/d hari ini, tidak bisa maju.)' : '' ?>
+                    <?php elseif ($isAdmin): ?>
+                      Mode Admin: tanggal input dapat diatur bebas (maju/mundur). Khusus input Shift C dini hari (00:00&ndash;06:59), gunakan tanggal hari ini agar otomatis masuk ke operasional H-1.
+                    <?php else: ?>
+                      Batas tanggal: <strong><?= date('d/m/Y', strtotime('-1 day')) ?></strong> (H-1) s/d <strong><?= date('d/m/Y') ?></strong> (Hari ini) &mdash; tidak dapat diatur maju. Khusus Shift C dini hari (00:00&ndash;06:59), gunakan tanggal hari ini agar otomatis masuk ke operasional H-1.
+                    <?php endif; ?>
+                  </small>
+                </div>
+                <div class="col-sm-4 d-flex flex-column align-items-start">
+                  <?php if (!$isRegularOp): ?>
+                    <button type="button"
+                            class="btn btn-outline-primary btn-sm fw-bold shadow-sm d-inline-flex align-items-center gap-1"
+                            id="btn-libur-panjang"
+                            data-bs-toggle="modal"
+                            data-bs-target="#modalLiburPanjang"
+                            title="Atur jadwal Libur Panjang (otomatis mengisi Mesin Libur pada semua Startup)">
+                      <i class="fas fa-calendar-times"></i>
+                      <span>Libur Panjang</span>
+                      <span id="lh-btn-count" class="badge bg-primary d-none">0</span>
+                    </button>
+                  <?php endif; ?>
+                  <?php
+                    $lhSummary  = $longHolidaySummary ?? ['active' => [], 'upcoming' => null];
+                    $lhActive   = is_array($lhSummary['active'] ?? null) ? $lhSummary['active'] : [];
+                    $lhUpcoming = $lhSummary['upcoming'] ?? null;
+                    $formatLhRange = static function (array $row): string {
+                        $s = date('d/m/Y', strtotime((string)$row['start_date']));
+                        $e = date('d/m/Y', strtotime((string)$row['end_date']));
+                        return ($s === $e) ? $s : ($s . ' - ' . $e);
+                    };
+                    $formatLhSetter = static function (array $row): string {
+                        $emp = trim((string)($row['updated_by_empid'] ?? ''));
+                        if ($emp === '') {
+                            $emp = trim((string)($row['created_by_empid'] ?? ''));
+                        }
+                        return $emp !== '' ? $emp : '-';
+                    };
+                  ?>
+                  <div id="long-holiday-status-note" class="<?= !$isRegularOp ? 'mt-1' : 'mt-0' ?> small">
+                    <?php if (!empty($lhActive)): ?>
+                      <?php foreach ($lhActive as $lhItem): ?>
+                        <div class="text-primary fw-semibold" style="font-size: 0.76rem; line-height: 1.35;">
+                          <i class="fas fa-calendar-check me-1"></i>Libur Panjang aktif: <?= esc($formatLhRange($lhItem)) ?> (Disetting oleh: <strong><?= esc($formatLhSetter($lhItem)) ?></strong>)
+                        </div>
+                      <?php endforeach; ?>
+                    <?php elseif (!empty($lhUpcoming)): ?>
+                      <div class="text-secondary" style="font-size: 0.76rem; line-height: 1.35;">
+                        <i class="fas fa-calendar-alt text-primary me-1"></i>Jadwal Libur Panjang: <?= esc($formatLhRange($lhUpcoming)) ?> (Disetting oleh: <strong><?= esc($formatLhSetter($lhUpcoming)) ?></strong>)
+                      </div>
+                    <?php endif; ?>
+                  </div>
                 </div>
               </div>
 
@@ -148,7 +215,9 @@
               <div class="mb-3 row">
                 <label for="lotno-txt" class="col-sm-2 col-form-label">Lot Number <span id="req-lot" class="text-danger d-none">*</span></label>
                 <div class="col-sm-6">
-                  <input type="text" class="form-control" id="lotno-txt" name="lotno-txt" onkeyup="this.value = this.value.toUpperCase()">
+                  <select class="form-control" id="lotno-txt" name="lotno-txt">
+                    <option value="">-- Ketik atau Pilih Lot Number --</option>
+                  </select>
                 </div>
               </div>
 
@@ -189,9 +258,9 @@
                     <span class="input-group-text text-primary font-weight-bold" id="basic-addon2" style="background-color: #f0f7ff;">Shift----:</span>
                     <select class="form-control font-weight-bold" id="shift-txt" name="shift-txt" required>
                         <option value="">Pilih Shift (Wajib)</option>
-                        <option value="A" <?= $autoShift === 'A' ? 'selected' : '' ?>>A (Pagi: 07:01 - 15:40)</option>
+                        <option value="A" <?= $autoShift === 'A' ? 'selected' : '' ?>>A (Pagi: 07:00 - 15:40)</option>
                         <option value="B" <?= $autoShift === 'B' ? 'selected' : '' ?>>B (Sore: 15:41 - 23:20)</option>
-                        <option value="C" <?= $autoShift === 'C' ? 'selected' : '' ?>>C (Malam: 23:21 - 07:00)</option>
+                        <option value="C" <?= $autoShift === 'C' ? 'selected' : '' ?>>C (Malam: 23:21 - 06:59)</option>
                     </select>
                   </div>
 
@@ -212,28 +281,45 @@
           </div>
           <?php
             if (session()->getFlashdata('message')){
-              echo '<p id=msgsuccess class="invisible">' . session()->getFlashdata('message').'</p>';
+              echo '<p id="msgsuccess" class="invisible">' . esc(session()->getFlashdata('message')) . '</p>';
             }else{
-              echo '<p id=msgsuccess class="invisible">Kosong</p>';
+              echo '<p id="msgsuccess" class="invisible">Kosong</p>';
             }
           ?>
           <div id="standby-wrapper" class="card border-warning mb-3 shadow-sm" style="display: none; background: #fffdf5; border-radius: 6px;">
             <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-              <div class="d-flex align-items-center">
-                <div class="form-check form-switch me-2 mb-0" style="min-height: auto;">
-                  <input class="form-check-input" type="checkbox" id="is-standby" name="is_standby" value="1" style="cursor: pointer; width: 2em; height: 1.1em; margin-top: 0.15em;">
-                </div>
-                <div>
+              <div class="d-flex flex-wrap align-items-center gap-3">
+                <div class="d-flex align-items-center">
+                  <div class="form-check form-switch me-2 mb-0" style="min-height: auto;">
+                    <input class="form-check-input" type="checkbox" id="is-standby" name="is_standby" value="1" style="cursor: pointer; width: 2em; height: 1.1em; margin-top: 0.15em;">
+                  </div>
                   <label for="is-standby" class="form-check-label fw-bold text-dark mb-0 small" style="cursor: pointer;">
                     <i class="fas fa-power-off text-warning me-1"></i> Mesin Stand By
                   </label>
-                  <span class="text-muted ms-2 d-none d-sm-inline" style="font-size: 0.78rem;">
-                    (Aktifkan jika mesin idle/standby: parameter otomatis "-", Note wajib diisi)
-                  </span>
                 </div>
+
+                <div class="vr d-none d-sm-inline-block" style="height: 20px; opacity: 0.25;"></div>
+
+                <div class="d-flex align-items-center">
+                  <div class="form-check form-switch me-2 mb-0" style="min-height: auto;">
+                    <input class="form-check-input" type="checkbox" id="is-libur" name="is_libur" value="1" style="cursor: pointer; width: 2em; height: 1.1em; margin-top: 0.15em;">
+                  </div>
+                  <label for="is-libur" class="form-check-label fw-bold text-dark mb-0 small" style="cursor: pointer;">
+                    <i class="fas fa-calendar-times text-primary me-1"></i> Mesin Libur
+                  </label>
+                </div>
+
+                <span class="text-muted d-none d-md-inline" style="font-size: 0.78rem;">
+                  (Parameter otomatis "-", Note otomatis terisi &amp; dapat ditambah keterangan)
+                </span>
               </div>
-              <div id="standby-badge" class="badge bg-warning text-dark px-2 py-1 fw-bold shadow-sm" style="display: none; font-size: 0.75rem;">
-                <i class="fas fa-pause-circle me-1"></i> STAND BY AKTIF
+              <div class="d-flex align-items-center gap-2">
+                <div id="standby-badge" class="badge bg-warning text-dark px-2 py-1 fw-bold shadow-sm" style="display: none; font-size: 0.75rem;">
+                  <i class="fas fa-pause-circle me-1"></i> STAND BY AKTIF
+                </div>
+                <div id="libur-badge" class="badge bg-primary text-white px-2 py-1 fw-bold shadow-sm" style="display: none; font-size: 0.75rem;">
+                  <i class="fas fa-calendar-times me-1"></i> HARI LIBUR AKTIF
+                </div>
               </div>
             </div>
           </div>
@@ -250,21 +336,344 @@
     </div>
   </form>
 
+  <?php if (!$isRegularOp): ?>
+  <!-- Modal Pengaturan Libur Panjang (terpisah di luar #form-action agar tidak nested form) -->
+  <div class="modal fade" id="modalLiburPanjang" tabindex="-1" aria-labelledby="modalLiburPanjangLabel" aria-hidden="true" style="z-index: 100060;">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content border-0 shadow">
+        <div class="modal-header bg-primary text-white">
+          <h5 class="modal-title fw-bold" id="modalLiburPanjangLabel">
+            <i class="fas fa-calendar-times me-2"></i>Pengaturan Libur Panjang (Startup)
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="lh-modal-alert" class="alert d-none py-2 small" role="alert"></div>
+
+          <div class="card border-primary-subtle bg-light mb-3">
+            <div class="card-body py-3">
+              <h6 class="fw-bold text-primary mb-2" id="lh-form-title">
+                <i class="fas fa-plus-circle me-1"></i>Tambah Jadwal Libur Panjang
+              </h6>
+              <form id="form-long-holiday" novalidate>
+                <input type="hidden" id="lh-id" value="">
+                <div class="row g-2 align-items-end">
+                  <div class="col-md-4">
+                    <label for="lh-start-date" class="form-label small fw-bold mb-1">Tanggal Mulai <span class="text-danger">*</span></label>
+                    <input type="date" class="form-control form-control-sm" id="lh-start-date" required>
+                  </div>
+                  <div class="col-md-4">
+                    <label for="lh-end-date" class="form-label small fw-bold mb-1">Tanggal Selesai <span class="text-danger">*</span></label>
+                    <input type="date" class="form-control form-control-sm" id="lh-end-date" required>
+                  </div>
+                  <div class="col-md-4 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm fw-bold flex-grow-1" id="lh-btn-submit">
+                      <i class="fas fa-save me-1"></i>Simpan Jadwal
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="lh-btn-cancel-edit">
+                      Batal
+                    </button>
+                  </div>
+                </div>
+                <div class="form-text text-muted mt-2" style="font-size: 0.78rem;">
+                  <i class="fas fa-info-circle text-primary me-1"></i>
+                  Keterangan default: <strong>Hari libur</strong> &bull; Berlaku global untuk semua proses <strong>Startup</strong> yang memiliki Machine Number. Jika di rentang tanggal ini ada operator tetap submit, data libur tanggal tersebut otomatis digantikan oleh data submit terbaru.
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="fw-bold text-dark m-0">
+              <i class="fas fa-list-alt me-1 text-primary"></i>Daftar Jadwal Libur Panjang
+            </h6>
+            <span class="small text-muted" id="lh-total-label">Memuat...</span>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered table-hover align-middle mb-0" style="width: 100% !important; table-layout: auto;">
+              <thead class="table-light text-center small">
+                <tr>
+                  <th style="width: 45px;">No</th>
+                  <th>Rentang Tanggal &amp; Status</th>
+                  <th style="width: 110px;">Note</th>
+                  <th>Disetting Oleh</th>
+                  <th style="width: 120px;">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="lh-table-body" class="small">
+                <tr>
+                  <td colspan="5" class="text-center text-muted py-3">Memuat daftar jadwal...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <?php endif; ?>
+
 </main>
 <script>
+var registeredMachinesMap = {};
+var IS_ADMIN_USER = <?= $isAdmin ? 'true' : 'false' ?>;
+var DATE_BOUNDS_STATE = {
+    min: "<?= $yesterday ?>",
+    max: "<?= $today ?>",
+    epochAtSyncMs: <?= time() * 1000 ?>,
+    perfAtSyncMs: (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0
+};
+
+function formatJakartaYmd(epochMs) {
+    var d = new Date(epochMs + (7 * 3600 * 1000));
+    var y = d.getUTCFullYear();
+    var m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    var day = String(d.getUTCDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+}
+
+function formatDmy(ymd) {
+    if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '-';
+    var p = ymd.split('-');
+    return p[2] + '/' + p[1] + '/' + p[0];
+}
+
+function getAllowedDateBounds() {
+    var nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+    var elapsed = Math.max(0, nowPerf - DATE_BOUNDS_STATE.perfAtSyncMs);
+    var curServerEpoch = DATE_BOUNDS_STATE.epochAtSyncMs + elapsed;
+    return {
+        min: formatJakartaYmd(curServerEpoch - (24 * 3600 * 1000)),
+        max: formatJakartaYmd(curServerEpoch)
+    };
+}
+
+function syncServerDateBounds(updateDefaultIfUnchanged) {
+    $.ajax({
+        url: "<?= base_url('input/server-date') ?>",
+        type: "GET",
+        dataType: "json",
+        cache: false
+    }).done(function(res) {
+        if (!res || !res.today || !res.yesterday) return;
+        var prevMax = DATE_BOUNDS_STATE.max;
+        DATE_BOUNDS_STATE.min = res.yesterday;
+        DATE_BOUNDS_STATE.max = res.today;
+        if (typeof res.epoch_ms === 'number' && res.epoch_ms > 0) {
+            DATE_BOUNDS_STATE.epochAtSyncMs = res.epoch_ms;
+            DATE_BOUNDS_STATE.perfAtSyncMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+        }
+        var $dateEl = $('#date');
+        if (!IS_ADMIN_USER && $dateEl.length) {
+            $dateEl.attr('min', res.yesterday).attr('max', res.today);
+            $dateEl.attr('data-min-date', res.yesterday).attr('data-max-date', res.today);
+            var curVal = $.trim($dateEl.val() || '');
+            if (updateDefaultIfUnchanged && curVal === prevMax && res.today !== prevMax) {
+                $dateEl.val(res.today);
+            } else if (curVal && (curVal > res.today || curVal < res.yesterday)) {
+                $dateEl.val(res.today);
+            }
+        }
+    });
+}
+
+function enforceInputDateBounds(showAlert) {
+    if (IS_ADMIN_USER) return true;
+    var $dateEl = $('#date');
+    if (!$dateEl.length) return true;
+
+    var bounds = getAllowedDateBounds();
+    $dateEl.attr('min', bounds.min).attr('max', bounds.max);
+    $dateEl.attr('data-min-date', bounds.min).attr('data-max-date', bounds.max);
+
+    var val = $.trim($dateEl.val() || '');
+    if (!val || !/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        $dateEl.val(bounds.max);
+        if (showAlert) {
+            alert('GAGAL: Tanggal input tidak valid. Tanggal dikembalikan ke hari ini (' + formatDmy(bounds.max) + ').');
+        }
+        return false;
+    }
+
+    if (val > bounds.max) {
+        $dateEl.val(bounds.max);
+        if (showAlert) {
+            alert('GAGAL: Tanggal input tidak boleh diatur maju dari hari ini (' + formatDmy(bounds.max) + ').\nTanggal dikembalikan ke hari ini.');
+        }
+        return false;
+    }
+
+    if (val < bounds.min) {
+        $dateEl.val(bounds.max);
+        if (showAlert) {
+            alert('GAGAL: Tanggal input hanya boleh mundur maksimal H-1 (' + formatDmy(bounds.min) + ') s/d hari ini (' + formatDmy(bounds.max) + ').\nTanggal dikembalikan ke hari ini.');
+        }
+        return false;
+    }
+
+    return true;
+}
+
 $(document).ready(function()
 {
+    $('#date').on('change blur', function() {
+        enforceInputDateBounds(true);
+    });
+    $('#form-action').on('submit', function(e) {
+        if (!enforceInputDateBounds(true)) {
+            e.preventDefault();
+            return false;
+        }
+    });
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden) syncServerDateBounds(true);
+    });
+    window.addEventListener('focus', function() {
+        syncServerDateBounds(true);
+    });
+    window.addEventListener('pageshow', function(e) {
+        if (e.persisted) syncServerDateBounds(true);
+    });
     $('#machno-txt').select2({
         placeholder: "-- Ketik atau Pilih Machine Number --",
         allowClear: true,
-        width: '100%'
+        tags: true,
+        width: '100%',
+        createTag: function (params) {
+            var term = $.trim(params.term || '').replace(/\s+/g, ' ').toUpperCase();
+            if (term === '' || term === '-' || registeredMachinesMap[term]) return null;
+            return {
+                id: term,
+                text: term,
+                newTag: true
+            };
+        },
+        templateResult: function (data) {
+            if (data.newTag) {
+                return data.text + ' (+ Daftarkan Mesin Baru)';
+            }
+            return data.text;
+        }
+    });
+
+    $('#machno-txt').on('select2:select', function(e) {
+        var data = e.params ? e.params.data : null;
+        if (!data || !data.newTag) {
+            return;
+        }
+
+        var newMach = $.trim(data.id || '').replace(/\s+/g, ' ').toUpperCase();
+        var processCode = $('#process-txt').val();
+
+        if (!processCode || processCode === '-' || processCode === 'null') {
+            alert('Pilih Device, Process, dan Doc. Type terlebih dahulu sebelum mendaftarkan Machine Number baru!');
+            $('#machno-txt option').filter(function() { return $(this).val() === newMach && !registeredMachinesMap[newMach]; }).remove();
+            $('#machno-txt').val('').trigger('change');
+            return;
+        }
+
+        if (!confirm("Mesin '" + newMach + "' belum terdaftar untuk proses ini.\nYakin ingin mendaftarkan sebagai Machine Number baru?")) {
+            $('#machno-txt option').filter(function() { return $(this).val() === newMach && !registeredMachinesMap[newMach]; }).remove();
+            $('#machno-txt').val('').trigger('change');
+            return;
+        }
+
+        var postData = {
+            process_code: processCode,
+            machine_name: newMach
+        };
+        var $csrfInp = $('#form-action input[name="<?= csrf_token() ?>"]');
+        if ($csrfInp.length) {
+            postData[$csrfInp.attr('name')] = $csrfInp.val();
+        }
+
+        $.post("<?= base_url('machine/auto-register') ?>", postData, function(res) {
+            if (res && (res.status === 'registered' || res.status === 'exists')) {
+                registeredMachinesMap[newMach] = true;
+                data.newTag = false;
+            } else {
+                alert((res && res.message) ? res.message : 'Gagal mendaftarkan Machine Number baru.');
+                $('#machno-txt option').filter(function() { return $(this).val() === newMach; }).remove();
+                $('#machno-txt').val('').trigger('change');
+            }
+        }, 'json').fail(function(xhr) {
+            var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal mendaftarkan Machine Number baru.';
+            alert(msg);
+            $('#machno-txt option').filter(function() { return $(this).val() === newMach; }).remove();
+            $('#machno-txt').val('').trigger('change');
+        });
+    });
+
+    $('#lotno-txt').select2({
+        placeholder: "-- Ketik atau Pilih Lot Number --",
+        allowClear: true,
+        tags: true,
+        width: '100%',
+        ajax: {
+            url: "<?= base_url('lot/list') ?>",
+            dataType: 'json',
+            delay: 250,
+            data: function (params) {
+                return {
+                    device: $('#device-txt').val() || '',
+                    process: $('#process-txt').val() || '',
+                    q: params.term || ''
+                };
+            },
+            processResults: function (data) {
+                return {
+                    results: (data && Array.isArray(data.results)) ? data.results : []
+                };
+            },
+            cache: false
+        },
+        createTag: function (params) {
+            var term = $.trim(params.term || '').toUpperCase();
+            if (term === '' || term === '-') return null;
+            return {
+                id: term,
+                text: term,
+                newTag: true
+            };
+        },
+        templateResult: function (data) {
+            if (data.newTag) {
+                return data.text + ' (Lot Baru)';
+            }
+            return data.text;
+        }
+    });
+
+    $('#lotno-txt').on('select2:select', function(e) {
+        var selectedLot = $.trim($(this).val() || '').toUpperCase();
+        var deviceVal   = $('#device-txt').val() || '';
+        var processCode = $('#process-txt').val() || '';
+
+        if (selectedLot && selectedLot !== '-') {
+            var postData = {
+                device: (deviceVal && deviceVal !== '-') ? deviceVal : '',
+                process_code: (processCode && processCode !== '-') ? processCode : '',
+                lot_number: selectedLot
+            };
+            var $csrfInp = $('#form-action input[name="<?= csrf_token() ?>"]');
+            if ($csrfInp.length) {
+                postData[$csrfInp.attr('name')] = $csrfInp.val();
+            }
+
+            $.post("<?= base_url('lot/auto-register') ?>", postData, function() {}, 'json');
+        }
     });
 
     $('#device-txt').change(updateDevice);
     updateDevice();
     $('#submit').hide();
-    if($('#msgsuccess').html()!="Kosong"){
-        alert($('#msgsuccess').html());
+    var flashMsg = $.trim($('#msgsuccess').text());
+    if(flashMsg && flashMsg !== "Kosong"){
+        alert(flashMsg);
     }
 
     $('#process-name-txt').change(fillDocType);
@@ -397,6 +806,11 @@ function applyDynamicModelStandards(stds, modelName) {
 }
 
 function checkSubmit() {
+    if (!enforceInputDateBounds(true)) {
+        $('#date').focus();
+        return false;
+    }
+
     var machno = $('#machno-txt').val();
     if (!machno || machno === "") {
         alert("GAGAL: Machine Number WAJIB dipilih atau diisi sebelum Submit!");
@@ -417,14 +831,16 @@ function checkSubmit() {
         }
     }
 
-    if ($('#is-standby').is(':checked')) {
+    var specialMode = getActiveSpecialMode();
+    if (specialMode) {
         var $noteInput = findNoteInput();
         if ($noteInput && (!$.trim($noteInput.val()) || $.trim($noteInput.val()) === '-')) {
-            alert("GAGAL: Mesin dalam status STAND BY.\nKolom Catatan/Note WAJIB diisi keterangan/alasan standby!");
+            var modeLabel = (specialMode === 'libur') ? 'HARI LIBUR' : 'STAND BY';
+            alert("GAGAL: Mesin dalam status " + modeLabel + ".\nKolom Catatan/Note WAJIB diisi keterangan!");
             $noteInput.focus();
             return false;
         }
-        applyStandbyMode(true);
+        applySpecialMachineMode(specialMode);
     }
 
     $('input[id$="_val"]').each(function() {
@@ -447,7 +863,7 @@ function getAutoShift() {
     var m = String(now.getMinutes()).padStart(2, '0');
     var hi = h + ':' + m;
 
-    if (hi >= '07:01' && hi <= '15:40') {
+    if (hi >= '07:00' && hi <= '15:40') {
         return 'A';
     }
     if (hi >= '15:41' && hi <= '23:20') {
@@ -522,6 +938,7 @@ function stripRevision(docno) {
 function updateDevice() {
     var device = $('#device-txt').val();
     processRows = [];
+    $('#lotno-txt').val(null).trigger('change');
     if (device === '-') {
         populateProcessName();
         return;
@@ -628,9 +1045,13 @@ function updateMachine() {
 }
 
 function populateMachine(data, machineSelect) {
+    registeredMachinesMap = {};
     if(data && data.length > 0) {
         for (let i = 0; i < data.length; i++) {
-            var newOption = new Option(data[i].machine_name, data[i].machine_name, false, false);
+            var mName = String(data[i].machine_name || '').trim();
+            if (!mName) continue;
+            registeredMachinesMap[mName.toUpperCase()] = true;
+            var newOption = new Option(mName, mName, false, false);
             machineSelect.append(newOption);
         }
         // Jika proses ini hanya memiliki 1 mesin terdaftar, pilih otomatis agar status Estafet harian langsung termuat!
@@ -638,7 +1059,7 @@ function populateMachine(data, machineSelect) {
             machineSelect.val(data[0].machine_name);
         }
     } else {
-         machineSelect.empty().append('<option value="">-- Mesin Belum Didaftarkan --</option>');
+         machineSelect.empty().append('<option value="">-- Mesin Belum Didaftarkan (Ketik untuk Tambah Baru) --</option>');
     }
     machineSelect.trigger('change');
 }
@@ -682,7 +1103,8 @@ function updateInput() {
     if (!process || process === 'null' || process === '-') {
         $('#submit').hide();
         $('#standby-wrapper').hide();
-        $('#is-standby').prop('checked', false);
+        $('#is-standby, #is-libur').prop('checked', false);
+        $('#standby-badge, #libur-badge').hide();
         form_input.innerHTML = "";
         document.getElementById('revisi-txt').value = "";
         
@@ -705,7 +1127,8 @@ function updateInput() {
         
         typeProcess="production";
         $('#standby-wrapper').hide();
-        $('#is-standby').prop('checked', false);
+        $('#is-standby, #is-libur').prop('checked', false);
+        $('#standby-badge, #libur-badge').hide();
     }
     else if(process.split("-")[1] == 'f'){
         document.getElementById('model-txt').disabled = false;
@@ -716,13 +1139,15 @@ function updateInput() {
         
         typeProcess="foregoing";
         $('#standby-wrapper').hide();
-        $('#is-standby').prop('checked', false);
+        $('#is-standby, #is-libur').prop('checked', false);
+        $('#standby-badge, #libur-badge').hide();
     }
     else{
         document.getElementById('model-txt').disabled = true;
         document.getElementById('model-txt').required = false;
         document.getElementById('lotno-txt').disabled = true;
         document.getElementById('lotno-txt').required = false;
+        $('#lotno-txt').val(null).trigger('change');
         $('#req-model, #req-lot').addClass('d-none');
         
         typeProcess="startup";
@@ -793,8 +1218,9 @@ function loadStaticFallbackForm(typeProcess, device, process) {
                 if (machSelect.length && machSelect.val()) {
                     machSelect.trigger('change');
                 }
-                if ($('#is-standby').is(':checked')) {
-                    applyStandbyMode(true);
+                var activeMode = getActiveSpecialMode();
+                if (activeMode) {
+                    applySpecialMachineMode(activeMode);
                 }
                 if ($('#model-txt').val()) {
                     $('#model-txt').trigger('change');
@@ -855,15 +1281,47 @@ function findNoteInput() {
     return $('#form-input input[type="text"], #form-input textarea').not('.dyn-auto-judgment').last();
 }
 
+function getActiveSpecialMode() {
+    if ($('#is-standby').is(':checked')) return 'standby';
+    if ($('#is-libur').is(':checked')) return 'libur';
+    return null;
+}
+
 function applyStandbyMode(isActive) {
+    applySpecialMachineMode(isActive ? 'standby' : null);
+}
+
+function applySpecialMachineMode(mode) {
     var $form = $('#form-input');
+    var isActive = (mode === 'standby' || mode === 'libur');
+
+    if (mode === 'standby') {
+        $('#libur-badge').hide();
+        $('#standby-badge').fadeIn();
+        $('#standby-wrapper')
+            .removeClass('border-primary').addClass('border-warning')
+            .css('background', 'linear-gradient(135deg, #fff3cd 0%, #ffeeba 100%)');
+    } else if (mode === 'libur') {
+        $('#standby-badge').hide();
+        $('#libur-badge').fadeIn();
+        $('#standby-wrapper')
+            .removeClass('border-warning').addClass('border-primary')
+            .css('background', 'linear-gradient(135deg, #e7f1ff 0%, #cfe2ff 100%)');
+    } else {
+        $('#standby-badge, #libur-badge').fadeOut();
+        $('#standby-wrapper')
+            .removeClass('border-primary').addClass('border-warning')
+            .css('background', '#fffdf5');
+    }
+
     if (!$form.length || !$form.children().length) return;
 
     var $note = findNoteInput();
 
     if (isActive) {
-        $('#standby-badge').fadeIn();
-        $('#standby-wrapper').css('background', 'linear-gradient(135deg, #fff3cd 0%, #ffeeba 100%)');
+        var defaultNoteText = (mode === 'libur') ? 'Hari libur' : 'Mesin Stand By';
+        var noteBorderColor = (mode === 'libur') ? '#0d6efd' : '#ffc107';
+        var noteBgColor     = (mode === 'libur') ? '#f0f6ff' : '#fffde7';
 
         $form.find('input, select, textarea').each(function() {
             var $el = $(this);
@@ -882,12 +1340,13 @@ function applyStandbyMode(isActive) {
             if ($note && $el.is($note)) {
                 $el.prop('readonly', false);
                 $el.prop('required', true);
-                if (!$.trim($el.val()) || $.trim($el.val()) === '-') {
-                    $el.val('Mesin Stand By');
+                var curNoteVal = $.trim($el.val());
+                if (!curNoteVal || curNoteVal === '-' || curNoteVal === 'Mesin Stand By' || curNoteVal === 'Hari libur') {
+                    $el.val(defaultNoteText);
                 }
                 $el.css({
-                    'border': '2px solid #ffc107',
-                    'background-color': '#fffde7'
+                    'border': '2px solid ' + noteBorderColor,
+                    'background-color': noteBgColor
                 });
                 return;
             }
@@ -898,7 +1357,9 @@ function applyStandbyMode(isActive) {
                 }
                 var curType = ($el.attr('type') || '').toLowerCase();
                 if (curType === 'number' || curType === 'time' || curType === 'date') {
-                    $el.data('orig-type', curType);
+                    if (!$el.data('orig-type')) {
+                        $el.data('orig-type', curType);
+                    }
                     $el.attr('type', 'text');
                 }
                 if ($el.prop('required')) {
@@ -939,9 +1400,6 @@ function applyStandbyMode(isActive) {
             $note.focus();
         }
     } else {
-        $('#standby-badge').fadeOut();
-        $('#standby-wrapper').css('background', 'linear-gradient(135deg, #fffcf0 0%, #fff3cd 100%)');
-
         $form.find('input, select, textarea').each(function() {
             var $el = $(this);
 
@@ -960,7 +1418,8 @@ function applyStandbyMode(isActive) {
                 if ($el.attr('data-is-required') !== '1') {
                     $el.prop('required', false);
                 }
-                if ($el.val() === 'Mesin Stand By') {
+                var curNote = $.trim($el.val());
+                if (curNote === 'Mesin Stand By' || curNote === 'Hari libur') {
                     $el.val('');
                 }
                 $el.css({
@@ -979,6 +1438,7 @@ function applyStandbyMode(isActive) {
             }
             var wasOrigRo = ($el.data('orig-readonly') === true || $el.hasClass('dyn-auto-judgment') || $el.attr('data-formula-type'));
             $el.prop('readonly', !!wasOrigRo);
+            $el.removeData('orig-readonly');
             if (!wasOrigRo && ($el.data('orig-required') || $el.attr('data-is-required') === '1')) {
                 $el.prop('required', true);
                 $el.removeData('orig-required');
@@ -1008,7 +1468,299 @@ function applyStandbyMode(isActive) {
 }
 
 $(document).on('change', '#is-standby', function() {
-    applyStandbyMode($(this).is(':checked'));
+    if ($(this).is(':checked')) {
+        $('#is-libur').prop('checked', false);
+    }
+    applySpecialMachineMode(getActiveSpecialMode());
 });
+
+$(document).on('change', '#is-libur', function() {
+    if ($(this).is(':checked')) {
+        $('#is-standby').prop('checked', false);
+    }
+    applySpecialMachineMode(getActiveSpecialMode());
+});
+
+<?php if (!$isRegularOp): ?>
+(function() {
+    var lhSchedulesCache = [];
+    var lhIsAdmin = <?= $isAdmin ? 'true' : 'false' ?>;
+
+    function escHtml(str) {
+        return String(str === null || str === undefined ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function fmtDmy(ymd) {
+        if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '-';
+        var p = ymd.split('-');
+        return p[2] + '/' + p[1] + '/' + p[0];
+    }
+
+    function fmtRange(s, e) {
+        var ds = fmtDmy(s), de = fmtDmy(e);
+        return ds === de ? ds : (ds + ' - ' + de);
+    }
+
+    function fmtDateTime(dt) {
+        if (!dt) return '-';
+        var m = String(dt).match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+        if (!m) return dt;
+        return m[3] + '/' + m[2] + '/' + m[1] + (m[4] ? (' ' + m[4] + ':' + m[5]) : '');
+    }
+
+    function showLhAlert(type, msg) {
+        var $al = $('#lh-modal-alert');
+        $al.removeClass('d-none alert-success alert-danger alert-warning alert-info')
+           .addClass('alert-' + type)
+           .html(escHtml(msg));
+    }
+
+    function hideLhAlert() {
+        $('#lh-modal-alert').addClass('d-none').empty();
+    }
+
+    function resetLhForm() {
+        $('#lh-id').val('');
+        $('#lh-start-date').val('');
+        $('#lh-end-date').val('');
+        $('#lh-form-title').html('<i class="fas fa-plus-circle me-1"></i>Tambah Jadwal Libur Panjang');
+        $('#lh-btn-submit').html('<i class="fas fa-save me-1"></i>Simpan Jadwal');
+        $('#lh-btn-cancel-edit').addClass('d-none');
+    }
+
+    function renderStatusNote(summary) {
+        var $note = $('#long-holiday-status-note');
+        if (!$note.length) return;
+        var active = (summary && Array.isArray(summary.active)) ? summary.active : [];
+        var upcoming = summary ? summary.upcoming : null;
+        var html = '';
+
+        if (active.length > 0) {
+            active.forEach(function(item) {
+                var setter = item.updated_by_empid || item.created_by_empid || '-';
+                html += '<div class="text-primary fw-semibold" style="font-size: 0.76rem; line-height: 1.35;">'
+                    + '<i class="fas fa-calendar-check me-1"></i>Libur Panjang aktif: '
+                    + escHtml(fmtRange(item.start_date, item.end_date))
+                    + ' (Disetting oleh: <strong>' + escHtml(setter) + '</strong>)</div>';
+            });
+        } else if (upcoming) {
+            var upSetter = upcoming.updated_by_empid || upcoming.created_by_empid || '-';
+            html = '<div class="text-secondary" style="font-size: 0.76rem; line-height: 1.35;">'
+                + '<i class="fas fa-calendar-alt text-primary me-1"></i>Jadwal Libur Panjang: '
+                + escHtml(fmtRange(upcoming.start_date, upcoming.end_date))
+                + ' (Disetting oleh: <strong>' + escHtml(upSetter) + '</strong>)</div>';
+        }
+        $note.html(html);
+    }
+
+    function renderLhTable(schedules) {
+        lhSchedulesCache = Array.isArray(schedules) ? schedules : [];
+        var $tbody = $('#lh-table-body');
+        $('#lh-total-label').text(lhSchedulesCache.length + ' Jadwal Tersimpan');
+
+        if (lhSchedulesCache.length > 0) {
+            $('#lh-btn-count').text(lhSchedulesCache.length).removeClass('d-none');
+        } else {
+            $('#lh-btn-count').text('0').addClass('d-none');
+        }
+
+        if (lhSchedulesCache.length === 0) {
+            $tbody.html('<tr><td colspan="5" class="text-center text-muted py-3">Belum ada jadwal Libur Panjang yang diatur.</td></tr>');
+            return;
+        }
+
+        var rowsHtml = '';
+        lhSchedulesCache.forEach(function(row, idx) {
+            var stateBadge = '';
+            if (row.state === 'active') {
+                stateBadge = '<span class="badge bg-primary ms-1">Sedang Berjalan</span>';
+            } else if (row.state === 'upcoming') {
+                stateBadge = '<span class="badge bg-info text-dark ms-1">Akan Datang</span>';
+            } else {
+                stateBadge = '<span class="badge bg-secondary ms-1">Selesai</span>';
+            }
+
+            var appCount = parseInt(row.approved_count || 0, 10);
+            var appBadge = appCount > 0
+                ? '<div class="mt-1"><span class="badge bg-success-subtle text-success border border-success-subtle">'
+                    + '<i class="fas fa-lock me-1"></i>' + appCount + ' data sudah di-Approve</span></div>'
+                : '';
+
+            var creatorLine = '<div><strong>' + escHtml(row.created_by_empid || '-') + '</strong>'
+                + (row.created_by_name ? (' - ' + escHtml(row.created_by_name)) : '') + '</div>'
+                + '<div class="text-muted" style="font-size: 0.72rem;">Dibuat: ' + escHtml(fmtDateTime(row.created_at)) + '</div>';
+
+            var editorLine = '';
+            if (row.updated_by_empid && (row.updated_by_empid !== row.created_by_empid || (row.updated_at && row.updated_at !== row.created_at))) {
+                editorLine = '<div class="text-muted mt-1" style="font-size: 0.72rem;">Diubah: <strong>'
+                    + escHtml(row.updated_by_empid) + '</strong> (' + escHtml(fmtDateTime(row.updated_at)) + ')</div>';
+            }
+
+            rowsHtml += '<tr>'
+                + '<td class="text-center fw-bold">' + (idx + 1) + '</td>'
+                + '<td><div class="fw-bold text-dark">' + escHtml(fmtRange(row.start_date, row.end_date)) + stateBadge + '</div>' + appBadge + '</td>'
+                + '<td class="text-center"><span class="badge bg-light text-dark border">' + escHtml(row.note || 'Hari libur') + '</span></td>'
+                + '<td>' + creatorLine + editorLine + '</td>'
+                + '<td class="text-center">'
+                + '<div class="btn-group btn-group-sm">'
+                + '<button type="button" class="btn btn-outline-primary btn-lh-edit" data-id="' + row.id + '" title="Edit Jadwal"><i class="fas fa-edit"></i></button>'
+                + '<button type="button" class="btn btn-outline-danger btn-lh-delete" data-id="' + row.id + '" title="Hapus Jadwal"><i class="fas fa-trash"></i></button>'
+                + '</div></td></tr>';
+        });
+
+        $tbody.html(rowsHtml);
+    }
+
+    function getCsrfData() {
+        var csrfInput = $('#form-action input[name="<?= csrf_token() ?>"]');
+        if (csrfInput.length) {
+            var obj = {};
+            obj[csrfInput.attr('name')] = csrfInput.val();
+            return obj;
+        }
+        return {};
+    }
+
+    function loadLongHolidays() {
+        $.getJSON("<?= base_url('long-holiday/list') ?>")
+            .done(function(res) {
+                if (res && res.status === 'success') {
+                    lhIsAdmin = !!res.is_admin;
+                    renderStatusNote(res.summary);
+                    renderLhTable(res.schedules);
+                }
+            })
+            .fail(function() {
+                $('#lh-table-body').html('<tr><td colspan="5" class="text-center text-danger py-3">Gagal memuat jadwal Libur Panjang.</td></tr>');
+            });
+    }
+
+    $('#modalLiburPanjang').on('show.bs.modal', function() {
+        hideLhAlert();
+        loadLongHolidays();
+    });
+
+    $('#lh-btn-cancel-edit').on('click', function() {
+        hideLhAlert();
+        resetLhForm();
+    });
+
+    $('#lh-start-date').on('change', function() {
+        var sv = $(this).val();
+        if (sv && (!$('#lh-end-date').val() || $('#lh-end-date').val() < sv)) {
+            $('#lh-end-date').val(sv);
+        }
+    });
+
+    $('#form-long-holiday').on('submit', function(e) {
+        e.preventDefault();
+        hideLhAlert();
+
+        var id = $('#lh-id').val();
+        var startDate = $('#lh-start-date').val();
+        var endDate = $('#lh-end-date').val();
+
+        if (!startDate || !endDate) {
+            showLhAlert('danger', 'Tanggal Mulai dan Tanggal Selesai wajib diisi.');
+            return;
+        }
+        if (startDate > endDate) {
+            showLhAlert('danger', 'Tanggal Mulai tidak boleh lebih besar dari Tanggal Selesai.');
+            return;
+        }
+
+        var $btn = $('#lh-btn-submit');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i>Menyimpan...');
+
+        var payload = $.extend(getCsrfData(), {
+            id: id,
+            start_date: startDate,
+            end_date: endDate
+        });
+
+        $.post("<?= base_url('long-holiday/save') ?>", payload, function(res) {
+            if (res && res.status === 'success') {
+                lhIsAdmin = !!res.is_admin;
+                showLhAlert('success', res.message || 'Jadwal Libur Panjang berhasil disimpan.');
+                resetLhForm();
+                renderStatusNote(res.summary);
+                renderLhTable(res.schedules);
+            } else {
+                showLhAlert('danger', (res && res.message) ? res.message : 'Gagal menyimpan jadwal.');
+            }
+        }, 'json').fail(function(xhr) {
+            var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Terjadi kesalahan saat menyimpan jadwal.';
+            showLhAlert('danger', msg);
+        }).always(function() {
+            $btn.prop('disabled', false).html(origHtml);
+        });
+    });
+
+    $(document).on('click', '.btn-lh-edit', function() {
+        var id = parseInt($(this).data('id'), 10);
+        var item = lhSchedulesCache.find(function(x) { return parseInt(x.id, 10) === id; });
+        if (!item) return;
+
+        hideLhAlert();
+        $('#lh-id').val(item.id);
+        $('#lh-start-date').val(item.start_date);
+        $('#lh-end-date').val(item.end_date);
+        $('#lh-form-title').html('<i class="fas fa-edit me-1"></i>Edit Jadwal Libur Panjang (' + escHtml(fmtRange(item.start_date, item.end_date)) + ')');
+        $('#lh-btn-submit').html('<i class="fas fa-save me-1"></i>Update Jadwal');
+        $('#lh-btn-cancel-edit').removeClass('d-none');
+    });
+
+    $(document).on('click', '.btn-lh-delete', function() {
+        var id = parseInt($(this).data('id'), 10);
+        var item = lhSchedulesCache.find(function(x) { return parseInt(x.id, 10) === id; });
+        if (!item) return;
+
+        var appCount = parseInt(item.approved_count || 0, 10);
+        var confirmMsg = 'Hapus jadwal Libur Panjang ' + fmtRange(item.start_date, item.end_date) + '?\n'
+            + 'Data auto-libur yang masih Pending/Reject akan ikut terhapus (data input sungguhan tetap aman).';
+
+        if (appCount > 0) {
+            if (lhIsAdmin) {
+                confirmMsg += '\n\nPERHATIAN (ADMIN): Terdapat ' + appCount + ' data auto-libur yang sudah di-Approve dan AKAN IKUT TERHAPUS.';
+            } else {
+                confirmMsg += '\n\nCATATAN: Terdapat ' + appCount + ' data auto-libur yang sudah di-Approve dan TIDAK akan terhapus (hanya Admin yang dapat menghapus data sudah di-Approve).';
+            }
+        }
+
+        if (!confirm(confirmMsg)) {
+            return;
+        }
+
+        hideLhAlert();
+        $.post("<?= base_url('long-holiday/delete/') ?>" + id, getCsrfData(), function(res) {
+            if (res && res.status === 'success') {
+                lhIsAdmin = !!res.is_admin;
+                showLhAlert('success', res.message || 'Jadwal Libur Panjang berhasil dihapus.');
+                if (parseInt($('#lh-id').val(), 10) === id) {
+                    resetLhForm();
+                }
+                renderStatusNote(res.summary);
+                renderLhTable(res.schedules);
+            } else {
+                showLhAlert('danger', (res && res.message) ? res.message : 'Gagal menghapus jadwal.');
+            }
+        }, 'json').fail(function(xhr) {
+            var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Terjadi kesalahan saat menghapus jadwal.';
+            showLhAlert('danger', msg);
+        });
+    });
+
+    $(document).ready(function() {
+        $('#modalLiburPanjang').appendTo('body');
+        loadLongHolidays();
+    });
+})();
+<?php endif; ?>
 </script>
 <?= $this->endSection(); ?>

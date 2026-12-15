@@ -133,6 +133,53 @@ class Socialization extends BaseController
     }
 
     /**
+     * Parse daftar Empl. ID yang dipisahkan koma/spasi/titik koma.
+     */
+    private function parseEmpIds(?string $raw): array
+    {
+        $raw = trim((string) $raw);
+        if ($raw === '') {
+            return [];
+        }
+        $parts = preg_split('/[,;\s]+/', $raw) ?: [];
+        $out   = [];
+        $seen  = [];
+        foreach ($parts as $p) {
+            $p = trim($p);
+            if ($p !== '' && !isset($seen[strtolower($p)])) {
+                $seen[strtolower($p)] = true;
+                $out[]                = $p;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Menentukan apakah user yang login berhak mengakses & submit Segment 4 (QA/QC Return).
+     * - Jika qa_empids dipilih spesifik (1 atau lebih akun, misal A dan B): hanya akun yang terdaftar di qa_empids.
+     * - Jika qa_empids kosong (kirim ke semua QA/QC): semua user departemen QA/QC (atau Admin).
+     */
+    private function canSubmitQaQc(array $form, array $user): bool
+    {
+        $assignedIds = $this->parseEmpIds($form['qa_empids'] ?? null);
+        if (!empty($assignedIds)) {
+            foreach ($assignedIds as $aid) {
+                if (strcasecmp($aid, (string) ($user['empid'] ?? '')) === 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        $isPureQaQc = (strtoupper((string) ($user['department'] ?? '')) === 'QC')
+            || (stripos((string) ($user['deptid'] ?? ''), 'QA') !== false)
+            || (stripos((string) ($user['deptid'] ?? ''), 'QC') !== false)
+            || (stripos((string) ($user['deptid'] ?? ''), 'QUALITY') !== false);
+
+        return $isPureQaQc || !empty($user['is_admin']);
+    }
+
+    /**
      * Menentukan tab segment mana saja yang boleh dilihat oleh user yang sedang login.
      * - Hanya Originator pembuat form yang melihat seluruh 4 tab.
      * - User lain (termasuk Admin yang bukan Originator) hanya melihat tab yang memang menjadi tugasnya.
@@ -150,12 +197,7 @@ class Socialization extends BaseController
         if ($this->canSubmitOrigSecHead($form, $user)) {
             $tabs[] = 'seg3';
         }
-        // Tab Segment 4 hanya muncul untuk departemen QA/QC (bukan Admin non-QA/QC)
-        $isPureQaQc = (strtoupper((string) ($user['department'] ?? '')) === 'QC')
-            || (stripos((string) ($user['deptid'] ?? ''), 'QA') !== false)
-            || (stripos((string) ($user['deptid'] ?? ''), 'QC') !== false)
-            || (stripos((string) ($user['deptid'] ?? ''), 'QUALITY') !== false);
-        if ($isPureQaQc) {
+        if ($this->canSubmitQaQc($form, $user)) {
             $tabs[] = 'seg4';
         }
 
@@ -299,26 +341,40 @@ class Socialization extends BaseController
             $fromAddr = trim((string) ($emailCfg->fromEmail ?? '')) ?: 'mis@fti-foxconn.com';
             $fromName = trim((string) ($emailCfg->fromName ?? '')) ?: 'Checksheet Management System';
 
-            $email = \Config\Services::email();
-            $email->clear(true);
-            $email->setFrom($fromAddr, $fromName);
-            $email->setReplyTo($fromAddr, $fromName);
-            $email->setMailType('html');
-            $email->setTo($toEmails);
-            $email->setSubject($subject);
-            $email->setMessage($html);
-            $email->setAltMessage($plainText);
+            $sentList   = [];
+            $failedList = [];
+            $lastDebug  = '';
 
-            if ($email->send()) {
+            // Kirim satu per satu agar jika 1 alamat bermasalah/ditolak SMTP, penerima lain (seperti qa.01@fti-foxconn.com) tetap menerima email
+            foreach ($toEmails as $singleTo) {
+                $email = \Config\Services::email(null, false);
+                $email->clear(true);
+                $email->setFrom($fromAddr, $fromName);
+                $email->setReplyTo($fromAddr, $fromName);
+                $email->setMailType('html');
+                $email->setTo($singleTo);
+                $email->setSubject($subject);
+                $email->setMessage($html);
+                $email->setAltMessage($plainText);
+
+                if ($email->send(false)) {
+                    $sentList[] = $singleTo;
+                } else {
+                    $failedList[] = $singleTo;
+                    $lastDebug    = (string) $email->printDebugger(['headers']);
+                    log_message('error', 'Gagal kirim email sosialisasi ke ' . $singleTo . ': ' . $lastDebug);
+                }
+            }
+
+            if (!empty($sentList)) {
+                log_message('info', 'Email sosialisasi terkirim [' . $subject . '] ke: ' . implode(', ', $sentList));
                 return [
                     'sent'       => true,
-                    'recipients' => $toEmails,
-                    'error'      => '',
+                    'recipients' => $sentList,
+                    'error'      => !empty($failedList) ? ('Sebagian gagal: ' . implode(', ', $failedList)) : '',
                 ];
             }
 
-            $debug = (string) $email->printDebugger(['headers']);
-            log_message('error', 'Gagal kirim email sosialisasi: ' . $debug);
             return [
                 'sent'       => false,
                 'recipients' => $toEmails,
@@ -358,10 +414,11 @@ class Socialization extends BaseController
         }
 
         foreach ($forms as &$f) {
-            $f['doc_types_arr']      = $this->decodeJsonArray($f['doc_types'] ?? null);
-            $f['user_has_signed']    = isset($signedFormIds[(int) $f['id']]);
-            $f['can_submit_exec']    = $this->canSubmitExecSecHead($f, $user);
-            $f['can_submit_orig']    = $this->canSubmitOrigSecHead($f, $user);
+            $f['doc_types_arr']   = $this->decodeJsonArray($f['doc_types'] ?? null);
+            $f['user_has_signed'] = isset($signedFormIds[(int) $f['id']]);
+            $f['can_submit_exec'] = $this->canSubmitExecSecHead($f, $user);
+            $f['can_submit_orig'] = $this->canSubmitOrigSecHead($f, $user);
+            $f['can_submit_qa']   = $this->canSubmitQaQc($f, $user);
         }
         unset($f);
 
@@ -598,6 +655,8 @@ class Socialization extends BaseController
         $visibleTabs   = $this->getVisibleTabs($form, $user);
         $canSubmitExec = $this->canSubmitExecSecHead($form, $user);
         $canSubmitOrig = $this->canSubmitOrigSecHead($form, $user);
+        $canSubmitQa   = $this->canSubmitQaQc($form, $user);
+        $qaEmpIdsList  = $this->parseEmpIds($form['qa_empids'] ?? null);
 
         $requestedTab = (string) ($this->request->getGet('tab') ?: 'seg1');
         $activeTab    = in_array($requestedTab, $visibleTabs, true) ? $requestedTab : 'seg1';
@@ -617,6 +676,8 @@ class Socialization extends BaseController
             'visibleTabs'          => $visibleTabs,
             'canSubmitExec'        => $canSubmitExec,
             'canSubmitOrig'        => $canSubmitOrig,
+            'canSubmitQa'          => $canSubmitQa,
+            'qaEmpIdsList'         => $qaEmpIdsList,
             'docTypesSelected'     => $this->decodeJsonArray($form['doc_types'] ?? null),
             'affectedSelected'     => $this->decodeJsonArray($form['affected_docs'] ?? null),
             'implRows'             => $this->decodeImplRows($form),
@@ -1324,13 +1385,28 @@ class Socialization extends BaseController
         }
 
         $confirmedDate = $this->normalizeDate($this->request->getPost('confirmed_date')) ?? date('Y-m-d');
-        $qaEmail       = trim((string) $this->request->getPost('qa_email'));
-        if ($qaEmail === '') {
-            $qaEmail = trim((string) ($form['qa_email'] ?? ''));
+        $qaEmpIdsArr   = $this->parseEmpIds((string) $this->request->getPost('qa_empids'));
+        $qaEmailList   = $this->parseEmails((string) $this->request->getPost('qa_email'));
+
+        // Jika memilih 1 atau lebih user QA/QC via chip/autocomplete, lengkapi otomatis email masing-masing user tersebut
+        if (!empty($qaEmpIdsArr)) {
+            try {
+                $empModel = new EmpModel();
+                foreach ($qaEmpIdsArr as $qEmp) {
+                    $c  = $empModel->getOperatorContact($qEmp);
+                    $em = strtolower(trim((string) ($c['email'] ?? '')));
+                    if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                        $qaEmailList[] = $em;
+                    }
+                }
+                $qaEmailList = array_values(array_unique($qaEmailList));
+            } catch (\Throwable $e) {
+                log_message('error', 'Gagal ambil email multi QA/QC: ' . $e->getMessage());
+            }
         }
 
-        // Jika email QA/QC belum diisi manual, otomatis ambil dari database karyawan QA/QC (tbempinfa) atau .env
-        if ($qaEmail === '') {
+        // Jika tidak memilih user spesifik & kolom email dikosongkan, kirim ke seluruh email aktif QA/QC
+        if (empty($qaEmpIdsArr) && empty($qaEmailList)) {
             $autoQaEmails = [];
             try {
                 $empModel     = new EmpModel();
@@ -1342,10 +1418,11 @@ class Socialization extends BaseController
             if ($envQa !== '') {
                 $autoQaEmails = array_values(array_unique(array_merge($autoQaEmails, $this->parseEmails($envQa))));
             }
-            if (!empty($autoQaEmails)) {
-                $qaEmail = implode(', ', $autoQaEmails);
-            }
+            $qaEmailList = $autoQaEmails;
         }
+
+        $qaEmpIdsStr = !empty($qaEmpIdsArr) ? implode(',', $qaEmpIdsArr) : null;
+        $qaEmail     = !empty($qaEmailList) ? implode(', ', $qaEmailList) : '';
 
         $newStatus = (strtoupper((string) $form['status']) === 'RETURNED') ? 'RETURNED' : 'CONFIRMED';
         $now       = date('Y-m-d H:i:s');
@@ -1355,6 +1432,7 @@ class Socialization extends BaseController
             'confirmed_by_empid' => $user['empid'],
             'confirmed_by_name'  => $user['name'],
             'confirmed_at'       => $now,
+            'qa_empids'          => $qaEmpIdsStr,
             'qa_email'           => $qaEmail !== '' ? $qaEmail : null,
             'status'             => $newStatus,
         ];
@@ -1405,23 +1483,41 @@ class Socialization extends BaseController
         }
 
         $user = $this->getCurrentUser();
-        if (!$user['is_qa_qc']) {
-            return redirect()->to(base_url('sosialisasi/detail/' . $id))
-                ->with('error', 'Akses ditolak: hanya Member QA/QC atau Admin yang dapat mengisi Bagian IV (Return to Document Control).');
+        if (!$this->canSubmitQaQc($form, $user)) {
+            return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg4'))
+                ->with('error', 'Akses ditolak: Anda tidak termasuk dalam akun QA/QC yang ditunjuk untuk memvalidasi Bagian IV.');
+        }
+
+        // Kunci single-validation: jika sudah ada 1 user QA/QC yang memvalidasi, user QA/QC lain tidak bisa submit ulang
+        if (!empty($form['return_doc_control_at'])) {
+            $byName = $form['return_doc_control_by_name'] ?: '-';
+            $byTime = date('d M Y H:i', strtotime($form['return_doc_control_at']));
+            return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg4'))
+                ->with('info', 'Segment 4 sudah divalidasi oleh ' . $byName . ' pada ' . $byTime . '. Hanya 1 validasi yang diizinkan.');
         }
 
         $returnDate = $this->normalizeDate($this->request->getPost('return_doc_control_date')) ?? date('Y-m-d');
 
-        $this->formModel->update((int) $id, [
-            'return_doc_control_date'     => $returnDate,
-            'return_doc_control_by_empid' => $user['empid'],
-            'return_doc_control_by_name'  => $user['name'],
-            'return_doc_control_at'       => date('Y-m-d H:i:s'),
-            'status'                      => 'RETURNED',
-        ]);
+        // Atomic update: pastikan hanya 1 submit pertama yang berhasil walau 2 akun QA/QC klik bersamaan
+        $db = \Config\Database::connect();
+        $db->table('socialization_forms')
+            ->where('id', (int) $id)
+            ->where('return_doc_control_at IS NULL', null, false)
+            ->update([
+                'return_doc_control_date'     => $returnDate,
+                'return_doc_control_by_empid' => $user['empid'],
+                'return_doc_control_by_name'  => $user['name'],
+                'return_doc_control_at'       => date('Y-m-d H:i:s'),
+                'status'                      => 'RETURNED',
+            ]);
+
+        if ($db->affectedRows() < 1) {
+            return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg4'))
+                ->with('info', 'Segment 4 baru saja divalidasi oleh user QA/QC lain. Hanya 1 validasi yang diizinkan.');
+        }
 
         return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg4'))
-            ->with('success', 'Tahap 6 (Return to Document Control Section) berhasil dicatat oleh QA/QC.');
+            ->with('success', 'Tahap 6 (Return to Document Control Section) berhasil divalidasi oleh ' . $user['name'] . ' dan sekarang terkunci.');
     }
 
     /**

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * FORM INPUT - SL38-P-CS (SM-CS-001 Hal 1 Revisi 03)
  * Production Control Sheet Cap Seal (Automatic Cap Seal Machine "Daito Technology Industry", Single Laser 3.8)

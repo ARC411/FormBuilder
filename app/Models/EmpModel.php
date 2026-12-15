@@ -823,9 +823,13 @@ class EmpModel extends Model
         $emails = [];
         foreach ($rows as $row) {
             foreach (['email', 'mail', 'email_address', 'user_email', 'work_email'] as $col) {
-                if (!empty($row[$col]) && filter_var(trim((string) $row[$col]), FILTER_VALIDATE_EMAIL)) {
-                    $emails[] = strtolower(trim((string) $row[$col]));
-                    break;
+                if (!empty($row[$col])) {
+                    $em = strtolower(trim((string) $row[$col]));
+                    // Lewati domain lama ssi.sharp-world.com yang sudah tidak aktif agar tidak mengganggu pengiriman SMTP internal
+                    if (filter_var($em, FILTER_VALIDATE_EMAIL) && stripos($em, 'sharp-world.com') === false) {
+                        $emails[] = $em;
+                        break;
+                    }
                 }
             }
         }
@@ -846,7 +850,7 @@ class EmpModel extends Model
                     ->getResultArray();
                 foreach ($uRows as $ur) {
                     $em = strtolower(trim((string) ($ur['email'] ?? '')));
-                    if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                    if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL) && stripos($em, 'sharp-world.com') === false) {
                         $emails[] = $em;
                     }
                 }

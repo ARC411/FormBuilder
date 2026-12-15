@@ -191,11 +191,12 @@ class Cleansing extends BaseController
         $candidates = [];
 
         foreach ($tables as $tbl) {
-            $sql = "SELECT id, number, device, process, machno, model, lotno, shift, `group`, empid, name, created_at
+            $sql = "SELECT id, number, device, process, machno, model, lotno, shift, work_date, `group`, empid, name, created_at
                     FROM `{$tbl}`
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '08:00:00'
+                      AND TIME(created_at) < '07:00:00'
                       AND (shift = 'C' OR shift = '3')
+                      AND (work_date IS NULL OR work_date = DATE(created_at))
                     ORDER BY id ASC";
             $rows = $db->query($sql, [$targetDate])->getResultArray();
             foreach ($rows as $r) {
@@ -214,7 +215,7 @@ class Cleansing extends BaseController
         $html .= "</div>";
 
         $html .= "<div class='card mb-4 shadow-sm border-0'><div class='card-body'>";
-        $html .= "<p class='mb-2'>Fitur ini mendeteksi data checksheet Shift C yang diinput pada tanggal <b>" . esc($targetDate) . "</b> antara pukul <b>00:00 s/d 06:59 WIB</b> yang seharusnya masuk sebagai tanggal operasional shift kemarin (<b>" . esc($prevDate) . "</b>).</p>";
+        $html .= "<p class='mb-2'>Fitur ini mendeteksi data checksheet Shift C yang diinput pada tanggal <b>" . esc($targetDate) . "</b> antara pukul <b>00:00 s/d 06:59 WIB</b> yang kolom tanggal operasionalnya (<code>work_date</code>) belum masuk ke shift kemarin (<b>" . esc($prevDate) . "</b>). Waktu input aktual (<code>created_at</code>) tetap dipertahankan agar tidak mundur 2 kali (H-2).</p>";
         $html .= "<form method='get' class='form-inline'>";
         $html .= "<label class='mr-2 font-weight-bold'>Target Tanggal Input:</label>";
         $html .= "<input type='date' name='target_date' class='form-control form-control-sm mr-2' value='" . esc($targetDate) . "'>";
@@ -225,13 +226,12 @@ class Cleansing extends BaseController
         $count = count($candidates);
 
         if ($count > 0) {
-            $html .= "<div class='alert alert-warning'><b>Ditemukan " . $count . " baris data</b> Shift C pada tgl " . esc($targetDate) . " (00:00 - 06:59 WIB) yang siap dimundurkan ke tgl " . esc($prevDate) . ".</div>";
+            $html .= "<div class='alert alert-warning'><b>Ditemukan " . $count . " baris data</b> Shift C pada tgl " . esc($targetDate) . " (00:00 - 06:59 WIB) yang <code>work_date</code>-nya siap diselaraskan ke tgl <b>" . esc($prevDate) . "</b>.</div>";
             $html .= "<table class='table table-bordered table-sm table-striped bg-white shadow-sm'><thead><tr class='table-dark'>";
-            $html .= "<th>Tabel</th><th>No/ID</th><th>Process</th><th>Mach. No</th><th>Model</th><th>Lot No</th><th>Shift/Group</th><th>Operator</th><th>Tanggal Asli</th><th>Tanggal Baru (H-1)</th>";
+            $html .= "<th>Tabel</th><th>No/ID</th><th>Process</th><th>Mach. No</th><th>Model</th><th>Lot No</th><th>Shift/Group</th><th>Operator</th><th>Waktu Input Aktual (Tetap)</th><th>Tgl Operasional Baru (H-1)</th>";
             $html .= "</tr></thead><tbody>";
 
             foreach ($candidates as $row) {
-                $newCreated = date('Y-m-d H:i:s', strtotime($row['created_at'] . ' -1 day'));
                 $html .= "<tr>";
                 $html .= "<td><span class='badge badge-primary'>" . strtoupper($row['table_source']) . "</span></td>";
                 $html .= "<td>" . esc($row['number'] ?? $row['id']) . "</td>";
@@ -241,8 +241,8 @@ class Cleansing extends BaseController
                 $html .= "<td>" . esc($row['lotno'] ?? '-') . "</td>";
                 $html .= "<td>" . esc($row['shift']) . " / " . esc($row['group'] ?? '-') . "</td>";
                 $html .= "<td>" . esc($row['empid'] ?? '-') . " (" . esc($row['name'] ?? '-') . ")</td>";
-                $html .= "<td class='text-danger font-weight-bold'>" . date('d/m/Y H:i:s', strtotime($row['created_at'])) . "</td>";
-                $html .= "<td class='text-success font-weight-bold'>" . date('d/m/Y H:i:s', strtotime($newCreated)) . "</td>";
+                $html .= "<td class='text-dark font-weight-bold'>" . date('d/m/Y H:i:s', strtotime($row['created_at'])) . "</td>";
+                $html .= "<td class='text-success font-weight-bold'>" . date('d/m/Y', strtotime($prevDate)) . "</td>";
                 $html .= "</tr>";
             }
             $html .= "</tbody></table>";
@@ -251,9 +251,9 @@ class Cleansing extends BaseController
             $html .= "<form method='post' action='" . base_url('cleansing/shiftc/execute') . "'>";
             $html .= csrf_field();
             $html .= "<input type='hidden' name='target_date' value='" . esc($targetDate) . "'>";
-            $html .= "<h5>Konfirmasi Eksekusi Perubahan Tanggal</h5>";
-            $html .= "<p>Klik tombol di bawah untuk memundurkan tanggal <b>{$count} data di atas</b> menjadi tanggal <b>" . esc($prevDate) . "</b> pada database.</p>";
-            $html .= "<button type='submit' class='btn btn-danger btn-lg font-weight-bold' onclick=\"return confirm('Yakin eksekusi memundurkan tanggal {$count} data Shift C ke tanggal {$prevDate}?');\">EKSEKUSI UPDATE KE " . esc($prevDate) . " (H-1)</button>";
+            $html .= "<h5>Konfirmasi Eksekusi Penyelarasan work_date</h5>";
+            $html .= "<p>Klik tombol di bawah untuk menyelaraskan tanggal operasional (<code>work_date</code>) dari <b>{$count} data di atas</b> menjadi tanggal <b>" . esc($prevDate) . "</b> tanpa mengubah waktu input aktual (<code>created_at</code>).</p>";
+            $html .= "<button type='submit' class='btn btn-danger btn-lg font-weight-bold' onclick=\"return confirm('Yakin eksekusi penyelarasan work_date {$count} data Shift C ke tanggal {$prevDate}?');\">SELARASKAN WORK_DATE KE " . esc($prevDate) . " (H-1)</button>";
             $html .= "</form></div>";
         } else {
             $html .= "<div class='alert alert-success mt-4'>Tidak ditemukan data Shift C abnormal pada tanggal " . esc($targetDate) . " pukul 00:00 - 06:59 WIB. Seluruh data sudah sesuai atau telah diperbarui.</div>";
@@ -276,35 +276,31 @@ class Cleansing extends BaseController
         $totalProduction = 0;
         $totalStartup = 0;
 
-        // 1. Update Foregoing
+        // 1. Update Foregoing (hanya selaraskan work_date agar created_at tetap menyimpan waktu transaksi aktual)
         $db->query("UPDATE foregoing 
-                    SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY),
-                        work_date = ?
+                    SET work_date = ?
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '08:00:00' 
-                      AND (shift = 'C' OR shift = '3')", [$prevDate, $targetDate]);
+                      AND TIME(created_at) < '07:00:00' 
+                      AND (shift = 'C' OR shift = '3')
+                      AND (work_date IS NULL OR work_date = DATE(created_at))", [$prevDate, $targetDate]);
         $totalForegoing = $db->affectedRows();
 
         // 2. Update Production
         $db->query("UPDATE production 
-                    SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY),
-                        work_date = ?,
-                        par008 = CASE 
-                            WHEN par008 LIKE CONCAT(?, '%') THEN DATE_SUB(par008, INTERVAL 1 DAY) 
-                            ELSE par008 
-                        END
+                    SET work_date = ?
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '08:00:00' 
-                      AND (shift = 'C' OR shift = '3')", [$prevDate, $targetDate, $targetDate]);
+                      AND TIME(created_at) < '07:00:00' 
+                      AND (shift = 'C' OR shift = '3')
+                      AND (work_date IS NULL OR work_date = DATE(created_at))", [$prevDate, $targetDate]);
         $totalProduction = $db->affectedRows();
 
         // 3. Update Startup
         $db->query("UPDATE startup 
-                    SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY),
-                        work_date = ?
+                    SET work_date = ?
                     WHERE DATE(created_at) = ? 
-                      AND TIME(created_at) < '08:00:00' 
-                      AND (shift = 'C' OR shift = '3')", [$prevDate, $targetDate]);
+                      AND TIME(created_at) < '07:00:00' 
+                      AND (shift = 'C' OR shift = '3')
+                      AND (work_date IS NULL OR work_date = DATE(created_at))", [$prevDate, $targetDate]);
         $totalStartup = $db->affectedRows();
 
         $grandTotal = $totalForegoing + $totalProduction + $totalStartup;
@@ -313,8 +309,8 @@ class Cleansing extends BaseController
         $html .= "<link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css'></head>";
         $html .= "<body class='p-5 text-center bg-light'>";
         $html .= "<div class='container card shadow p-5 bg-white'>";
-        $html .= "<h1 class='text-success font-weight-bold mb-3'>EKSEKUSI TANGGAL SHIFT C SELESAI!</h1>";
-        $html .= "<h4>Total <b>{$grandTotal} baris data</b> dari tanggal <b>{$targetDate}</b> berhasil dimundurkan 1 hari ke tanggal <b>{$prevDate}</b>.</h4>";
+        $html .= "<h1 class='text-success font-weight-bold mb-3'>PENYELARASAN TANGGAL SHIFT C SELESAI!</h1>";
+        $html .= "<h4>Total <b>{$grandTotal} baris data</b> dari input tanggal <b>{$targetDate}</b> berhasil diselaraskan <code>work_date</code>-nya ke tanggal operasional <b>{$prevDate}</b> (waktu input aktual tetap dipertahankan).</h4>";
         $html .= "<div class='row justify-content-center my-4'>";
         $html .= "<div class='col-md-3'><div class='card bg-light'><div class='card-body'><h6>Foregoing</h6><h3>{$totalForegoing}</h3></div></div></div>";
         $html .= "<div class='col-md-3'><div class='card bg-light'><div class='card-body'><h6>Production</h6><h3>{$totalProduction}</h3></div></div></div>";

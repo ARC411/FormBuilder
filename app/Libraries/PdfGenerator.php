@@ -521,9 +521,14 @@ class PdfGenerator
 
         for ($i = 0; $i < $targetCols; $i++) {
             if (isset($alldata[$i])) {
-                $opEmpId    = $getVal($alldata[$i], ['empid', 'operator', 'created_by', 'name']);
-                $resolvedOp = StartupHistoryConfig::resolveEmpId($opEmpId);
-                $tdOpData   = $doc->createElement('td', htmlspecialchars($resolvedOp !== '' ? $resolvedOp : '-'));
+                $isEmptyPad = is_array($alldata[$i]) && (($alldata[$i]['_weekly_slot_type'] ?? '') === 'empty_pad');
+                if ($isEmptyPad) {
+                    $tdOpData = $doc->createElement('td', '');
+                } else {
+                    $opEmpId    = $getVal($alldata[$i], ['empid', 'operator', 'created_by', 'name']);
+                    $resolvedOp = StartupHistoryConfig::resolveEmpId($opEmpId);
+                    $tdOpData   = $doc->createElement('td', htmlspecialchars($resolvedOp !== '' ? $resolvedOp : '-'));
+                }
             } else {
                 $tdOpData = $doc->createElement('td', '-');
             }
@@ -539,38 +544,43 @@ class PdfGenerator
 
         for ($i = 0; $i < $targetCols; $i++) {
             if (isset($alldata[$i])) {
-                $rawStatus  = (string) $getVal($alldata[$i], ['status', 'status_approval', 'is_approved', 'approval']);
-                $status     = strtolower(trim($rawStatus));
-                $isApproved = (
-                    $status !== '-' &&
-                    $status !== '' &&
-                    (strpos($status, 'approve') !== false || strpos($status, 'bypass') !== false || strpos($status, 'check') !== false)
-                );
-
-                if ($isApproved) {
-                    $spv = $getVal($alldata[$i], ['supervisor']);
-                    $ldr = $getVal($alldata[$i], ['leader']);
-                    $frm = $getVal($alldata[$i], ['foreman']);
-
-                    if ($spv !== '-') {
-                        $resSpv  = StartupHistoryConfig::resolveEmpId($spv);
-                        $appText = ($resSpv !== '' ? $resSpv : trim((string) $spv)) . "\n(Supervisor)";
-                    } elseif ($ldr !== '-') {
-                        $resLdr  = StartupHistoryConfig::resolveEmpId($ldr);
-                        $appText = ($resLdr !== '' ? $resLdr : trim((string) $ldr)) . "\n(Leader)";
-                    } elseif ($frm !== '-') {
-                        $resFrm  = StartupHistoryConfig::resolveEmpId($frm);
-                        $appText = ($resFrm !== '' ? $resFrm : trim((string) $frm)) . "\n(Foreman)";
-                    } else {
-                        $cleanStatus   = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
-                        $resolvedClean = !empty($cleanStatus) ? StartupHistoryConfig::resolveEmpId($cleanStatus) : '';
-                        $appText       = $resolvedClean !== '' ? $resolvedClean : (!empty($cleanStatus) ? trim((string) $cleanStatus) : 'Approved');
-                    }
-
-                    $tdAppData = $doc->createElement('td');
-                    $tdAppData->appendChild($doc->createTextNode($appText));
+                $isEmptyPad = is_array($alldata[$i]) && (($alldata[$i]['_weekly_slot_type'] ?? '') === 'empty_pad');
+                if ($isEmptyPad) {
+                    $tdAppData = $doc->createElement('td', '');
                 } else {
-                    $tdAppData = $doc->createElement('td', '-');
+                    $rawStatus  = (string) $getVal($alldata[$i], ['status', 'status_approval', 'is_approved', 'approval']);
+                    $status     = strtolower(trim($rawStatus));
+                    $isApproved = (
+                        $status !== '-' &&
+                        $status !== '' &&
+                        (strpos($status, 'approve') !== false || strpos($status, 'bypass') !== false || strpos($status, 'check') !== false)
+                    );
+
+                    if ($isApproved) {
+                        $spv = $getVal($alldata[$i], ['supervisor']);
+                        $ldr = $getVal($alldata[$i], ['leader']);
+                        $frm = $getVal($alldata[$i], ['foreman']);
+
+                        if ($spv !== '-') {
+                            $resSpv  = StartupHistoryConfig::resolveEmpId($spv);
+                            $appText = ($resSpv !== '' ? $resSpv : trim((string) $spv)) . "\n(Supervisor)";
+                        } elseif ($ldr !== '-') {
+                            $resLdr  = StartupHistoryConfig::resolveEmpId($ldr);
+                            $appText = ($resLdr !== '' ? $resLdr : trim((string) $ldr)) . "\n(Leader)";
+                        } elseif ($frm !== '-') {
+                            $resFrm  = StartupHistoryConfig::resolveEmpId($frm);
+                            $appText = ($resFrm !== '' ? $resFrm : trim((string) $frm)) . "\n(Foreman)";
+                        } else {
+                            $cleanStatus   = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
+                            $resolvedClean = !empty($cleanStatus) ? StartupHistoryConfig::resolveEmpId($cleanStatus) : '';
+                            $appText       = $resolvedClean !== '' ? $resolvedClean : (!empty($cleanStatus) ? trim((string) $cleanStatus) : 'Approved');
+                        }
+
+                        $tdAppData = $doc->createElement('td');
+                        $tdAppData->appendChild($doc->createTextNode($appText));
+                    } else {
+                        $tdAppData = $doc->createElement('td', '-');
+                    }
                 }
             } else {
                 $tdAppData = $doc->createElement('td', '-');
@@ -845,7 +855,7 @@ class PdfGenerator
                     $rsAttr  = ($rs > 1) ? ' rowspan="' . $rs . '"' : '';
                     $wPct    = $sumSpanPct($targetCol, $cs);
                     $rawVal  = (string) ($cell['value'] ?? '');
-                    $valHtml = ($rawVal !== '') ? $this->formatPdfCellHtml($rawVal) : '-';
+                    $valHtml = ($rawVal !== '') ? $this->formatPdfCellHtml($rawVal) : '&nbsp;';
                     $html   .= "<{$tag}{$rsAttr}{$csAttr} style='width: {$wPct}%;'>{$valHtml}</{$tag}>";
                     $dIdx   += $cs;
                 } else {

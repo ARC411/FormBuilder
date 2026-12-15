@@ -28,13 +28,19 @@
       <div class="card-body">
         <div class="container-fluid collapse show" id="menu">
 
-          <div class="mb-3 row">
+          <div class="mb-3 row align-items-center">
             <label for="date" class="col-sm-1 col-form-label">Date Range</label>
             <div class="col-sm-3">
               <div id="daterange" class="form-control" style="background: #fff; cursor: pointer; padding: 5px 10px; border: 1px solid #ccc; width: 100%">
                 <i class="fa fa-calendar"></i>&nbsp;
                 <span></span> <i class="fa fa-caret-down"></i>
               </div>
+            </div>
+            <div class="col-sm-8">
+              <small class="text-muted">
+                <i class="fas fa-info-circle text-primary"></i>
+                Filter berdasarkan <strong>Tanggal Operasional Shift</strong> (<code>07:00</code> s/d <code>06:59</code> H+1). Input Shift C dini hari (<code>00:00&ndash;06:59</code>) tercatat pada tanggal sebelumnya.
+              </small>
             </div>
           </div>
 
@@ -428,10 +434,11 @@
       const rawSpan = $('#daterange span').html() || '';
       const date = rawSpan.split(" - ");
       var map = { "January": 1, "February": 2, "March": 3, "April": 4, "May": 5, "June": 6, "July": 7, "August": 8, "September": 9, "October": 10, "November": 11, "December": 12, "Januari": 1, "Februari": 2, "Maret": 3, "Mei": 5, "Juni": 6, "Juli": 7, "Agustus": 8, "Oktober": 10, "Desember": 12 };
+      const pad2 = (v) => String(v).padStart(2, '0');
       const date0 = date[0] || ''; const date1 = date[1] || '';
       const splitDate0 = date0.split(" "); const splitDate1 = date1.split(" ");
-      const dateStart = (splitDate0[2] || '') + "-" + (map[splitDate0[1]] || '01') + "-" + (splitDate0[0] || '01');
-      const dateEnd = (splitDate1[2] || '') + "-" + (map[splitDate1[1]] || '01') + "-" + (splitDate1[0] || '01');
+      const dateStart = (splitDate0[2] || '') + "-" + pad2(map[splitDate0[1]] || 1) + "-" + pad2(splitDate0[0] || 1);
+      const dateEnd = (splitDate1[2] || '') + "-" + pad2(map[splitDate1[1]] || 1) + "-" + pad2(splitDate1[0] || 1);
       return { dateStart: dateStart, dateEnd: dateEnd };
     }
 

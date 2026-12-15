@@ -11,7 +11,7 @@
                 <h4 class="m-0 font-weight-bold text-primary">
                     <i class="fas fa-calendar-week me-2"></i>Weekly Approval Data &ndash; Startup Checksheet
                 </h4>
-                <div class="small text-muted mt-1">Rekap dokumen startup per periode mingguan (Senin s/d Minggu 23:59) dengan fitur Granular Day-Unlock Reject</div>
+                <div class="small text-muted mt-1">Rekap dokumen startup per blok 7 hari bulanan (Shift 07:00 s/d Akhir Shift C 06:59, tidak lintas bulan) dengan fitur Granular Day-Unlock Reject</div>
             </div>
             <a href="<?= base_url('approval/weekly') ?>" class="btn btn-outline-secondary btn-sm shadow-sm">
                 <i class="fas fa-arrow-left me-1"></i> Kembali ke Pusat Approval
@@ -60,6 +60,9 @@
                                 $canProd = !empty($can_prod) || (!isset($can_prod) && ($roleKey === 'production' || !empty($is_admin)));
                                 $hasAction = false;
                                 $isFullApproved = ($row['status_qc'] === 'Approve' && $row['status_production'] === 'Approve');
+                                $isPeriodClosed  = isWeeklyPeriodClosed($row['period_end'] ?? null);
+                                $periodOpenLabel = formatWeeklyPeriodOpenTime($row['period_end'] ?? null);
+                                $canApproveNow   = ($isPeriodClosed || !empty($is_admin));
                             ?>
                             <tr class="<?= ($rejectedDailyCount > 0) ? 'table-danger-subtle' : '' ?>">
                                 <!-- ID -->
@@ -67,9 +70,14 @@
                                 
                                 <!-- Periode, Info Mesin & Alert Granular Reject -->
                                 <td>
-                                    <div class="d-flex align-items-center gap-1 font-weight-bold text-dark">
+                                    <?php $rowTargetDays = getPeriodDayCount($row['period_start'] ?? null, $row['period_end'] ?? null); ?>
+                                    <div class="d-flex align-items-center gap-1 font-weight-bold text-dark flex-wrap">
                                         <i class="far fa-calendar-alt text-primary me-1"></i>
                                         <?= date('d M Y', strtotime($row['period_start'])) ?> &mdash; <?= date('d M Y', strtotime($row['period_end'])) ?>
+                                        <span class="badge bg-light text-dark border ms-1" style="font-size: 0.7rem;"><?= $rowTargetDays ?> Hari</span>
+                                    </div>
+                                    <div class="text-muted" style="font-size: 0.72rem;">
+                                        Shift 07:00 s/d Akhir Shift C <?= date('d M', strtotime($row['period_end'] . ' +1 day')) ?> 06:59
                                     </div>
                                     
                                     <div class="mt-1 d-flex flex-wrap gap-1 align-items-center">
@@ -295,40 +303,56 @@
                                         <?php else: ?>
                                             <!-- Daily Check Sudah Lengkap (Semua Checked) -->
                                             <div class="d-flex flex-wrap gap-1 justify-content-center w-100">
-                                                <?php if($canQc && $row['status_qc'] !== 'Approve'): $hasAction = true; ?>
-                                                    <form action="<?= base_url('approval/processWeekly') ?>" method="post" class="d-inline">
-                                                        <?= csrf_field() ?>
-                                                        <input type="hidden" name="weekly_id" value="<?= $row['id'] ?>">
-                                                        <input type="hidden" name="departemen" value="qc">
-                                                        <input type="hidden" name="action" value="Approve">
-                                                        <button type="button" 
-                                                                class="btn btn-success btn-sm shadow-sm btn-open-approve-weekly"
-                                                                data-weekly-id="<?= $row['id'] ?>"
-                                                                data-departemen="qc"
-                                                                data-doc-type="startup"
-                                                                data-period="<?= date('d/m/Y', strtotime($row['period_start'])) ?> - <?= date('d/m/Y', strtotime($row['period_end'])) ?>"
-                                                                title="Validasi & Approve Periode untuk QC">
-                                                            <i class="fas fa-check me-1"></i><?= ($row['status_qc'] === 'Rejected (Revisi)') ? 'Re-Approve (QC)' : 'Approve (QC)' ?>
-                                                        </button>
-                                                    </form>
-                                                <?php endif; ?>
+                                                <?php $needsMyApprove = ($canQc && $row['status_qc'] !== 'Approve') || ($canProd && $row['status_production'] !== 'Approve'); ?>
+                                                <?php if($needsMyApprove && !$canApproveNow): $hasAction = true; ?>
+                                                    <button type="button"
+                                                            class="btn btn-secondary btn-sm w-100 shadow-sm"
+                                                            disabled
+                                                            title="Periode masih berjalan hingga akhir Shift C. Weekly Approval baru dibuka pada <?= esc($periodOpenLabel) ?>">
+                                                        <i class="fas fa-lock me-1"></i>Tutup <?= !empty($row['period_end']) ? date('d M', strtotime($row['period_end'] . ' +1 day')) . ' 07:00' : '-' ?>
+                                                    </button>
+                                                <?php else: ?>
+                                                    <?php if($needsMyApprove && !$isPeriodClosed && !empty($is_admin)): ?>
+                                                        <span class="badge bg-info text-dark w-100" style="font-size: 0.7rem;" title="Periode normalnya dibuka <?= esc($periodOpenLabel) ?>">
+                                                            <i class="fas fa-user-shield me-1"></i>Periode Berjalan (Bypass Admin)
+                                                        </span>
+                                                    <?php endif; ?>
 
-                                                <?php if($canProd && $row['status_production'] !== 'Approve'): $hasAction = true; ?>
-                                                    <form action="<?= base_url('approval/processWeekly') ?>" method="post" class="d-inline">
-                                                        <?= csrf_field() ?>
-                                                        <input type="hidden" name="weekly_id" value="<?= $row['id'] ?>">
-                                                        <input type="hidden" name="departemen" value="production">
-                                                        <input type="hidden" name="action" value="Approve">
-                                                        <button type="button" 
-                                                                class="btn btn-primary btn-sm shadow-sm btn-open-approve-weekly"
-                                                                data-weekly-id="<?= $row['id'] ?>"
-                                                                data-departemen="production"
-                                                                data-doc-type="startup"
-                                                                data-period="<?= date('d/m/Y', strtotime($row['period_start'])) ?> - <?= date('d/m/Y', strtotime($row['period_end'])) ?>"
-                                                                title="Validasi & Approve Periode untuk Production">
-                                                            <i class="fas fa-check me-1"></i><?= ($row['status_production'] === 'Rejected (Revisi)') ? 'Re-Approve (Prod)' : 'Approve (Prod)' ?>
-                                                        </button>
-                                                    </form>
+                                                    <?php if($canQc && $row['status_qc'] !== 'Approve'): $hasAction = true; ?>
+                                                        <form action="<?= base_url('approval/processWeekly') ?>" method="post" class="d-inline">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="weekly_id" value="<?= $row['id'] ?>">
+                                                            <input type="hidden" name="departemen" value="qc">
+                                                            <input type="hidden" name="action" value="Approve">
+                                                            <button type="button" 
+                                                                    class="btn btn-success btn-sm shadow-sm btn-open-approve-weekly"
+                                                                    data-weekly-id="<?= $row['id'] ?>"
+                                                                    data-departemen="qc"
+                                                                    data-doc-type="startup"
+                                                                    data-period="<?= date('d/m/Y', strtotime($row['period_start'])) ?> - <?= date('d/m/Y', strtotime($row['period_end'])) ?>"
+                                                                    title="Validasi &amp; Approve Periode untuk QC<?= (!$isPeriodClosed && !empty($is_admin)) ? ' (Bypass Admin)' : '' ?>">
+                                                                <i class="fas fa-check me-1"></i><?= ($row['status_qc'] === 'Rejected (Revisi)') ? 'Re-Approve (QC)' : 'Approve (QC)' ?>
+                                                            </button>
+                                                        </form>
+                                                    <?php endif; ?>
+
+                                                    <?php if($canProd && $row['status_production'] !== 'Approve'): $hasAction = true; ?>
+                                                        <form action="<?= base_url('approval/processWeekly') ?>" method="post" class="d-inline">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="weekly_id" value="<?= $row['id'] ?>">
+                                                            <input type="hidden" name="departemen" value="production">
+                                                            <input type="hidden" name="action" value="Approve">
+                                                            <button type="button" 
+                                                                    class="btn btn-primary btn-sm shadow-sm btn-open-approve-weekly"
+                                                                    data-weekly-id="<?= $row['id'] ?>"
+                                                                    data-departemen="production"
+                                                                    data-doc-type="startup"
+                                                                    data-period="<?= date('d/m/Y', strtotime($row['period_start'])) ?> - <?= date('d/m/Y', strtotime($row['period_end'])) ?>"
+                                                                    title="Validasi &amp; Approve Periode untuk Production<?= (!$isPeriodClosed && !empty($is_admin)) ? ' (Bypass Admin)' : '' ?>">
+                                                                <i class="fas fa-check me-1"></i><?= ($row['status_production'] === 'Rejected (Revisi)') ? 'Re-Approve (Prod)' : 'Approve (Prod)' ?>
+                                                            </button>
+                                                        </form>
+                                                    <?php endif; ?>
                                                 <?php endif; ?>
 
                                                 <!-- Tombol Granular Reject -->
@@ -489,17 +513,17 @@
 
                     <div class="alert alert-warning py-2 px-3 small border-start border-warning border-4 mb-3">
                         <i class="fas fa-info-circle me-1"></i>
-                        Pilih <strong>tanggal/hari spesifik</strong> yang memiliki kesalahan. Status daily check Foreman pada hari yang dicentang akan di-unlock menjadi <strong>'Reject'</strong> agar dapat diperbaiki. Hari lain yang tidak dicentang akan <strong>tetap berstatus Approved</strong>.
+                        Pilih <strong>nomor dokumen / shift spesifik</strong> yang memiliki kesalahan. Hanya daily check Foreman pada dokumen atau shift yang dicentang yang akan di-unlock menjadi <strong>'Reject'</strong> untuk diperbaiki; shift lain yang tidak dicentang akan <strong>tetap berstatus Approved</strong>.
                     </div>
 
-                    <!-- Toolbar Pilihan Hari -->
+                    <!-- Toolbar Pilihan Dokumen / Shift -->
                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                         <label class="form-label font-weight-bold text-dark m-0">
-                            <i class="far fa-calendar-check text-primary me-1"></i>Pilih Hari yang Di-Reject: <span class="text-danger">*</span>
+                            <i class="far fa-calendar-check text-primary me-1"></i>Pilih Dokumen / Shift yang Di-Reject: <span class="text-danger">*</span>
                         </label>
                         <div class="btn-group btn-group-sm">
                             <button type="button" class="btn btn-outline-primary btn-sm" id="btnSelectAllDays">
-                                <i class="fas fa-check-square me-1"></i>Pilih Semua Hari
+                                <i class="fas fa-check-square me-1"></i>Pilih Semua
                             </button>
                             <button type="button" class="btn btn-outline-secondary btn-sm" id="btnClearDays">
                                 <i class="fas fa-square me-1"></i>Hapus Pilihan
@@ -507,9 +531,9 @@
                         </div>
                     </div>
 
-                    <!-- Container Daftar Hari Checkbox (Senin s/d Minggu) -->
-                    <div class="border rounded p-3 bg-light mb-3" id="daysCheckboxContainer" style="max-height: 250px; overflow-y: auto;">
-                        <div class="text-muted text-center py-3">Memuat daftar tanggal...</div>
+                    <!-- Container Daftar Dokumen / Shift Checkbox -->
+                    <div class="border rounded p-3 bg-light mb-3" id="daysCheckboxContainer" style="max-height: 280px; overflow-y: auto;">
+                        <div class="text-muted text-center py-3">Memuat daftar dokumen &amp; shift...</div>
                     </div>
 
                     <!-- Textarea Catatan / Alasan Reject -->
@@ -679,6 +703,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     selectMachine.addEventListener('change', onMachineSelectionChange);
 
+    function escapeHtml(str) {
+        return String(str === null || str === undefined ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
     function onMachineSelectionChange() {
         const selectedVal = selectMachine.value;
         const selectedOpt = selectMachine.options[selectMachine.selectedIndex];
@@ -700,7 +733,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 document.getElementById('modal_hidden_device').value = machData.device;
                 document.getElementById('modal_hidden_process').value = machData.process;
 
-                generateDaysListForMachine(machData.dates);
+                if (Array.isArray(machData.documents) && machData.documents.length > 0) {
+                    generateDocumentsListForMachine(machData.documents);
+                } else {
+                    generateDaysListForMachine(machData.dates);
+                }
             } else {
                 document.getElementById('modal_info_machno').innerText = selectedVal;
                 document.getElementById('modal_info_device_process').innerText = currentDevice + ' &bull; ' + currentProcess;
@@ -709,7 +746,64 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // Helper untuk generate tanggal spesifik mesin
+    // Helper untuk generate daftar per nomor dokumen & shift pada mesin spesifik
+    function generateDocumentsListForMachine(docsArr) {
+        daysContainer.innerHTML = '';
+        if (!Array.isArray(docsArr) || docsArr.length === 0) {
+            daysContainer.innerHTML = '<div class="text-muted text-center py-2">Tidak ada dokumen checksheet terisi untuk mesin ini.</div>';
+            return;
+        }
+
+        let listHtml = '<div class="row g-2">';
+        docsArr.forEach(function (doc, idx) {
+            const num = String(doc.number || '');
+            const label = doc.date_label || doc.date || '-';
+            const shift = doc.shift || '-';
+            const timeStr = doc.time || '-';
+            const lotno = doc.lotno || '-';
+            const rawSt = String(doc.status || doc.raw_status || 'Pending').trim().toLowerCase();
+            const isRej = (rawSt === 'reject');
+            const isPend = (rawSt === 'pending' || rawSt === '' || rawSt === '-');
+
+            let badge = '';
+            if (isRej) {
+                badge = '<span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i>Sedang Di-reject</span>';
+            } else if (!isPend) {
+                badge = '<span class="badge bg-success"><i class="fas fa-check-circle me-1"></i>Approved</span>';
+            } else {
+                badge = '<span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i>Pending</span>';
+            }
+
+            const chkId = 'chk_doc_' + idx + '_' + escapeHtml(num);
+            listHtml += `
+                <div class="col-md-6">
+                    <div class="form-check p-2 rounded border bg-white h-100 d-flex align-items-start">
+                        <input class="form-check-input ms-1 me-2 mt-1 day-reject-checkbox" 
+                               type="checkbox" 
+                               name="rejected_numbers[]" 
+                               value="${escapeHtml(num)}" 
+                               id="${chkId}">
+                        <label class="form-check-label w-100 cursor-pointer" for="${chkId}">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                                <span class="font-weight-bold text-dark">${escapeHtml(label)}</span>
+                                <div>${badge}</div>
+                            </div>
+                            <div class="small text-muted mt-1">
+                                <span class="badge bg-dark">Doc #${escapeHtml(num)}</span>
+                                <span class="badge bg-info text-dark">Shift ${escapeHtml(shift)}</span>
+                                <span class="ms-1"><i class="far fa-clock me-1"></i>${escapeHtml(timeStr)}</span>
+                                <span class="ms-1">&bull; Lot: ${escapeHtml(lotno)}</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            `;
+        });
+        listHtml += '</div>';
+        daysContainer.innerHTML = listHtml;
+    }
+
+    // Helper untuk generate tanggal spesifik mesin (fallback)
     function generateDaysListForMachine(datesObj) {
         daysContainer.innerHTML = '';
         if (!datesObj || Object.keys(datesObj).length === 0) {
@@ -741,10 +835,10 @@ document.addEventListener('DOMContentLoaded', function () {
                         <input class="form-check-input ms-1 me-2 day-reject-checkbox" 
                                type="checkbox" 
                                name="rejected_days[]" 
-                               value="${ymd}" 
-                               id="chk_${ymd}">
-                        <label class="form-check-label w-100 cursor-pointer d-flex justify-content-between align-items-center" for="chk_${ymd}">
-                            <span class="font-weight-bold text-dark">${label}</span>
+                               value="${escapeHtml(ymd)}" 
+                               id="chk_${escapeHtml(ymd)}">
+                        <label class="form-check-label w-100 cursor-pointer d-flex justify-content-between align-items-center" for="chk_${escapeHtml(ymd)}">
+                            <span class="font-weight-bold text-dark">${escapeHtml(label)}</span>
                             <div>${badge}</div>
                         </label>
                     </div>
@@ -755,7 +849,7 @@ document.addEventListener('DOMContentLoaded', function () {
         daysContainer.innerHTML = listHtml;
     }
 
-    // Helper untuk generate 7 hari
+    // Helper untuk generate tanggal + shift (mode Semua Mesin)
     function generateDaysList(startStr, endStr, activeDates) {
         daysContainer.innerHTML = '';
         if (!startStr || !endStr) {
@@ -781,11 +875,59 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const info = activeDates[ymd] || null;
             const docCount = info ? (info.count || 0) : 0;
-            const isAlreadyReject = info ? (info.reject_count > 0) : false;
-            const hasPending = info ? ((info.pending_count || 0) > 0) : false;
+            const shiftsMap = (info && info.shifts && typeof info.shifts === 'object') ? info.shifts : null;
+            const shiftKeys = shiftsMap ? Object.keys(shiftsMap).sort() : [];
 
-            let badgeHtml = '';
-            if (docCount > 0) {
+            if (docCount > 0 && shiftKeys.length > 0) {
+                let shiftCheckboxesHtml = '';
+                shiftKeys.forEach(function (sh) {
+                    const sInfo = shiftsMap[sh] || {};
+                    const sCount = sInfo.count || 0;
+                    const sRej = (sInfo.reject_count || 0) > 0;
+                    const sPend = (sInfo.pending_count || 0) > 0;
+
+                    let sBadge = '';
+                    if (sRej) {
+                        sBadge = `<span class="badge bg-danger ms-1" style="font-size: 0.7rem;">Di-reject</span>`;
+                    } else if (sPend) {
+                        sBadge = `<span class="badge bg-warning text-dark ms-1" style="font-size: 0.7rem;">Pending</span>`;
+                    } else {
+                        sBadge = `<span class="badge bg-success ms-1" style="font-size: 0.7rem;">Approved</span>`;
+                    }
+
+                    const valToken = `${ymd}|${sh}`;
+                    const chkId = `chk_${ymd}_shift_${sh.replace(/[^A-Za-z0-9]/g, '_')}`;
+                    shiftCheckboxesHtml += `
+                        <div class="form-check p-1 px-2 rounded border bg-light mb-1 d-flex align-items-center">
+                            <input class="form-check-input ms-0 me-2 day-reject-checkbox" 
+                                   type="checkbox" 
+                                   name="rejected_day_shifts[]" 
+                                   value="${escapeHtml(valToken)}" 
+                                   id="${escapeHtml(chkId)}">
+                            <label class="form-check-label w-100 cursor-pointer d-flex justify-content-between align-items-center small" for="${escapeHtml(chkId)}">
+                                <span><strong class="text-dark">Shift ${escapeHtml(sh)}</strong> <span class="text-muted">(${sCount} Form)</span></span>
+                                <span>${sBadge}</span>
+                            </label>
+                        </div>
+                    `;
+                });
+
+                listHtml += `
+                    <div class="col-md-6">
+                        <div class="p-2 rounded border bg-white h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="font-weight-bold text-dark small">${escapeHtml(formattedDate)}</span>
+                                <span class="badge bg-secondary" style="font-size: 0.7rem;">Total ${docCount} Form</span>
+                            </div>
+                            ${shiftCheckboxesHtml}
+                        </div>
+                    </div>
+                `;
+            } else if (docCount > 0) {
+                const isAlreadyReject = info ? (info.reject_count > 0) : false;
+                const hasPending = info ? ((info.pending_count || 0) > 0) : false;
+
+                let badgeHtml = '';
                 if (isAlreadyReject) {
                     badgeHtml = `<span class="badge bg-danger ms-1" style="font-size: 0.72rem;"><i class="fas fa-times-circle me-1"></i>Di-reject</span>`;
                 } else if (hasPending) {
@@ -794,25 +936,32 @@ document.addEventListener('DOMContentLoaded', function () {
                     badgeHtml = `<span class="badge bg-success ms-1" style="font-size: 0.72rem;"><i class="fas fa-check-circle me-1"></i>Approved</span>`;
                 }
                 badgeHtml += ` <span class="badge bg-secondary ms-1" style="font-size: 0.72rem;">${docCount} Form</span>`;
-            } else {
-                badgeHtml = `<span class="badge bg-light text-muted border ms-2" style="font-size: 0.72rem;">Tidak ada data</span>`;
-            }
 
-            listHtml += `
-                <div class="col-md-6">
-                    <div class="form-check p-2 rounded border bg-white h-100 d-flex align-items-center">
-                        <input class="form-check-input ms-1 me-2 day-reject-checkbox" 
-                               type="checkbox" 
-                               name="rejected_days[]" 
-                               value="${ymd}" 
-                               id="chk_${ymd}">
-                        <label class="form-check-label w-100 cursor-pointer d-flex justify-content-between align-items-center" for="chk_${ymd}">
-                            <span class="font-weight-bold text-dark">${formattedDate}</span>
-                            <div>${badgeHtml}</div>
-                        </label>
+                listHtml += `
+                    <div class="col-md-6">
+                        <div class="form-check p-2 rounded border bg-white h-100 d-flex align-items-center">
+                            <input class="form-check-input ms-1 me-2 day-reject-checkbox" 
+                                   type="checkbox" 
+                                   name="rejected_days[]" 
+                                   value="${escapeHtml(ymd)}" 
+                                   id="chk_${escapeHtml(ymd)}">
+                            <label class="form-check-label w-100 cursor-pointer d-flex justify-content-between align-items-center" for="chk_${escapeHtml(ymd)}">
+                                <span class="font-weight-bold text-dark">${escapeHtml(formattedDate)}</span>
+                                <div>${badgeHtml}</div>
+                            </label>
+                        </div>
                     </div>
-                </div>
-            `;
+                `;
+            } else {
+                listHtml += `
+                    <div class="col-md-6">
+                        <div class="p-2 rounded border bg-light h-100 d-flex justify-content-between align-items-center text-muted">
+                            <span class="small font-weight-bold">${escapeHtml(formattedDate)}</span>
+                            <span class="badge bg-light text-muted border" style="font-size: 0.72rem;">Tidak ada data</span>
+                        </div>
+                    </div>
+                `;
+            }
 
             cur.setDate(cur.getDate() + 1);
         }
@@ -845,7 +994,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const checkedCount = document.querySelectorAll('.day-reject-checkbox:checked').length;
             if (checkedCount === 0) {
                 e.preventDefault();
-                alert('Peringatan: Anda wajib memilih minimal 1 tanggal/hari yang bermasalah untuk di-reject!');
+                alert('Peringatan: Anda wajib memilih minimal 1 dokumen / shift yang bermasalah untuk di-reject!');
                 return false;
             }
 
@@ -858,7 +1007,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             const machVal = (selectMachine && selectMachine.value !== "ALL" && selectMachine.value !== "") ? ("Mesin " + selectMachine.value) : "Semua Mesin";
-            return confirm(`Apakah Anda yakin ingin me-reject ${checkedCount} hari pada ${machVal}? Daily check pada hari tersebut akan di-unlock.`);
+            return confirm(`Apakah Anda yakin ingin me-reject ${checkedCount} dokumen / shift pada ${machVal}? Daily check pada dokumen/shift tersebut akan di-unlock tanpa mengganggu shift lain.`);
         });
     }
 });

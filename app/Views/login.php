@@ -6,7 +6,7 @@
         min-height: 100vh;
         margin: 0;
         background: linear-gradient(155deg, #ffffff 0%, #f1f8ff 45%, #d9efff 100%);
-        overflow-x: hidden;
+        overflow-x: clip;
     }
 
     /* Navbar menyatu dengan tema Frosted Tech Glass */
@@ -459,6 +459,7 @@
 </main>
 
 <script>
+    window.PWA_AUTO_PROMPT_LOGIN = true;
     (function () {
         var btn = document.getElementById('togglePwd');
         var input = document.getElementById('password');

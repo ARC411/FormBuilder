@@ -28,7 +28,7 @@
                     <i class="fas fa-file-signature text-primary me-2"></i>
                     <?= $isEdit ? 'Edit Segment 1 &mdash; Informasi Dokumen' : 'Segment 1 &mdash; Buat Form Sosialisasi Baru' ?>
                 </h4>
-                <small class="text-muted">PT. FOXCONN TECHNOLOGIES INDONESIA &mdash; Implementation Record of Document (EC-EG-001 Rev. 3)</small>
+                <small class="text-muted">PT. FOXCONN TECHNOLOGIES INDONESIA &mdash; Implementation Record of Document (EC-EG-001 Rev. 4)</small>
             </div>
             <a href="<?= $isEdit ? base_url('sosialisasi/detail/' . $form['id']) : base_url('sosialisasi') ?>" class="btn btn-outline-secondary btn-sm">
                 <i class="fas fa-arrow-left me-1"></i> Kembali

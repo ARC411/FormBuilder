@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $title; ?></title>
+    <?= $this->include('layout/pwa-head'); ?>
     <link href="<?php echo base_url();?>assets/css/bootstrap.css" rel="stylesheet">
     <link href="<?php echo base_url();?>assets/css/bootstrap.min.css" rel="stylesheet">
     <link href="<?php echo base_url();?>assets/css/dataTables.bootstrap5.css" rel="stylesheet">
@@ -30,6 +31,7 @@
 
     <!-- <script src="<?=base_url()?>assets/js/jquery-3.7.1.min.js"></script> -->
     <!-- <script src="assets/js/jquery-3.7.1.min.js"></script> -->
+    <?= $this->include('layout/pwa-install-modal'); ?>
     <script src="<?php echo base_url();?>assets/js/bootstrap.bundle.min.js"></script>
   </body>
 </html>

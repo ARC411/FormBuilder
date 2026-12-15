@@ -48,7 +48,8 @@
                     <div class="col-md-7">
                         <div>
                             <i class="far fa-calendar-alt text-primary me-1"></i>
-                            <strong>Periode Minggu:</strong> <?= date('d F Y', strtotime($mingguan['period_start'])) ?> &mdash; <?= date('d F Y', strtotime($mingguan['period_end'])) ?> <span class="badge bg-dark">23:59</span>
+                            <strong>Periode:</strong> <?= esc(formatWeeklyPeriodShiftText($mingguan['period_start'], $mingguan['period_end'])) ?>
+                            <span class="badge bg-dark ms-1"><?= (int)($target_days ?? 7) ?> Hari</span>
                         </div>
                         <div class="mt-2">
                             <strong>Total Dokumen Mingguan:</strong> <span class="badge bg-primary fs-6"><?= count($grouped_data ?? []) ?> Dokumen</span>
@@ -89,7 +90,7 @@
             <!-- Tabel Utama: Checksheet Mingguan Dikelompokkan per Form Unit Mesin 7 Hari -->
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <h5 class="font-weight-bold text-dark m-0">
-                    <i class="fas fa-calendar-check text-primary me-2"></i>Daftar Form Checksheet Mingguan (Senin &mdash; Minggu 23:59)
+                    <i class="fas fa-calendar-check text-primary me-2"></i>Daftar Form Checksheet Mingguan (Blok <?= (int)($target_days ?? 7) ?> Hari &mdash; Shift 07:00 s/d 06:59)
                 </h5>
                 <span class="badge bg-light text-dark border">
                     <?= count($grouped_data ?? []) ?> Form Terdaftar
@@ -104,9 +105,9 @@
                             <th style="width: 120px;">Device</th>
                             <th>Nama Proses</th>
                             <th style="width: 100px;">No. Mesin</th>
-                            <th>Hari & Tanggal Terisi (Senin - Minggu)</th>
+                            <th>Hari &amp; Tanggal Terisi (Acuan <?= (int)($target_days ?? 7) ?> Hari)</th>
                             <th>Lot No</th>
-                            <th style="width: 160px;">Status Daily Check</th>
+                            <th style="width: 185px;">Status Daily Check</th>
                             <th style="width: 220px;">Aksi Form Mingguan</th>
                         </tr>
                     </thead>
@@ -123,10 +124,20 @@
                                 <td class="text-center">
                                     <span class="badge bg-dark fs-6"><?= esc($row['machno'] ?: '-') ?></span>
                                 </td>
+                                <?php
+                                    $rowFilledDays = (int)($row['total_days'] ?? 0);
+                                    $rowTargetDays = (int)($row['target_days'] ?? $target_days ?? 7);
+                                    $rowTotalSubs  = (int)($row['total_submissions'] ?? $rowFilledDays);
+                                    $rowRejDays    = (int)($row['rejected_days'] ?? 0);
+                                    $rowPendDays   = (int)($row['pending_days'] ?? 0);
+                                ?>
                                 <td>
                                     <div>
                                         <i class="far fa-calendar-check text-primary me-1"></i>
-                                        <strong><?= $row['total_days'] ?> Hari Terisi</strong>
+                                        <strong><?= $rowFilledDays ?>/<?= $rowTargetDays ?> Hari Terisi</strong>
+                                        <?php if ($rowTotalSubs > $rowFilledDays): ?>
+                                            <span class="badge bg-light text-dark border ms-1" style="font-size: 0.72rem;" title="Terdapat hari yang diisi lebih dari 1 kali"><?= $rowTotalSubs ?> Inputan</span>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="small text-muted mt-1">
                                         <?= implode(', ', $row['dates']) ?>
@@ -141,21 +152,29 @@
                                     ?>
                                     <?php if(!empty($row['rejected_count']) && $row['rejected_count'] > 0): ?>
                                         <span class="badge bg-danger shadow-sm">
-                                            <i class="fas fa-times-circle me-1"></i><?= $row['rejected_count'] ?> Hari Di-reject
+                                            <i class="fas fa-times-circle me-1"></i><?= $rowRejDays > 0 ? $rowRejDays : $row['rejected_count'] ?> Hari Di-reject
                                         </span>
-                                        <?php if($row['pending_count'] > 0): ?>
+                                        <?php if($rowPendDays > 0): ?>
                                             <div class="badge bg-warning text-dark mt-1">
-                                                <i class="fas fa-clock me-1"></i><?= $row['pending_count'] ?> Hari Pending
+                                                <i class="fas fa-clock me-1"></i><?= $rowPendDays ?> Hari Pending
                                             </div>
                                         <?php endif; ?>
+                                        <div class="small text-muted mt-1">Terisi: <strong><?= $rowFilledDays ?>/<?= $rowTargetDays ?> Hari</strong></div>
                                     <?php elseif($row['pending_count'] > 0): ?>
                                         <span class="badge bg-warning text-dark shadow-sm">
-                                            <i class="fas fa-clock me-1"></i><?= $row['pending_count'] ?> Hari Pending
+                                            <i class="fas fa-clock me-1"></i><?= $rowPendDays > 0 ? $rowPendDays : $row['pending_count'] ?> Hari Pending
                                         </span>
+                                        <div class="small text-muted mt-1">Terisi: <strong><?= $rowFilledDays ?>/<?= $rowTargetDays ?> Hari</strong></div>
                                     <?php else: ?>
-                                        <span class="badge bg-success shadow-sm">
-                                            <i class="fas fa-check-circle me-1"></i>Lengkap (<?= $row['approved_count'] ?> Hari)
-                                        </span>
+                                        <?php if($rowFilledDays >= $rowTargetDays): ?>
+                                            <span class="badge bg-success shadow-sm">
+                                                <i class="fas fa-check-circle me-1"></i>Lengkap (<?= $rowFilledDays ?>/<?= $rowTargetDays ?> Hari)
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="badge bg-info text-dark shadow-sm" title="Seluruh input harian yang terisi sudah di-approve daily; tetap dapat dilanjutkan ke Weekly Approval">
+                                                <i class="fas fa-check-circle me-1"></i>Checked (<?= $rowFilledDays ?>/<?= $rowTargetDays ?> Hari)
+                                            </span>
+                                        <?php endif; ?>
                                     <?php endif; ?>
 
                                     <!-- Status Approval Mingguan Khusus Dokumen Ini -->
@@ -209,7 +228,8 @@
                                                         data-machno="<?= esc($row['machno'] ?: '-') ?>"
                                                         data-dept="qc"
                                                         data-dates='<?= htmlspecialchars(json_encode(array_values($row['dates_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
-                                                        title="Reject hari tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?> (QC)">
+                                                        data-documents='<?= htmlspecialchars(json_encode(array_values($row['documents_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
+                                                        title="Reject dokumen / shift tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?> (QC)">
                                                     <i class="fas fa-times-circle me-1"></i>Reject (QC)...
                                                 </button>
                                             <?php endif; ?>
@@ -233,7 +253,8 @@
                                                         data-machno="<?= esc($row['machno'] ?: '-') ?>"
                                                         data-dept="production"
                                                         data-dates='<?= htmlspecialchars(json_encode(array_values($row['dates_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
-                                                        title="Reject hari tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?> (Production)">
+                                                        data-documents='<?= htmlspecialchars(json_encode(array_values($row['documents_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
+                                                        title="Reject dokumen / shift tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?> (Production)">
                                                     <i class="fas fa-times-circle me-1"></i>Reject (Prod)...
                                                 </button>
                                             <?php endif; ?>
@@ -258,7 +279,8 @@
                                                         data-machno="<?= esc($row['machno'] ?: '-') ?>"
                                                         data-dept="qc"
                                                         data-dates='<?= htmlspecialchars(json_encode(array_values($row['dates_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
-                                                        title="Reject hari tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?>">
+                                                        data-documents='<?= htmlspecialchars(json_encode(array_values($row['documents_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
+                                                        title="Reject dokumen / shift tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?>">
                                                     <i class="fas fa-times-circle me-1"></i>Reject Hari (QC)...
                                                 </button>
                                             <?php endif; ?>
@@ -283,7 +305,8 @@
                                                         data-machno="<?= esc($row['machno'] ?: '-') ?>"
                                                         data-dept="production"
                                                         data-dates='<?= htmlspecialchars(json_encode(array_values($row['dates_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
-                                                        title="Reject hari tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?>">
+                                                        data-documents='<?= htmlspecialchars(json_encode(array_values($row['documents_detail'] ?? [])), ENT_QUOTES, 'UTF-8') ?>'
+                                                        title="Reject dokumen / shift tertentu khusus untuk mesin <?= esc($row['machno'] ?: '-') ?>">
                                                     <i class="fas fa-times-circle me-1"></i>Reject Hari (Prod)...
                                                 </button>
                                             <?php endif; ?>
@@ -335,11 +358,19 @@
                                         <?php 
                                             $isPendingDoc = (empty($doc['status']) || $doc['status'] === 'Pending' || $doc['status'] === '-');
                                             $docShift = strtoupper(trim((string)($doc['shift'] ?? '')));
-                                            $isShiftC = ($docShift === 'C' || $docShift === '3'); 
+                                            $isShiftC = ($docShift === 'C' || $docShift === '3');
+                                            $actualCreated = !empty($doc['created_at_actual']) ? $doc['created_at_actual'] : ($doc['created_at'] ?? '');
+                                            $opWorkDate = getRecordWorkDate($doc, 'Y-m-d');
+                                            $actualDateOnly = !empty($actualCreated) ? date('Y-m-d', strtotime($actualCreated)) : '';
                                         ?>
                                         <tr class="<?= $isPendingDoc ? 'table-warning' : '' ?>">
                                             <td class="text-center"><?= $no++ ?></td>
-                                            <td><?= date('d-m-Y H:i', strtotime($doc['created_at'])) ?><?= ($isShiftC && !empty($doc['created_at'])) ? ' <span class="text-danger font-weight-bold" title="Shift C (Malam)">*</span>' : ''; ?></td>
+                                            <td>
+                                                <?= !empty($actualCreated) ? date('d-m-Y H:i', strtotime($actualCreated)) : '-' ?><?= ($isShiftC && !empty($actualCreated)) ? ' <span class="text-danger font-weight-bold" title="Shift C (Malam)">*</span>' : ''; ?>
+                                                <?php if ($isShiftC && $actualDateOnly !== '' && $opWorkDate !== '-' && $actualDateOnly !== $opWorkDate): ?>
+                                                    <div class="text-muted" style="font-size: 0.72rem;">Tgl Operasional: <?= date('d-m-Y', strtotime($opWorkDate)) ?></div>
+                                                <?php endif; ?>
+                                            </td>
                                             <td><span class="badge bg-secondary"><?= esc($doc['device_name'] ?? $doc['device']) ?></span></td>
                                             <td><?= esc($doc['process_name'] ?? $doc['name'] ?? $doc['process']) ?></td>
                                             <td class="text-center"><strong><?= esc($doc['machno'] ?: '-') ?></strong></td>
@@ -424,13 +455,13 @@
 
                     <div class="alert alert-warning py-2 px-3 small border-start border-warning border-4 mb-3">
                         <i class="fas fa-info-circle me-1"></i>
-                        Pilih <strong>hari/tanggal spesifik</strong> pada mesin ini yang memiliki kesalahan. Status daily check Foreman pada hari yang dicentang akan di-unlock menjadi <strong>'Reject'</strong> agar dapat diperbaiki. Mesin lain atau hari lain yang tidak dicentang akan <strong>tetap berstatus Approved</strong>.
+                        Pilih <strong>nomor dokumen / shift spesifik</strong> pada mesin ini yang memiliki kesalahan. Hanya daily check pada dokumen yang dicentang yang akan di-unlock menjadi <strong>'Reject'</strong> untuk diperbaiki; shift lain atau hari lain yang tidak dicentang akan <strong>tetap berstatus Approved</strong>.
                     </div>
 
-                    <!-- Toolbar Pilihan Hari -->
+                    <!-- Toolbar Pilihan Dokumen / Shift -->
                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                         <label class="form-label font-weight-bold text-dark m-0">
-                            <i class="far fa-calendar-check text-primary me-1"></i>Pilih Hari yang Di-Reject pada Mesin Ini: <span class="text-danger">*</span>
+                            <i class="far fa-calendar-check text-primary me-1"></i>Pilih Dokumen / Shift yang Di-Reject pada Mesin Ini: <span class="text-danger">*</span>
                         </label>
                         <div class="btn-group btn-group-sm">
                             <button type="button" class="btn btn-outline-primary btn-sm" id="btnSelectAllMachineDays">
@@ -442,9 +473,9 @@
                         </div>
                     </div>
 
-                    <!-- Container Daftar Hari Checkbox Mesin Ini -->
-                    <div class="border rounded p-3 bg-light mb-3" id="machineDaysCheckboxContainer" style="max-height: 250px; overflow-y: auto;">
-                        <div class="text-muted text-center py-3">Memuat daftar hari...</div>
+                    <!-- Container Daftar Dokumen / Shift Checkbox Mesin Ini -->
+                    <div class="border rounded p-3 bg-light mb-3" id="machineDaysCheckboxContainer" style="max-height: 280px; overflow-y: auto;">
+                        <div class="text-muted text-center py-3">Memuat daftar dokumen &amp; shift...</div>
                     </div>
 
                     <!-- Textarea Catatan / Alasan Reject -->
@@ -484,6 +515,15 @@ document.addEventListener('DOMContentLoaded', function () {
     const btnSelectAll = document.getElementById('btnSelectAllMachineDays');
     const btnClearAll = document.getElementById('btnClearMachineDays');
 
+    function escapeHtml(str) {
+        return String(str === null || str === undefined ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
     document.querySelectorAll('.btn-open-reject-machine').forEach(function (btn) {
         btn.addEventListener('click', function () {
             const weeklyId    = this.getAttribute('data-weekly-id');
@@ -503,6 +543,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 datesList = [];
             }
 
+            let docsList = [];
+            try {
+                docsList = JSON.parse(this.getAttribute('data-documents') || '[]');
+            } catch (e) {
+                docsList = [];
+            }
+
             document.getElementById('modal_m_weekly_id').value = weeklyId;
             document.getElementById('modal_m_departemen').value = dept;
             document.getElementById('modal_m_device').value = device;
@@ -517,10 +564,61 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('modal_m_info_dept').innerText = dept.toUpperCase();
             document.getElementById('modal_m_reject_note').value = '';
 
-            // Render Checkboxes
+            // Render Checkboxes (utamakan per nomor dokumen + shift; fallback per tanggal)
             container.innerHTML = '';
+            if (Array.isArray(docsList) && docsList.length > 0) {
+                let html = '<div class="row g-2">';
+                docsList.forEach(function (doc, idx) {
+                    const num = String(doc.number || '');
+                    const label = doc.date_label || doc.date || '-';
+                    const shift = doc.shift || '-';
+                    const timeStr = doc.time || '-';
+                    const lotno = doc.lotno || '-';
+                    const rawSt = String(doc.status || doc.raw_status || 'Pending').trim().toLowerCase();
+                    const isRej = (rawSt === 'reject');
+                    const isPend = (rawSt === 'pending' || rawSt === '' || rawSt === '-');
+
+                    let badge = '';
+                    if (isRej) {
+                        badge = '<span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i>Sedang Di-reject</span>';
+                    } else if (!isPend) {
+                        badge = '<span class="badge bg-success"><i class="fas fa-check-circle me-1"></i>Approved</span>';
+                    } else {
+                        badge = '<span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i>Pending</span>';
+                    }
+
+                    const chkId = 'm_doc_' + idx + '_' + escapeHtml(num);
+                    html += `
+                        <div class="col-md-6">
+                            <div class="form-check p-2 rounded border bg-white h-100 d-flex align-items-start">
+                                <input class="form-check-input ms-1 me-2 mt-1 m-day-checkbox" 
+                                       type="checkbox" 
+                                       name="rejected_numbers[]" 
+                                       value="${escapeHtml(num)}" 
+                                       id="${chkId}">
+                                <label class="form-check-label w-100 cursor-pointer" for="${chkId}">
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                                        <span class="font-weight-bold text-dark">${escapeHtml(label)}</span>
+                                        <div>${badge}</div>
+                                    </div>
+                                    <div class="small text-muted mt-1">
+                                        <span class="badge bg-dark">Doc #${escapeHtml(num)}</span>
+                                        <span class="badge bg-info text-dark">Shift ${escapeHtml(shift)}</span>
+                                        <span class="ms-1"><i class="far fa-clock me-1"></i>${escapeHtml(timeStr)}</span>
+                                        <span class="ms-1">&bull; Lot: ${escapeHtml(lotno)}</span>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                    `;
+                });
+                html += '</div>';
+                container.innerHTML = html;
+                return;
+            }
+
             if (datesList.length === 0) {
-                container.innerHTML = '<div class="text-muted text-center py-2">Tidak ada tanggal checksheet yang terdaftar pada mesin ini.</div>';
+                container.innerHTML = '<div class="text-muted text-center py-2">Tidak ada dokumen checksheet yang terdaftar pada mesin ini.</div>';
                 return;
             }
 
@@ -548,10 +646,10 @@ document.addEventListener('DOMContentLoaded', function () {
                             <input class="form-check-input ms-1 me-2 m-day-checkbox" 
                                    type="checkbox" 
                                    name="rejected_days[]" 
-                                   value="${ymd}" 
-                                   id="m_chk_${ymd}">
-                            <label class="form-check-label w-100 cursor-pointer d-flex justify-content-between align-items-center" for="m_chk_${ymd}">
-                                <span class="font-weight-bold text-dark">${label}</span>
+                                   value="${escapeHtml(ymd)}" 
+                                   id="m_chk_${escapeHtml(ymd)}">
+                            <label class="form-check-label w-100 cursor-pointer d-flex justify-content-between align-items-center" for="m_chk_${escapeHtml(ymd)}">
+                                <span class="font-weight-bold text-dark">${escapeHtml(label)}</span>
                                 <div>${badge}</div>
                             </label>
                         </div>
@@ -584,7 +682,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const checkedCount = document.querySelectorAll('.m-day-checkbox:checked').length;
             if (checkedCount === 0) {
                 e.preventDefault();
-                alert('Peringatan: Anda wajib memilih minimal 1 hari/tanggal pada mesin ini untuk di-reject!');
+                alert('Peringatan: Anda wajib memilih minimal 1 dokumen / shift pada mesin ini untuk di-reject!');
                 return false;
             }
 
@@ -597,7 +695,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             const machVal = document.getElementById('modal_m_machno').value;
-            return confirm(`Apakah Anda yakin ingin me-reject ${checkedCount} hari pada Mesin ${machVal}? Daily check Foreman pada tanggal tersebut akan di-unlock untuk perbaikan.`);
+            return confirm(`Apakah Anda yakin ingin me-reject ${checkedCount} dokumen / shift pada Mesin ${machVal}? Daily check Foreman pada dokumen tersebut akan di-unlock untuk perbaikan tanpa mengganggu shift lain.`);
         });
     }
 });

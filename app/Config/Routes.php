@@ -14,8 +14,11 @@ $routes->get('/login', 'Auth::index');
 $routes->post('/login', 'Auth::login');
 $routes->get('/logout', 'Auth::logout');
 $routes->get('/forbidden', 'Auth::forbidden');
+$routes->get('/manifest.webmanifest', 'Pwa::manifest');
+$routes->get('/pwa/ca-cert', 'Pwa::caCert');
 $routes->get('auth/cek_role', 'Auth::cek_role');
 $routes->cli('cronjob/closeweeklydata', 'Cronjob::closeWeeklyData');
+$routes->cli('cronjob/synclongholiday', 'Cronjob::syncLongHoliday');
 
 // ==========================================================
 // 2. CORE MODULES: PRODUCTION
@@ -75,6 +78,7 @@ $routes->post('foregoing/request-reject/(:num)', 'Foregoing::requestReject/$1');
 $routes->get('/home', 'LotHistory::index');
 $routes->get('/log-activity', 'LogActivity::index');
 $routes->get('/input', 'Input::index');
+$routes->get('/input/server-date', 'Input::serverDate');
 $routes->get('/input/note-form/(:any)', 'Input::formStandard/$1');
 $routes->get('/history', 'History::index');
 $routes->get('/documentation', 'FormBuilder::blueprintStudio');
@@ -131,6 +135,7 @@ $routes->get('/machine', 'Machine::index');
 $routes->get('/machine/list', 'Machine::getList');
 $routes->get('/machine/get-processes', 'Machine::getProcessesByDevice');
 $routes->post('/machine/save', 'Machine::save');
+$routes->post('machine/auto-register', 'Machine::autoRegister');
 $routes->get('/machine/edit/(:num)', 'Machine::editMachineForm/$1');
 $routes->post('/machine/update', 'Machine::updateMachine');
 $routes->delete('/machine/(:num)', 'Machine::deleteMachine/$1');
@@ -217,3 +222,16 @@ $routes->get('/sosialisasi/lookup-emp', 'Socialization::lookupEmp');
 $routes->get('/sosialisasi/search-emp', 'Socialization::searchEmp');
 $routes->get('/sosialisasi/print/(:num)', 'Socialization::printView/$1');
 $routes->get('/sosialisasi/pdf/(:num)', 'Socialization::exportPdf/$1');
+
+// ==========================================================
+// 15. LIBUR PANJANG (LONG HOLIDAY STARTUP)
+// ==========================================================
+$routes->get('long-holiday/list', 'LongHoliday::list');
+$routes->post('long-holiday/save', 'LongHoliday::save');
+$routes->post('long-holiday/delete/(:num)', 'LongHoliday::delete/$1');
+
+// ==========================================================
+// 16. MASTER DATA: LOT LIST
+// ==========================================================
+$routes->get('lot/list', 'LotData::getList');
+$routes->post('lot/auto-register', 'LotData::autoRegister');

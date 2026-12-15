@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $title; ?></title>
+    <?= $this->include('layout/pwa-head'); ?>
     <script>
       var BASE_URL = "<?= rtrim(base_url(), '/') . '/'; ?>";
     </script>

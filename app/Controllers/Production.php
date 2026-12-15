@@ -426,22 +426,33 @@ class Production extends BaseController
             $existingMap[$bNo] = $erow;
         }
 
-        $nowHour = (int)date('H');
+        $isAdmin = (bool) $this->session->get('isadmin');
+        $origRow1 = $existingMap[1] ?? [];
+        $isEditMode = !empty($editNumber) && !empty($origRow1);
+
         $shiftVal = strtoupper(trim((string)($req->getVar('shift-txt') ?: '')));
         if ($shiftVal === '3') $shiftVal = 'C';
         if (empty($shiftVal)) {
             helper('workdate');
             $shiftVal = getAutoShift();
         }
-        $inputDate = trim((string)$req->getVar('date'));
-        $yesterday = date('Y-m-d', strtotime('-1 day'));
 
         $customCreatedAt = null;
-        if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
-            $customCreatedAt = $inputDate . ' ' . date('H:i:s');
+        if (!$isEditMode) {
+            $dateCheck = validateInputChecksheetDate($req->getVar('date'), $isAdmin);
+            if (!$dateCheck['valid']) {
+                session()->setFlashdata('message', $dateCheck['error']);
+                return redirect()->to(base_url('input'));
+            }
+            $inputDate = $dateCheck['date'];
+            if ($inputDate < date('Y-m-d') && $shiftVal === 'C' && (int)date('H') < 7) {
+                $customCreatedAt = $inputDate . ' 23:30:00';
+            } else {
+                $customCreatedAt = $inputDate . ' ' . date('H:i:s');
+            }
         }
 
-        $nowDateTime = ($customCreatedAt !== null && empty($editNumber)) ? $customCreatedAt : date('Y-m-d H:i:s');
+        $nowDateTime = (!$isEditMode && $customCreatedAt !== null) ? $customCreatedAt : date('Y-m-d H:i:s');
         $nowTimeOnly = date('H:i:s');
 
         $hasEmp2Input = ($req->getPost('empid2-txt') !== null);
@@ -460,8 +471,6 @@ class Production extends BaseController
 
         $hasOperatorFinish = ($empid2Val !== '' && $empid2Val !== '-');
 
-                $origRow1 = $existingMap[1] ?? [];
-        $isEditMode = !empty($editNumber) && !empty($origRow1);
         $isRegOpEdit = $isEditMode && $this->isRegularOperator();
 
         if ($isRegOpEdit) {
@@ -495,15 +504,39 @@ class Production extends BaseController
                 : ($req->getVar('name-txt') ?: '');
 
             if ($isEditMode) {
-                // Non-Operator mengedit: sinkronkan created_at & work_date jika Date atau Shift diubah
-                $origTime = !empty($origRow1['created_at']) ? date('H:i:s', strtotime($origRow1['created_at'])) : date('H:i:s');
-                if (!empty($inputDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inputDate)) {
-                    $createdAtVal = $inputDate . ' ' . $origTime;
+                $origCreated   = !empty($origRow1['created_at']) ? $origRow1['created_at'] : date('Y-m-d H:i:s');
+                $origShiftNorm = strtoupper(trim((string)($origRow1['shift'] ?? '')));
+                if ($origShiftNorm === '3') $origShiftNorm = 'C';
+                $startShiftNorm = strtoupper(trim((string)$startShift));
+                if ($startShiftNorm === '3') $startShiftNorm = 'C';
+
+                if ($isAdmin) {
+                    $dateCheck = validateInputChecksheetDate($req->getVar('date'), true);
+                    if (!$dateCheck['valid']) {
+                        session()->setFlashdata('message', $dateCheck['error']);
+                        return redirect()->to(base_url('production/edit/' . $number));
+                    }
+                    $origDate = date('Y-m-d', strtotime($origCreated));
+                    $origTime = date('H:i:s', strtotime($origCreated));
+                    if ($dateCheck['date'] !== $origDate) {
+                        $createdAtVal   = $dateCheck['date'] . ' ' . $origTime;
+                        $timeInDateTime = $createdAtVal;
+                        $workDate       = calculateWorkDate($createdAtVal, $startShift);
+                    } else {
+                        $createdAtVal   = null;
+                        $timeInDateTime = $origCreated;
+                        $workDate       = ($startShiftNorm !== $origShiftNorm || empty($origRow1['work_date']))
+                            ? calculateWorkDate($origCreated, $startShift)
+                            : $origRow1['work_date'];
+                    }
                 } else {
-                    $createdAtVal = !empty($origRow1['created_at']) ? $origRow1['created_at'] : date('Y-m-d H:i:s');
+                    // Non-Admin tidak boleh mengubah Date di halaman Edit (Option B)
+                    $createdAtVal   = null;
+                    $timeInDateTime = $origCreated;
+                    $workDate       = ($startShiftNorm !== $origShiftNorm || empty($origRow1['work_date']))
+                        ? calculateWorkDate($origCreated, $startShift)
+                        : $origRow1['work_date'];
                 }
-                $timeInDateTime = $createdAtVal;
-                $workDate = calculateWorkDate($createdAtVal, $startShift);
             } else {
                 $timeInDateTime = $nowDateTime;
                 $createdAtVal   = $timeInDateTime;

@@ -383,7 +383,8 @@ $U_OFFSET   = ['dec' => ['-20', '20'], 'raw' => ['65516', '65556']];
         if (!J) return;
 
         var sb = $('is-standby');
-        if (sb && sb.checked) { paint('-', '#e9ecef', '#495057', '#ced4da'); return; }
+        var lb = $('is-libur');
+        if ((sb && sb.checked) || (lb && lb.checked)) { paint('-', '#e9ecef', '#495057', '#ced4da'); return; }
 
         var hasNg = false, allFilled = true;
         function take(s) { if (s.ng) hasNg = true; if (!s.f) allFilled = false; }

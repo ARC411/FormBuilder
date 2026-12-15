@@ -25,8 +25,16 @@
                 <?php 
                     $shiftVal = strtoupper(trim((string)($alldata[$i]['shift'] ?? '')));
                     $isShiftC = ($shiftVal === 'C' || $shiftVal === '3');
+                    $actualCreated = !empty($alldata[$i]['created_at_actual']) ? $alldata[$i]['created_at_actual'] : ($alldata[$i]['created_at'] ?? '');
+                    $opWorkDate = getRecordWorkDate($alldata[$i], 'Y-m-d');
+                    $actualDateOnly = !empty($actualCreated) ? date('Y-m-d', strtotime($actualCreated)) : '';
                 ?>
-                <td class="text-center"><?= !empty($alldata[$i]['created_at']) ? date('d/m/Y H:i', strtotime($alldata[$i]['created_at'])) : '-'; ?><?= ($isShiftC && !empty($alldata[$i]['created_at'])) ? ' <span class="text-danger font-weight-bold" title="Shift C (Malam) - Tanggal Operasional: ' . esc(getRecordWorkDate($alldata[$i], 'd/m/Y')) . '">*</span>' : ''; ?></td>
+                <td class="text-center">
+                    <?= !empty($actualCreated) ? date('d/m/Y H:i', strtotime($actualCreated)) : '-'; ?><?= ($isShiftC && !empty($actualCreated)) ? ' <span class="text-danger font-weight-bold" title="Shift C (Malam) - Tanggal Operasional: ' . esc(getRecordWorkDate($alldata[$i], 'd/m/Y')) . '">*</span>' : ''; ?>
+                    <?php if ($isShiftC && $actualDateOnly !== '' && $opWorkDate !== '-' && $actualDateOnly !== $opWorkDate): ?>
+                        <div class="text-muted" style="font-size: 0.72rem;">Tgl Operasional: <?= date('d/m/Y', strtotime($opWorkDate)) ?></div>
+                    <?php endif; ?>
+                </td>
                 <td><span class="badge bg-secondary"><?= esc($alldata[$i]['device_name'] ?? ''); ?></span></td>
                 <td>
                     <a class="lotno-link font-weight-bold" data-bs-toggle="modal" data-bs-target="#exampleModal" data-number="<?= $alldata[$i]['number']; ?>" data-process="<?= esc($alldata[$i]['process_name'] ?? '') ?>" data-machno="<?= !empty($alldata[$i]['machno']) ? esc($alldata[$i]['machno']) : '-'; ?>">

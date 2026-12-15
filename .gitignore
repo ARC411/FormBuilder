@@ -131,3 +131,6 @@ nb-configuration.xml
 
 # Internal Private Blueprint & Architecture Studio (Do not expose publicly)
 /_private_docs/
+
+# Local backups (never commit or push)
+/backup/

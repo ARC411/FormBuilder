@@ -36,12 +36,24 @@ class Input extends BaseController
     public function index()
     {
         error_reporting(0); // Tambahkan ini agar halaman utama tidak dilabeli 500
-        $data = [
-            'title' => 'Input | Startup Management'
-        ];
         if(!$this->session->has('empid')){
             return redirect()->to(base_url()."login");
         }
+
+        $longHolidaySummary = ['today_op' => date('Y-m-d'), 'active' => [], 'upcoming' => null];
+        try {
+            $holidayService = new \App\Libraries\LongHolidayService();
+            $holidayService->syncDueHolidays();
+            $holidayModel = new \App\Models\LongHolidayModel();
+            $longHolidaySummary = $holidayModel->getActiveAndUpcomingSummary();
+        } catch (\Throwable $e) {
+            log_message('error', 'Input::index LongHoliday sync error: ' . $e->getMessage());
+        }
+
+        $data = [
+            'title'              => 'Input | Startup Management',
+            'longHolidaySummary' => $longHolidaySummary,
+        ];
         return view('input', $data);
     }
     
@@ -152,7 +164,6 @@ class Input extends BaseController
         }
     }
 
-    
     // --- FUNGSI SIMPAN CHECKSEET DINAMIS ---
     public function save()
     {
@@ -191,5 +202,21 @@ class Input extends BaseController
             $this->session->setFlashdata('message', 'Gagal menyimpan data.');
             return redirect()->back();
         }
+    }
+
+    public function serverDate()
+    {
+        if (!$this->session->has('empid')) {
+            return $this->response->setStatusCode(401)->setJSON(['error' => 'Unauthorized']);
+        }
+
+        return $this->response
+            ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+            ->setJSON([
+                'today'     => date('Y-m-d'),
+                'yesterday' => date('Y-m-d', strtotime('-1 day')),
+                'epoch_ms'  => time() * 1000,
+                'is_admin'  => (bool) $this->session->get('isadmin'),
+            ]);
     }
 }

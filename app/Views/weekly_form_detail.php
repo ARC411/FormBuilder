@@ -25,8 +25,13 @@
                     <i class="fas fa-calendar-week me-2"></i>Checksheet Mingguan (7 Hari) - <?= esc($process_name ?: $process) ?>
                 </h4>
                 <div class="text-muted small mt-1">
-                    <span><i class="far fa-calendar-alt text-primary me-1"></i> Periode Minggu: <strong><?= date('d M Y', strtotime($period_start)) ?> &mdash; <?= date('d M Y', strtotime($period_end)) ?> (23:59)</strong></span>
-                    <span class="ms-3"><i class="fas fa-calendar-check text-success me-1"></i> Terisi: <strong><?= count($alldata) ?> Hari</strong></span>
+                    <span><i class="far fa-calendar-alt text-primary me-1"></i> Periode: <strong><?= esc($period_shift_label ?? formatWeeklyPeriodShiftText($period_start, $period_end)) ?></strong></span>
+                    <span class="ms-3">
+                        <i class="fas fa-calendar-check text-success me-1"></i> Terisi: <strong><?= (int)($filled_days ?? 0) ?>/<?= (int)($target_days ?? 7) ?> Hari</strong>
+                        <?php if (!empty($actual_submissions) && (int)$actual_submissions > (int)($filled_days ?? 0)): ?>
+                            <span class="text-muted">(<?= (int)$actual_submissions ?> Inputan)</span>
+                        <?php endif; ?>
+                    </span>
                 </div>
             </div>
             <div class="d-flex gap-2 flex-wrap align-items-center">
@@ -34,6 +39,10 @@
                     $isQcApproved = (!empty($docApproval['status_qc']) && $docApproval['status_qc'] === 'Approve');
                     $isProdApproved = (!empty($docApproval['status_production']) && $docApproval['status_production'] === 'Approve');
                     $periodFormatted = date('d/m/Y', strtotime($period_start)) . ' - ' . date('d/m/Y', strtotime($period_end));
+                    $isPeriodClosed  = isWeeklyPeriodClosed($period_end ?? null);
+                    $periodOpenLabel = formatWeeklyPeriodOpenTime($period_end ?? null);
+                    $canApproveNow   = ($isPeriodClosed || !empty($isAdmin));
+                    $openShortLabel  = !empty($period_end) ? date('d M', strtotime($period_end . ' +1 day')) . ' 07:00' : '-';
                 ?>
 
                 <!-- Tombol Approval Mingguan Khusus Dokumen Ini -->
@@ -46,6 +55,10 @@
                         <button type="button" class="btn btn-secondary btn-sm shadow-sm" disabled title="Terdapat <?= $pending_daily_count ?> checksheet startup harian yang belum di-approve harian. Selesaikan daily approval terlebih dahulu.">
                             <i class="fas fa-lock me-1"></i> Daily Belum Lengkap (QC)
                         </button>
+                    <?php elseif(!$canApproveNow): ?>
+                        <button type="button" class="btn btn-secondary btn-sm shadow-sm" disabled title="Periode masih berjalan hingga akhir Shift C. Weekly Approval baru dibuka pada <?= esc($periodOpenLabel) ?>">
+                            <i class="fas fa-lock me-1"></i> Menunggu Tutup Periode (<?= $openShortLabel ?>)
+                        </button>
                     <?php else: ?>
                         <button type="button" 
                                 class="btn btn-success btn-sm shadow-sm btn-open-approve-weekly"
@@ -56,8 +69,8 @@
                                 data-process="<?= esc($process) ?>"
                                 data-machno="<?= esc($machno) ?>"
                                 data-period="<?= $periodFormatted ?>"
-                                title="Setujui checksheet mingguan dokumen mesin <?= esc($machno ?: '-') ?> untuk QC">
-                            <i class="fas fa-check-circle me-1"></i> Approve Weekly (QC)
+                                title="Setujui checksheet mingguan dokumen mesin <?= esc($machno ?: '-') ?> untuk QC<?= (!$isPeriodClosed && !empty($isAdmin)) ? ' (Bypass Admin - Periode Masih Berjalan)' : '' ?>">
+                            <i class="fas fa-check-circle me-1"></i> Approve Weekly (QC)<?= (!$isPeriodClosed && !empty($isAdmin)) ? ' (Bypass)' : '' ?>
                         </button>
                     <?php endif; ?>
                 <?php endif; ?>
@@ -71,6 +84,10 @@
                         <button type="button" class="btn btn-secondary btn-sm shadow-sm" disabled title="Terdapat <?= $pending_daily_count ?> checksheet startup harian yang belum di-approve harian. Selesaikan daily approval terlebih dahulu.">
                             <i class="fas fa-lock me-1"></i> Daily Belum Lengkap (Prod)
                         </button>
+                    <?php elseif(!$canApproveNow): ?>
+                        <button type="button" class="btn btn-secondary btn-sm shadow-sm" disabled title="Periode masih berjalan hingga akhir Shift C. Weekly Approval baru dibuka pada <?= esc($periodOpenLabel) ?>">
+                            <i class="fas fa-lock me-1"></i> Menunggu Tutup Periode (<?= $openShortLabel ?>)
+                        </button>
                     <?php else: ?>
                         <button type="button" 
                                 class="btn btn-primary btn-sm shadow-sm btn-open-approve-weekly"
@@ -81,8 +98,8 @@
                                 data-process="<?= esc($process) ?>"
                                 data-machno="<?= esc($machno) ?>"
                                 data-period="<?= $periodFormatted ?>"
-                                title="Setujui checksheet mingguan dokumen mesin <?= esc($machno ?: '-') ?> untuk Production">
-                            <i class="fas fa-check-circle me-1"></i> Approve Weekly (Prod)
+                                title="Setujui checksheet mingguan dokumen mesin <?= esc($machno ?: '-') ?> untuk Production<?= (!$isPeriodClosed && !empty($isAdmin)) ? ' (Bypass Admin - Periode Masih Berjalan)' : '' ?>">
+                            <i class="fas fa-check-circle me-1"></i> Approve Weekly (Prod)<?= (!$isPeriodClosed && !empty($isAdmin)) ? ' (Bypass)' : '' ?>
                         </button>
                     <?php endif; ?>
                 <?php endif; ?>

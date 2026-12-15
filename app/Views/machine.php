@@ -149,14 +149,27 @@
                         <div class="mb-3 row">
                             <label class="col-sm-3 col-form-label fw-bold">4. Nama Mesin</label>
                             <div class="col-sm-9">
-                                <input type="text" name="machine_name" class="form-control" placeholder="Contoh : FFDB 2.14" required>
-                                <small class="text-muted">*Sistem akan mengubahnya menjadi huruf kapital otomatis.</small>
+                                <div id="machine-names-container">
+                                    <div class="input-group mb-2 machine-name-row">
+                                        <input type="text" name="machine_names[]" class="form-control machine-name-input" placeholder="Contoh : FFDB 2.14" required>
+                                        <button type="button" class="btn btn-outline-danger btn-remove-machine-row d-none" title="Hapus baris">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center mt-1 mb-1">
+                                    <button type="button" class="btn btn-outline-primary btn-sm" id="btnAddMachineRow">
+                                        <i class="fas fa-plus me-1"></i> Tambah Mesin
+                                    </button>
+                                    <span class="badge bg-light text-dark border ms-2" id="machineCountBadge">1 Mesin</span>
+                                </div>
+                                <small class="text-muted">*Sistem akan mengubahnya menjadi huruf kapital otomatis. Klik "Tambah Mesin" atau pisahkan dengan koma (,) untuk input banyak mesin sekaligus.</small>
                             </div>
                         </div>
 
                         <div class="modal-footer mt-4 pb-0 pe-0">
                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                            <button type="submit" class="btn btn-primary" onclick="return confirm('Simpan data mesin baru ini?');">Submit Data</button>
+                            <button type="submit" class="btn btn-primary" id="btnSubmitMachine">Submit Data</button>
                         </div>
                     </form>
                 </div>
@@ -328,6 +341,84 @@ $(document).ready(function() {
 
     // Bind Cascading Modal Add Machine
     bindDeviceProcessCascade('#device', '#modalProcessName', '#process_code', null, false);
+
+    // Multi-input Nama Mesin pada Modal Add Machine
+    function getParsedMachineNames() {
+        var list = [];
+        var seen = {};
+        $('#machine-names-container .machine-name-input').each(function() {
+            var raw = $(this).val() || '';
+            raw.split(/[\r\n,;]+/).forEach(function(part) {
+                var clean = $.trim(part).toUpperCase();
+                if (clean && !seen[clean]) {
+                    seen[clean] = true;
+                    list.push(clean);
+                }
+            });
+        });
+        return list;
+    }
+
+    function refreshMachineRowsUI() {
+        var $rows = $('#machine-names-container .machine-name-row');
+        if ($rows.length <= 1) {
+            $rows.find('.btn-remove-machine-row').addClass('d-none');
+            $rows.find('.machine-name-input').prop('required', true);
+        } else {
+            $rows.find('.btn-remove-machine-row').removeClass('d-none');
+            $rows.find('.machine-name-input').prop('required', false);
+        }
+        var parsedCount = getParsedMachineNames().length;
+        var displayCount = parsedCount > 0 ? parsedCount : $rows.length;
+        $('#machineCountBadge').text(displayCount + ' Mesin');
+    }
+
+    $('#btnAddMachineRow').on('click', function() {
+        var $newRow = $(
+            '<div class="input-group mb-2 machine-name-row">' +
+                '<input type="text" name="machine_names[]" class="form-control machine-name-input" placeholder="Contoh : FFDB 2.15">' +
+                '<button type="button" class="btn btn-outline-danger btn-remove-machine-row" title="Hapus baris">' +
+                    '<i class="fas fa-times"></i>' +
+                '</button>' +
+            '</div>'
+        );
+        $('#machine-names-container').append($newRow);
+        refreshMachineRowsUI();
+        $newRow.find('.machine-name-input').focus();
+    });
+
+    $(document).on('click', '.btn-remove-machine-row', function() {
+        if ($('#machine-names-container .machine-name-row').length > 1) {
+            $(this).closest('.machine-name-row').remove();
+            refreshMachineRowsUI();
+        }
+    });
+
+    $(document).on('input', '#machine-names-container .machine-name-input', function() {
+        refreshMachineRowsUI();
+    });
+
+    $('#modalInput form').on('submit', function(e) {
+        var names = getParsedMachineNames();
+        if (names.length === 0) {
+            e.preventDefault();
+            alert('Nama Mesin wajib diisi minimal 1.');
+            $('#machine-names-container .machine-name-input').first().focus();
+            return false;
+        }
+        if (!confirm('Simpan ' + names.length + ' data mesin baru ini?')) {
+            e.preventDefault();
+            return false;
+        }
+        return true;
+    });
+
+    $('#modalInput').on('hidden.bs.modal', function() {
+        var $container = $('#machine-names-container');
+        $container.find('.machine-name-row:not(:first)').remove();
+        $container.find('.machine-name-input').val('');
+        refreshMachineRowsUI();
+    });
 
     // AJAX Load Form Edit ke dalam Modal
     $('#modalEdit').on('show.bs.modal', function (event) {

@@ -44,7 +44,7 @@
                     <h4 class="m-0 fw-bold text-dark">
                         <i class="fas fa-file-signature text-primary me-2"></i>Form Sosialisasi Dokumen
                     </h4>
-                    <small class="text-muted">Implementation Record of Document &mdash; Doc. No. <strong>EC-EG-001</strong> (Rev. 3)</small>
+                    <small class="text-muted">Implementation Record of Document &mdash; Doc. No. <strong>EC-EG-001</strong> (Rev. 4)</small>
                 </div>
                 <a href="<?= base_url('sosialisasi/create') ?>" class="btn btn-primary">
                     <i class="fas fa-plus me-1"></i> Buat Form Sosialisasi
@@ -142,7 +142,7 @@
                                                     $primaryCls   = 'btn-danger';
                                                     $primaryIcon  = 'fa-stamp';
                                                     $primaryLabel = 'Approve Sec.Head';
-                                                } elseif (!empty($user['is_qa_qc']) && !empty($f['confirmed_at']) && empty($f['return_doc_control_at'])) {
+                                                } elseif (!empty($f['can_submit_qa']) && !empty($f['confirmed_at']) && empty($f['return_doc_control_at'])) {
                                                     $primaryUrl   = base_url('sosialisasi/detail/' . $f['id'] . '?tab=seg4');
                                                     $primaryCls   = 'btn-success';
                                                     $primaryIcon  = 'fa-check-double';

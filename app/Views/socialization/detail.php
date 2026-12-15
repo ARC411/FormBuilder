@@ -231,7 +231,7 @@
                     <i class="fas fa-file-signature text-primary me-2"></i><?= esc($form['document_no']) ?>
                     <span class="badge <?= $badgeCls ?> fs-6 ms-2"><?= $statusLbl ?></span>
                 </h4>
-                <small class="text-muted">PT. FOXCONN TECHNOLOGIES INDONESIA &mdash; Implementation Record of Document (EC-EG-001 Rev. 3)</small>
+                <small class="text-muted">PT. FOXCONN TECHNOLOGIES INDONESIA &mdash; Implementation Record of Document (EC-EG-001 Rev. 4)</small>
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <a href="<?= base_url('sosialisasi') ?>" class="btn btn-outline-secondary btn-sm">
@@ -856,19 +856,33 @@
                                             <label class="form-label small fw-semibold mb-1">Date of Confirmation</label>
                                             <input type="date" name="confirmed_date" class="form-control form-control-sm" value="<?= esc($form['confirmed_date'] ?: date('Y-m-d')) ?>">
                                         </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1">Cari Nama / Empl. QA/QC (Opsional)</label>
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-semibold mb-1">Tambah User QA/QC (Bisa Pilih Lebih dari 1)</label>
                                             <div class="emp-ac-wrap">
                                                 <div class="input-group input-group-sm">
-                                                    <input type="text" class="form-control emp-email-lookup emp-ac-input" data-mode="target" data-target="#detail_qa_email" autocomplete="off" placeholder="Ketik Nama / Empl. No">
-                                                    <button type="button" class="btn btn-outline-secondary btn-emp-email" data-target="#detail_qa_email"><i class="fas fa-search"></i></button>
+                                                    <input type="text" id="qaMultiSearch" class="form-control emp-ac-input" data-mode="qa-multi" autocomplete="off" placeholder="Ketik Nama / Empl. No lalu pilih">
+                                                    <span class="input-group-text"><i class="fas fa-user-plus"></i></span>
                                                 </div>
                                                 <div class="emp-ac-menu"></div>
                                             </div>
                                         </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-semibold mb-1">Email QA/QC (kosongkan = otomatis kirim ke QA/QC)</label>
-                                            <input type="text" name="qa_email" id="detail_qa_email" class="form-control form-control-sm" placeholder="Otomatis dari database QA/QC jika kosong" value="<?= esc($form['qa_email'] ?? '') ?>">
+                                        <div class="col-md-5">
+                                            <label class="form-label small fw-semibold mb-1">Daftar Email QA/QC (kosongkan = kirim semua QA/QC)</label>
+                                            <input type="hidden" name="qa_empids" id="detail_qa_empids" value="<?= esc($form['qa_empids'] ?? '') ?>">
+                                            <input type="text" name="qa_email" id="detail_qa_email" class="form-control form-control-sm" placeholder="Otomatis terisi dari pilihan QA/QC di samping" value="<?= esc($form['qa_email'] ?? '') ?>">
+                                        </div>
+                                        <div class="col-12 mt-1">
+                                            <div id="qaSelectedChips" class="d-flex flex-wrap gap-1">
+                                                <?php if (!empty($qaEmpIdsList)): ?>
+                                                    <?php foreach ($qaEmpIdsList as $qId): ?>
+                                                        <span class="badge bg-primary d-inline-flex align-items-center gap-1 py-1 px-2 qa-chip" data-empid="<?= esc($qId) ?>" data-email="">
+                                                            <span>Empl. ID <?= esc($qId) ?></span>
+                                                            <button type="button" class="btn-close btn-close-white btn-remove-qa-chip" style="font-size: 0.55rem;" aria-label="Hapus"></button>
+                                                        </span>
+                                                    <?php endforeach; ?>
+                                                <?php endif; ?>
+                                            </div>
+                                            <small class="text-muted">Semua user QA/QC yang dipilih akan menerima email &amp; dapat mengakses Segment 4, namun <strong>hanya 1 user pertama yang submit</strong> yang divalidasi.</small>
                                         </div>
                                         <div class="col-12 mt-2">
                                             <button type="submit" class="btn btn-danger btn-sm w-100 fw-bold">
@@ -902,6 +916,17 @@
                         Segment 4 &mdash; IV. Return to Document Control Section (Member QA/QC)
                     </div>
                     <div class="card-body">
+                        <?php if (!empty($qaEmpIdsList)): ?>
+                            <div class="alert alert-light border py-2 small mb-3">
+                                <i class="fas fa-users text-primary me-1"></i>
+                                User QA/QC yang ditunjuk:
+                                <?php foreach ($qaEmpIdsList as $qId): ?>
+                                    <span class="badge bg-primary me-1">Empl. ID <?= esc($qId) ?></span>
+                                <?php endforeach; ?>
+                                <span class="text-muted">(hanya 1 validasi pertama yang diterima)</span>
+                            </div>
+                        <?php endif; ?>
+
                         <div class="text-center p-4 border rounded mb-3 bg-light-subtle">
                             <div class="small text-muted mb-1">Tanggal / Bulan / Tahun Pengembalian ke Document Control:</div>
                             <h4 class="fw-bold mb-3">
@@ -914,11 +939,17 @@
                                     <div class="stamp-date"><?= date('d/m/Y H:i', strtotime($form['return_doc_control_at'])) ?></div>
                                 </div>
                             <?php else: ?>
-                                <span class="badge bg-warning text-dark">Menunggu Pengisian Tanggal / Bulan / Tahun oleh Member QA/QC</span>
+                                <span class="badge bg-warning text-dark">Menunggu Validasi Tanggal / Bulan / Tahun oleh Member QA/QC</span>
                             <?php endif; ?>
                         </div>
 
-                        <?php if ($user['is_qa_qc']): ?>
+                        <?php if ($qaDone): ?>
+                            <div class="alert alert-success text-center small mb-0">
+                                <i class="fas fa-lock me-1"></i>
+                                <strong>Sudah Divalidasi &amp; Terkunci:</strong> Segment 4 telah divalidasi oleh <strong><?= esc($form['return_doc_control_by_name']) ?></strong>
+                                pada <?= date('d M Y H:i', strtotime($form['return_doc_control_at'])) ?>. Hanya 1 data validasi yang diizinkan.
+                            </div>
+                        <?php elseif (!empty($canSubmitQa)): ?>
                             <form action="<?= base_url('sosialisasi/return-doc/' . $form['id']) ?>" method="POST" class="row g-2 align-items-end justify-content-center border-top pt-3">
                                 <?= csrf_field() ?>
                                 <div class="col-md-4">
@@ -927,13 +958,13 @@
                                 </div>
                                 <div class="col-md-4">
                                     <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">
-                                        <i class="fas fa-check-double me-1"></i> <?= $qaDone ? 'Update Tanggal Return (QA/QC)' : 'Catat Return &amp; Stempel QA/QC' ?>
+                                        <i class="fas fa-check-double me-1"></i> Validasi Return &amp; Stempel QA/QC
                                     </button>
                                 </div>
                             </form>
                         <?php else: ?>
                             <div class="small text-muted text-center">
-                                <i class="fas fa-lock me-1"></i> Pengisian Segment 4 (Bagian IV) khusus Member QA/QC atau Admin.
+                                <i class="fas fa-lock me-1"></i> Pengisian Segment 4 (Bagian IV) khusus user QA/QC yang ditunjuk.
                             </div>
                         <?php endif; ?>
                     </div>
@@ -1124,6 +1155,25 @@
                 if (emp.wg) {
                     $row.find('.mrec-wg').val(emp.wg);
                 }
+            } else if (mode === 'qa-multi') {
+                // Tambah chip user QA/QC tanpa menimpa pilihan sebelumnya
+                var exists = false;
+                $('#qaSelectedChips .qa-chip').each(function () {
+                    if (String($(this).data('empid')).toLowerCase() === String(emp.empid).toLowerCase()) {
+                        exists = true;
+                    }
+                });
+                if (!exists) {
+                    var labelTxt = emp.name + ' (' + emp.empid + ')' + (emp.email ? ' • ' + emp.email : '');
+                    var $chip = $('<span class="badge bg-primary d-inline-flex align-items-center gap-1 py-1 px-2 qa-chip"></span>')
+                        .attr('data-empid', emp.empid)
+                        .attr('data-email', emp.email || '');
+                    $chip.append($('<span></span>').text(labelTxt));
+                    $chip.append('<button type="button" class="btn-close btn-close-white btn-remove-qa-chip" style="font-size: 0.55rem;" aria-label="Hapus"></button>');
+                    $('#qaSelectedChips').append($chip);
+                    syncQaMultiFields(emp.email || '', true);
+                }
+                $input.val('');
             } else if (mode === 'target') {
                 $input.val(emp.empid);
                 var emailTarget = $input.data('target');
@@ -1143,6 +1193,37 @@
             if (!$(e.target).closest('.emp-ac-wrap').length) {
                 $('.emp-ac-menu').hide();
             }
+        });
+
+        function syncQaMultiFields(changedEmail, isAdd) {
+            var empIds = [];
+            $('#qaSelectedChips .qa-chip').each(function () {
+                var eid = $.trim(String($(this).data('empid') || ''));
+                if (eid) empIds.push(eid);
+            });
+            $('#detail_qa_empids').val(empIds.join(','));
+
+            var curEmails = $.trim($('#detail_qa_email').val())
+                .split(/[,;\s]+/)
+                .map(function (s) { return $.trim(s).toLowerCase(); })
+                .filter(function (s) { return s.length > 0; });
+
+            var targetEm = $.trim(String(changedEmail || '')).toLowerCase();
+            if (isAdd && targetEm) {
+                if (curEmails.indexOf(targetEm) === -1) {
+                    curEmails.push(targetEm);
+                }
+            } else if (!isAdd && targetEm) {
+                curEmails = curEmails.filter(function (s) { return s !== targetEm; });
+            }
+            $('#detail_qa_email').val(curEmails.join(', '));
+        }
+
+        $(document).on('click', '.btn-remove-qa-chip', function () {
+            var $chip = $(this).closest('.qa-chip');
+            var em    = $chip.data('email') || '';
+            $chip.remove();
+            syncQaMultiFields(em, false);
         });
 
         $('#btnAddImplRow').on('click', function () {

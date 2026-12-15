@@ -40,6 +40,11 @@ class History extends BaseController
     public function index(): string
     {
         error_reporting(0);
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'History::index syncDueHolidays error: ' . $e->getMessage());
+        }
         $data = ['title' => 'History | Startup Management'];
         return view('history', $data);
     }
@@ -76,7 +81,13 @@ class History extends BaseController
             return '';
         }
 
-        $context = $this->resolveExportContext($typeProcess, $process, $device, $dateStart, $dateEnd, $model, $lotno, $machno, $weeklyId, $revisi);
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'History::getDataTable syncDueHolidays error: ' . $e->getMessage());
+        }
+
+        $context = $this->resolveExportContext($typeProcess, $process, $device, $dateStart, $dateEnd, $model, $lotno, $machno, $weeklyId, $revisi, false);
         return $this->renderHistoryHtml($context, false);
     }
 
@@ -217,9 +228,11 @@ class History extends BaseController
         string $lotno = '',
         string $machno = '',
         $weeklyIdParam = null,
-        string $selectedRevisi = ''
+        string $selectedRevisi = '',
+        bool $forExport = true
     ): array {
-        $weeklyId = (int) $weeklyIdParam;
+        $weeklyId       = (int) $weeklyIdParam;
+        $isWeeklyExport = ($weeklyId > 0);
         $alldata = [];
         if ($typeProcess === 'production') {
             if ($weeklyId > 0) {
@@ -247,16 +260,31 @@ class History extends BaseController
                 $selectedRevisi
             );
         } else {
-            $alldata = $this->StartupModel->getAll(
-                $dateStart,
-                $dateEnd,
-                $device,
-                $process,
-                $model,
-                $lotno,
-                $machno,
-                $selectedRevisi
-            );
+            if ($weeklyId > 0) {
+                $wModelTmp = new \App\Models\WeeklyApprovalModel();
+                $wRecTmp   = $wModelTmp->find($weeklyId);
+                $wStartTmp = $wRecTmp['period_start'] ?? ($dateStart ? date('Y-m-d', strtotime($dateStart)) : '');
+                $wEndTmp   = $wRecTmp['period_end'] ?? ($dateEnd ? date('Y-m-d', strtotime($dateEnd)) : '');
+                $alldata   = $this->StartupModel->getWeeklyChecksheetData(
+                    $weeklyId,
+                    $device,
+                    $process,
+                    $machno,
+                    $wStartTmp,
+                    $wEndTmp
+                );
+            } else {
+                $alldata = $this->StartupModel->getAll(
+                    $dateStart,
+                    $dateEnd,
+                    $device,
+                    $process,
+                    $model,
+                    $lotno,
+                    $machno,
+                    $selectedRevisi
+                );
+            }
         }
 
         // Ambil daftar revisi Form Builder untuk proses ini
@@ -419,18 +447,19 @@ class History extends BaseController
                     }
 
                     if (!empty($refDate)) {
-                        $time   = strtotime($refDate);
-                        $monday = date('Y-m-d', strtotime('monday this week', $time));
-                        $sunday = date('Y-m-d', strtotime('sunday this week', $time));
+                        $refYmd = !empty($alldata[0]) ? getRecordWorkDate($alldata[0], 'Y-m-d') : date('Y-m-d', strtotime($refDate));
+                        $blk    = getMonthlyWeeklyPeriod($refYmd !== '-' ? $refYmd : null);
+                        $pStart = $blk['period_start'];
+                        $pEnd   = $blk['period_end'];
 
-                        $weeklyInfo = $weeklyModel->where('period_start', $monday)
-                            ->where('period_end', $sunday)
+                        $weeklyInfo = $weeklyModel->where('period_start', $pStart)
+                            ->where('period_end', $pEnd)
                             ->where('device', null)
                             ->first();
 
                         if (!$weeklyInfo) {
-                            $weeklyInfo = $weeklyModel->where('period_start', $monday)
-                                ->where('period_end', $sunday)
+                            $weeklyInfo = $weeklyModel->where('period_start', $pStart)
+                                ->where('period_end', $pEnd)
                                 ->orderBy('id', 'DESC')
                                 ->first();
                         }
@@ -519,6 +548,60 @@ class History extends BaseController
             $weeklyInfo = null;
         }
 
+        $wsfSlots      = [];
+        $wsfRowsPerSub = 1;
+        if ($typeProcess === 'startup') {
+            $histCfgTmp  = \App\Libraries\StartupHistoryConfig::normalize($activeRevRow['history_config'] ?? null, 'startup');
+            $histModeTmp = $histCfgTmp['mode'] ?? 'default';
+            $skipWsf     = in_array($histModeTmp, ['monthly_1x', 'monthly_shift', 'horizontal_custom'], true);
+
+            if (!$skipWsf && !empty($activeRevRow['id'])) {
+                $splitAbcCnt = $this->formParamModel
+                    ->where('revision_id', $activeRevRow['id'])
+                    ->where('shift_rule', 'split_abc')
+                    ->countAllResults();
+                if ($splitAbcCnt > 0) {
+                    $skipWsf = true;
+                }
+            }
+
+            if (!$skipWsf && ($forExport || (trim($model) === '' && trim($lotno) === ''))) {
+                $viewFilePath = APPPATH . 'Views/layout/' . $device . '/history/' . $typeProcess . '/' . $process . '.php';
+                if ($isWeeklyExport && !empty($weeklyInfo['period_start']) && !empty($weeklyInfo['period_end'])) {
+                    $formatted = \App\Libraries\WeeklyStartupFormatter::prepare(
+                        $alldata,
+                        $weeklyInfo['period_start'],
+                        $weeklyInfo['period_end'],
+                        $viewFilePath,
+                        $forExport
+                    );
+                    $alldata       = $formatted['display_rows'];
+                    $wsfSlots      = $formatted['slots'];
+                    $wsfRowsPerSub = $formatted['rows_per_submission'];
+                } else {
+                    $tsStart = !empty($dateStart) ? strtotime($dateStart) : false;
+                    $tsEnd   = !empty($dateEnd) ? strtotime($dateEnd) : false;
+                    if ($tsStart && $tsEnd && $tsEnd >= $tsStart) {
+                        $startYmd = date('Y-m-d', $tsStart);
+                        $endYmd   = date('Y-m-d', $tsEnd);
+                        $diffDays = (int) floor((strtotime($endYmd) - strtotime($startYmd)) / 86400) + 1;
+                        if ($forExport || $diffDays <= 93) {
+                            $formatted = \App\Libraries\WeeklyStartupFormatter::prepareDateRange(
+                                $alldata,
+                                $startYmd,
+                                $endYmd,
+                                $viewFilePath,
+                                $forExport
+                            );
+                            $alldata       = $formatted['display_rows'];
+                            $wsfSlots      = $formatted['slots'];
+                            $wsfRowsPerSub = $formatted['rows_per_submission'];
+                        }
+                    }
+                }
+            }
+        }
+
         return compact(
             'alldata',
             'namaProduk',
@@ -536,7 +619,9 @@ class History extends BaseController
             'weeklyInfo',
             'activeRevRow',
             'dateStart',
-            'dateEnd'
+            'dateEnd',
+            'wsfSlots',
+            'wsfRowsPerSub'
         );
     }
 
@@ -598,7 +683,7 @@ class History extends BaseController
                 $treeParams            = $this->buildTree($rawParams);
                 $context['treeParams'] = $treeParams;
                 $katForm               = $activeRevRow['kategori_form'] ?? $typeProcess;
-                return view('history_table_dynamic', [
+                $html = view('history_table_dynamic', [
                     'process_code'  => $process,
                     'judul_proses'  => $context['judulProses'] ?? $process,
                     'kategori_form' => $katForm,
@@ -613,15 +698,37 @@ class History extends BaseController
                     'dateStart'     => $context['dateStart'] ?? '',
                     'dateEnd'       => $context['dateEnd'] ?? '',
                 ]);
+                if (!empty($context['wsfSlots'])) {
+                    $html = \App\Libraries\WeeklyStartupFormatter::postProcessHtml(
+                        $html,
+                        $context['wsfSlots'],
+                        (int) ($context['wsfRowsPerSub'] ?? 1)
+                    );
+                }
+                return $html;
             }
         }
 
         $viewPath = "/layout/" . $device . "/history/" . $typeProcess . "/" . $process;
-        return view($viewPath, ['alldata' => $context['alldata']]);
+        $html     = view($viewPath, ['alldata' => $context['alldata']]);
+        if (!empty($context['wsfSlots'])) {
+            $html = \App\Libraries\WeeklyStartupFormatter::postProcessHtml(
+                $html,
+                $context['wsfSlots'],
+                (int) ($context['wsfRowsPerSub'] ?? 1)
+            );
+        }
+        return $html;
     }
 
     public function exportExcel()
     {
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'History::exportExcel syncDueHolidays error: ' . $e->getMessage());
+        }
+
         $req         = $this->request;
         $typeProcess = (string)$req->getGet('typeProcess');
         $process     = (string)$req->getGet('process');
@@ -679,6 +786,12 @@ class History extends BaseController
     {
         ini_set('memory_limit', '1024M');
         set_time_limit(300);
+
+        try {
+            (new \App\Libraries\LongHolidayService())->syncDueHolidays();
+        } catch (\Throwable $e) {
+            log_message('error', 'History::exportPDF syncDueHolidays error: ' . $e->getMessage());
+        }
 
         $req         = $this->request;
         $typeProcess = (string)$req->getGet('typeProcess');

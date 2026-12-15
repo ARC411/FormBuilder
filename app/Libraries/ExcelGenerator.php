@@ -1030,13 +1030,18 @@ class ExcelGenerator
                     $tdOpLbl->setAttribute('colspan', (string) $identityCols);
                     $opTr->appendChild($tdOpLbl);
 
-        // 2. Render Operator & Checked by dengan resolusi Nama -> EmpID (resmi .130 + fallback lokal)
+                    // 2. Render Operator & Checked by dengan resolusi Nama -> EmpID (resmi .130 + fallback lokal) & empty_pad akhir bulan
                     for ($i = 0; $i < $targetCols; $i++) {
                         if (isset($alldata[$i])) {
-                            $opKeys = ['empid', 'operator', 'created_by', 'name'];
-                            $opEmpId = $getVal($alldata[$i], $opKeys);
-                            $resolvedOp = StartupHistoryConfig::resolveEmpId($opEmpId);
-                            $tdOpData = $doc->createElement('td', htmlspecialchars($resolvedOp !== '' ? $resolvedOp : '-'));
+                            $isEmptyPad = is_array($alldata[$i]) && (($alldata[$i]['_weekly_slot_type'] ?? '') === 'empty_pad');
+                            if ($isEmptyPad) {
+                                $tdOpData = $doc->createElement('td', '');
+                            } else {
+                                $opKeys     = ['empid', 'operator', 'created_by', 'name'];
+                                $opEmpId    = $getVal($alldata[$i], $opKeys);
+                                $resolvedOp = StartupHistoryConfig::resolveEmpId($opEmpId);
+                                $tdOpData   = $doc->createElement('td', htmlspecialchars($resolvedOp !== '' ? $resolvedOp : '-'));
+                            }
                         } else {
                             $tdOpData = $doc->createElement('td', '-');
                         }
@@ -1051,38 +1056,43 @@ class ExcelGenerator
 
                     for ($i = 0; $i < $targetCols; $i++) {
                         if (isset($alldata[$i])) {
-                            $stKeys = ['status', 'status_approval', 'is_approved', 'approval'];
-                            $rawStatus = (string) $getVal($alldata[$i], $stKeys);
-                            $status = strtolower(trim($rawStatus));
-                            $isApproved = (
-                                $status !== '-' &&
-                                $status !== '' &&
-                                (strpos($status, 'approve') !== false || strpos($status, 'bypass') !== false || strpos($status, 'check') !== false)
-                            );
-                            if ($isApproved) {
-                                $spv = $getVal($alldata[$i], ['supervisor']);
-                                $ldr = $getVal($alldata[$i], ['leader']);
-                                $frm = $getVal($alldata[$i], ['foreman']);
-                                
-                                if ($spv !== '-') {
-                                    $resSpv  = StartupHistoryConfig::resolveEmpId($spv);
-                                    $appText = ($resSpv !== '' ? $resSpv : trim((string) $spv)) . "\n(Supervisor)";
-                                } elseif ($ldr !== '-') {
-                                    $resLdr  = StartupHistoryConfig::resolveEmpId($ldr);
-                                    $appText = ($resLdr !== '' ? $resLdr : trim((string) $ldr)) . "\n(Leader)";
-                                } elseif ($frm !== '-') {
-                                    $resFrm  = StartupHistoryConfig::resolveEmpId($frm);
-                                    $appText = ($resFrm !== '' ? $resFrm : trim((string) $frm)) . "\n(Foreman)";
-                                } else {
-                                    $cleanStatus   = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
-                                    $resolvedClean = !empty($cleanStatus) ? StartupHistoryConfig::resolveEmpId($cleanStatus) : '';
-                                    $appText       = $resolvedClean !== '' ? $resolvedClean : (!empty($cleanStatus) ? trim($cleanStatus) : 'Approved');
-                                }
-
-                                $tdAppData = $doc->createElement('td');
-                                $tdAppData->appendChild($doc->createTextNode($appText));
+                            $isEmptyPad = is_array($alldata[$i]) && (($alldata[$i]['_weekly_slot_type'] ?? '') === 'empty_pad');
+                            if ($isEmptyPad) {
+                                $tdAppData = $doc->createElement('td', '');
                             } else {
-                                $tdAppData = $doc->createElement('td', '-');
+                                $stKeys     = ['status', 'status_approval', 'is_approved', 'approval'];
+                                $rawStatus  = (string) $getVal($alldata[$i], $stKeys);
+                                $status     = strtolower(trim($rawStatus));
+                                $isApproved = (
+                                    $status !== '-' &&
+                                    $status !== '' &&
+                                    (strpos($status, 'approve') !== false || strpos($status, 'bypass') !== false || strpos($status, 'check') !== false)
+                                );
+                                if ($isApproved) {
+                                    $spv = $getVal($alldata[$i], ['supervisor']);
+                                    $ldr = $getVal($alldata[$i], ['leader']);
+                                    $frm = $getVal($alldata[$i], ['foreman']);
+
+                                    if ($spv !== '-') {
+                                        $resSpv  = StartupHistoryConfig::resolveEmpId($spv);
+                                        $appText = ($resSpv !== '' ? $resSpv : trim((string) $spv)) . "\n(Supervisor)";
+                                    } elseif ($ldr !== '-') {
+                                        $resLdr  = StartupHistoryConfig::resolveEmpId($ldr);
+                                        $appText = ($resLdr !== '' ? $resLdr : trim((string) $ldr)) . "\n(Leader)";
+                                    } elseif ($frm !== '-') {
+                                        $resFrm  = StartupHistoryConfig::resolveEmpId($frm);
+                                        $appText = ($resFrm !== '' ? $resFrm : trim((string) $frm)) . "\n(Foreman)";
+                                    } else {
+                                        $cleanStatus   = preg_replace('/^(approved?|check(ed)?)\s*(by\s*)?/i', '', trim($rawStatus));
+                                        $resolvedClean = !empty($cleanStatus) ? StartupHistoryConfig::resolveEmpId($cleanStatus) : '';
+                                        $appText       = $resolvedClean !== '' ? $resolvedClean : (!empty($cleanStatus) ? trim($cleanStatus) : 'Approved');
+                                    }
+
+                                    $tdAppData = $doc->createElement('td');
+                                    $tdAppData->appendChild($doc->createTextNode($appText));
+                                } else {
+                                    $tdAppData = $doc->createElement('td', '-');
+                                }
                             }
                         } else {
                             $tdAppData = $doc->createElement('td', '-');

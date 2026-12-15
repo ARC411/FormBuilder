@@ -44,12 +44,12 @@
                         <h4 class="font-weight-bold text-dark mb-2">Startup Checksheet</h4>
                         <span class="badge bg-primary mb-3">Weekly Approval (7 Hari)</span>
                         <p class="text-muted small mb-3">
-                            Approval checksheet startup mingguan berbasis periode Senin s/d Minggu (23:59). Dilengkapi verifikasi kelengkapan Daily Approval serta Dual Sign-off (QC & Production).
+                            Approval checksheet startup mingguan berbasis blok 7 hari per bulan (Shift 07:00 s/d Akhir Shift C 06:59, tidak lintas bulan). Dilengkapi verifikasi kelengkapan Daily Approval serta Dual Sign-off (QC &amp; Production).
                         </p>
                     </div>
                     <div>
                         <ul class="list-unstyled text-start small text-muted border-top pt-3 mb-3">
-                            <li class="mb-1"><i class="fas fa-check-circle text-success me-2"></i>Periode: Kalender Mingguan</li>
+                            <li class="mb-1"><i class="fas fa-check-circle text-success me-2"></i>Periode: Blok 7 Hari Bulanan (07:00 - 06:59)</li>
                             <li class="mb-1"><i class="fas fa-check-circle text-success me-2"></i>Approver: QC & Production (Wajib Keduanya)</li>
                             <li><i class="fas fa-check-circle text-success me-2"></i>Syarat: Semua Daily Check Selesai</li>
                         </ul>

@@ -490,7 +490,7 @@ if (!function_exists('getValUnit')) {
       var judgInput = document.getElementById('par031');
       if (!judgInput) return;
 
-      var isStandby = (document.getElementById('is-standby') && document.getElementById('is-standby').checked);
+      var isStandby = !!((document.getElementById('is-standby') && document.getElementById('is-standby').checked) || (document.getElementById('is-libur') && document.getElementById('is-libur').checked));
       if (isStandby) {
         judgInput.value = '-';
         judgInput.style.backgroundColor = '#e9ecef';

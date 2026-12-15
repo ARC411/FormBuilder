@@ -44,6 +44,7 @@ class SocializationFormModel extends Model
         'confirmed_by_empid',
         'confirmed_by_name',
         'confirmed_at',
+        'qa_empids',
         'qa_email',
         'qa_notified_at',
         'return_doc_control_date',
@@ -137,7 +138,8 @@ class SocializationFormModel extends Model
             'orig_sec_head_empid'     => "VARCHAR(50) NULL AFTER `impl_submitted_at`",
             'orig_sec_head_email'     => "VARCHAR(191) NULL AFTER `orig_sec_head_empid`",
             'orig_notified_at'        => "DATETIME NULL AFTER `orig_sec_head_email`",
-            'qa_email'                => "VARCHAR(191) NULL AFTER `confirmed_at`",
+            'qa_empids'               => "VARCHAR(255) NULL AFTER `confirmed_at`",
+            'qa_email'                => "VARCHAR(191) NULL AFTER `qa_empids`",
             'qa_notified_at'          => "DATETIME NULL AFTER `qa_email`",
         ];
 
@@ -151,24 +153,24 @@ class SocializationFormModel extends Model
             }
         }
 
-        // Pastikan document_no dan subject bertipe TEXT agar menampung hingga 10 dokumen & subject tanpa terpotong
+        // Pastikan document_no, subject, dan qa_email bertipe TEXT agar menampung banyak dokumen / banyak email QA/QC tanpa terpotong
         try {
-            $colMeta = $db->query("SHOW COLUMNS FROM `socialization_forms` WHERE Field IN ('document_no', 'subject')")->getResultArray();
+            $colMeta = $db->query("SHOW COLUMNS FROM `socialization_forms` WHERE Field IN ('document_no', 'subject', 'qa_email')")->getResultArray();
             foreach ($colMeta as $cm) {
                 if (stripos((string) ($cm['Type'] ?? ''), 'text') === false) {
                     $field = $cm['Field'];
-                    // Hapus index lama pada document_no jika ada sebelum ubah ke TEXT
                     if ($field === 'document_no') {
                         try {
                             $db->query("ALTER TABLE `socialization_forms` DROP INDEX `idx_doc_no`");
                         } catch (\Throwable $ignore) {
                         }
                     }
-                    $db->query("ALTER TABLE `socialization_forms` MODIFY COLUMN `{$field}` TEXT NOT NULL");
+                    $nullSql = ($field === 'qa_email') ? 'NULL' : 'NOT NULL';
+                    $db->query("ALTER TABLE `socialization_forms` MODIFY COLUMN `{$field}` TEXT {$nullSql}");
                 }
             }
         } catch (\Throwable $e) {
-            log_message('error', 'Gagal ubah tipe kolom document_no/subject ke TEXT: ' . $e->getMessage());
+            log_message('error', 'Gagal ubah tipe kolom document_no/subject/qa_email ke TEXT: ' . $e->getMessage());
         }
 
         $db->query("

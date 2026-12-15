@@ -397,7 +397,7 @@ if (!function_exists('hcGetInputVal')) {
     function evaluateAutoJudgments() {
         let autoJudgInputs = container.querySelectorAll('.dyn-auto-judgment');
         if (autoJudgInputs.length === 0) return;
-        let isStandby = (document.getElementById('is-standby') && document.getElementById('is-standby').checked);
+        let isStandby = !!((document.getElementById('is-standby') && document.getElementById('is-standby').checked) || (document.getElementById('is-libur') && document.getElementById('is-libur').checked));
 
         autoJudgInputs.forEach(function(judgInput) {
             if (isStandby) {
@@ -484,17 +484,19 @@ if (!function_exists('hcGetInputVal')) {
     });
 
     function syncStandbyRequired() {
-        let isStandby = !!(document.getElementById('is-standby') && document.getElementById('is-standby').checked);
+        let isStandby = !!((document.getElementById('is-standby') && document.getElementById('is-standby').checked) || (document.getElementById('is-libur') && document.getElementById('is-libur').checked));
         container.querySelectorAll('[data-is-required="1"]').forEach(function(el) {
             if (isStandby) el.removeAttribute('required');
             else if (!el.disabled && !el.hasAttribute('readonly')) el.setAttribute('required', 'required');
         });
     }
 
-    let standbyEl = document.getElementById('is-standby');
-    if (standbyEl) {
-        standbyEl.addEventListener('change', function() { syncStandbyRequired(); evaluateAutoJudgments(); });
-    }
+    ['is-standby', 'is-libur'].forEach(function(toggleId) {
+        let toggleEl = document.getElementById(toggleId);
+        if (toggleEl) {
+            toggleEl.addEventListener('change', function() { syncStandbyRequired(); evaluateAutoJudgments(); });
+        }
+    });
 
     container.querySelectorAll('.dyn-preset-variant-selector').forEach(function(vSel) {
         function applyHcPresetVariant() {
