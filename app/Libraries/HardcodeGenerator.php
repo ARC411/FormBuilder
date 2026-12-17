@@ -616,7 +616,10 @@ class HardcodeGenerator
                         }
                         foreach ($hLeaf['children'] as $gc) {
                             if (!empty($gc['standar_nilai'])) {
-                                $gridHeaderLabel = $gc['standar_nilai'];
+                                $parsedHcHdr = GridBlockHelper::parseHeaderMeta((string)$gc['standar_nilai'], $gridHeaderLabel);
+                                if (!$parsedHcHdr['is_inline']) {
+                                    $gridHeaderLabel = $parsedHcHdr['label'];
+                                }
                             }
                             if (!empty($gc['posisi_grid']) && !in_array($gc['posisi_grid'], $tableGridRowNames)) {
                                 $tableGridRowNames[] = $gc['posisi_grid'];
@@ -1506,7 +1509,10 @@ JS;
                     }
                     foreach ($hLeaf['children'] as $gc) {
                         if (!empty($gc['standar_nilai'])) {
-                            $gridHeaderLabel = $gc['standar_nilai'];
+                            $parsedHcHdr = GridBlockHelper::parseHeaderMeta((string)$gc['standar_nilai'], $gridHeaderLabel);
+                            if (!$parsedHcHdr['is_inline']) {
+                                $gridHeaderLabel = $parsedHcHdr['label'];
+                            }
                         }
                         if (!empty($gc['posisi_grid']) && !in_array($gc['posisi_grid'], $gridRowNames)) {
                             $gridRowNames[] = $gc['posisi_grid'];

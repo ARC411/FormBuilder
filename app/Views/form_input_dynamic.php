@@ -855,6 +855,8 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
 
             $defaultGridHdr  = ($kategori_form === 'foregoing') ? 'Pos' : 'Sample / Label';
             $gridAnalysis    = \App\Libraries\GridBlockHelper::analyzeTable($headerLeaves, $defaultGridHdr);
+            $labelEmitPlan   = \App\Libraries\GridBlockHelper::resolveLabelEmitPlan($gridAnalysis, $headerRows);
+            $labelEmitLevels = $labelEmitPlan['emit_levels'] ?? [];
             $hasAnyGrid      = !empty($gridAnalysis['has_any_grid']);
             $gridTotalRows   = max(1, (int)($gridAnalysis['total_rows'] ?? 1));
             $colSpecs        = $gridAnalysis['col_specs'] ?? [];
@@ -878,14 +880,15 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                             foreach ($row as $col):
                                 $sLeaf    = (int)($col['start_leaf'] ?? 0);
                                 $origSpan = (int)$col['colspan'];
-                                if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf])):
+                                $targetEmitLvl = (int)($labelEmitLevels[$sLeaf] ?? 0);
+                                if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf]) && (int)$level === $targetEmitLvl):
                                     $emittedLabelCols[$sLeaf] = true;
                                     $lblMeta = $labelColsBefore[$sLeaf];
                             ?>
                                     <th class="input-form align-middle" rowspan="<?= max(1, $headerMaxDepth - $level) ?>"><?= esc($lblMeta['header_label']) ?></th>
                             <?php
                                 endif;
-                                $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan);
+                                $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan, (int)$level, $labelEmitLevels);
                             ?>
                                 <th class="input-form align-middle" colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>">
                                     <?= opRenderHeaderTitle($col['node_data']) ?>

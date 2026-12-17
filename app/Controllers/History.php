@@ -88,7 +88,50 @@ class History extends BaseController
         }
 
         $context = $this->resolveExportContext($typeProcess, $process, $device, $dateStart, $dateEnd, $model, $lotno, $machno, $weeklyId, $revisi, false);
-        return $this->renderHistoryHtml($context, false);
+        $filters = [
+            'dateStart' => $dateStart,
+            'dateEnd'   => $dateEnd,
+            'model'     => $model,
+            'lotno'     => $lotno,
+            'machno'    => $machno,
+            'weeklyId'  => $weeklyId,
+            'revisi'    => $revisi,
+        ];
+        $built = $this->buildMultiPageEntries($context, $filters, false);
+        if (empty($built['is_multi_page'])) {
+            return (string)($built['pages'][0]['html'] ?? '');
+        }
+
+        $mpCfg      = $built['multi_page_cfg'] ?? [];
+        $excelMode  = (string)($mpCfg['excel_mode'] ?? 'same_sheet');
+        $modeBadge  = ($excelMode === 'separate_sheet')
+            ? '<span class="badge bg-info text-dark"><i class="fas fa-folder-open me-1"></i>Export Excel: Tab / Sheet Berbeda</span>'
+            : '<span class="badge bg-warning text-dark"><i class="fas fa-file-excel me-1"></i>Export Excel: 1 Sheet (Atas–Bawah + Page Break)</span>';
+
+        $totalWebPages = count($built['pages']);
+        $outHtml = '<div id="' . esc($process) . '" class="multi-page-history-wrap">';
+        foreach ($built['pages'] as $pg) {
+            $pNum   = (int)($pg['page_num'] ?? 1);
+            $pLbl   = trim((string)($pg['label'] ?? ('Hal ' . $pNum)));
+            $pDesc  = trim((string)($pg['source_desc'] ?? ''));
+            $isLink = (($pg['source_kind'] ?? '') === 'linked');
+            $hdrBg  = $isLink ? 'bg-primary text-white' : 'bg-dark text-white';
+            $icon   = $isLink ? 'fa-link text-warning' : 'fa-file-alt text-warning';
+            $mtCls  = ($pNum > 1) ? 'mt-4 pt-2 border-top border-2 border-secondary ' : '';
+
+            $outHtml .= '<div class="multi-page-section ' . $mtCls . '">'
+                . '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 mb-2 ' . $hdrBg . ' rounded shadow-sm small">'
+                . '<div><i class="fas ' . $icon . ' me-1"></i> <b>Halaman ' . $pNum . ' dari ' . $totalWebPages . '</b> &mdash; ' . esc($pLbl)
+                . ($pDesc !== '' ? ' <span class="text-white-50">(' . esc($pDesc) . ')</span>' : '')
+                . '</div>'
+                . '<div>' . $modeBadge . '</div>'
+                . '</div>'
+                . (string)($pg['html'] ?? '')
+                . '</div>';
+        }
+        $outHtml .= '</div>';
+
+        return $outHtml;
     }
 
     private function safeSegment($value): string
@@ -661,11 +704,13 @@ class History extends BaseController
         );
     }
 
-    private function renderHistoryHtml(array &$context, bool $isExport = false): string
+    /**
+     * Muat (atau auto-reparse) struktur treeParams milik revisi aktif pada $context.
+     */
+    private function loadRevisionTreeForContext(array &$context): array
     {
-        $process      = $context['process'] ?? '';
-        $typeProcess  = $context['typeProcess'] ?? 'production';
-        $device       = !empty($context['device']) ? $context['device'] : (explode('-', $process)[0] ?? '');
+        $process      = (string)($context['process'] ?? '');
+        $typeProcess  = (string)($context['typeProcess'] ?? 'production');
         $activeRevRow = $context['activeRevRow'] ?? null;
 
         if (!$activeRevRow && $process !== '') {
@@ -674,77 +719,114 @@ class History extends BaseController
             $context['activeRevRow'] = $activeRevRow;
         }
 
-        if ($activeRevRow) {
-            $rawParams = $this->formParamModel->where('revision_id', $activeRevRow['id'])->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
+        if (!$activeRevRow) {
+            return [];
+        }
 
-            $needsReparse = empty($rawParams);
-            if (!$needsReparse) {
-                $hasAnyParent = false;
-                $hasAnyGrid   = false;
-                foreach ($rawParams as $rp) {
-                    if (!empty($rp['parent_id'])) $hasAnyParent = true;
-                    if (!empty($rp['posisi_grid'])) $hasAnyGrid = true;
-                    if (
-                        preg_match('/^(Input\s+)?PAR\d+[a-z]?$/i', trim($rp['nama_parameter'])) ||
-                        strpos($rp['nama_parameter'], 'COL_') === 0 ||
-                        $rp['nama_parameter'] === 'Elemen Kosong'
-                    ) {
-                        $needsReparse = true;
-                        break;
-                    }
-                }
-                if (!$hasAnyParent && count($rawParams) > 1) {
+        $rawParams = $this->formParamModel
+            ->where('revision_id', $activeRevRow['id'])
+            ->orderBy('urutan', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->findAll();
+
+        $needsReparse = empty($rawParams);
+        if (!$needsReparse) {
+            $hasAnyParent = false;
+            $hasAnyGrid   = false;
+            foreach ($rawParams as $rp) {
+                if (!empty($rp['parent_id'])) $hasAnyParent = true;
+                if (!empty($rp['posisi_grid'])) $hasAnyGrid = true;
+                if (
+                    preg_match('/^(Input\s+)?PAR\d+[a-z]?$/i', trim($rp['nama_parameter'])) ||
+                    strpos($rp['nama_parameter'], 'COL_') === 0 ||
+                    $rp['nama_parameter'] === 'Elemen Kosong'
+                ) {
                     $needsReparse = true;
-                }
-                if ($typeProcess === 'foregoing' && !$hasAnyGrid) {
-                    $needsReparse = true;
+                    break;
                 }
             }
+            if (!$hasAnyParent && count($rawParams) > 1) {
+                $needsReparse = true;
+            }
+            if ($typeProcess === 'foregoing' && !$hasAnyGrid) {
+                $needsReparse = true;
+            }
+        }
 
-            if ($needsReparse) {
-                try {
-                    $fb  = new \App\Controllers\FormBuilder();
-                    $ref = new \ReflectionMethod($fb, 'parseSingleProcess');
-                    $ref->setAccessible(true);
-                    $ref->invoke($fb, $process, $activeRevRow['id'], $typeProcess);
-                    $activeRevRow            = $this->formRevModel->find($activeRevRow['id']);
-                    $context['activeRevRow'] = $activeRevRow;
-                    $rawParams               = $this->formParamModel->where('revision_id', $activeRevRow['id'])->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
-                } catch (\Throwable $e) {
-                    log_message('error', 'Auto-reparse di History gagal: ' . $e->getMessage());
-                }
+        if ($needsReparse) {
+            try {
+                $fb  = new \App\Controllers\FormBuilder();
+                $ref = new \ReflectionMethod($fb, 'parseSingleProcess');
+                $ref->setAccessible(true);
+                $ref->invoke($fb, $process, $activeRevRow['id'], $typeProcess);
+                $activeRevRow            = $this->formRevModel->find($activeRevRow['id']);
+                $context['activeRevRow'] = $activeRevRow;
+                $rawParams               = $this->formParamModel
+                    ->where('revision_id', $activeRevRow['id'])
+                    ->orderBy('urutan', 'ASC')
+                    ->orderBy('id', 'ASC')
+                    ->findAll();
+            } catch (\Throwable $e) {
+                log_message('error', 'Auto-reparse di History gagal: ' . $e->getMessage());
             }
+        }
 
-            if (!empty($rawParams)) {
-                $treeParams            = $this->buildTree($rawParams);
-                $context['treeParams'] = $treeParams;
-                $katForm               = $activeRevRow['kategori_form'] ?? $typeProcess;
-                $html = view('history_table_dynamic', [
-                    'process_code'    => $process,
-                    'judul_proses'    => $context['judulProses'] ?? $process,
-                    'kategori_form'   => $katForm,
-                    'revisi_label'    => $context['revisi'] ?? '00',
-                    'revision'        => $activeRevRow,
-                    'treeParams'      => $treeParams,
-                    'alldata'         => $context['alldata'],
-                    'is_export'       => $isExport,
-                    'is_split_export' => !empty($context['is_split_export']),
-                    'machNo'          => $context['machNo'] ?? '',
-                    'namaProduk'      => $context['namaProduk'] ?? '',
-                    'noDok'           => $context['noDok'] ?? '',
-                    'prosesInfo'      => $context['prosesInfo'] ?? [],
-                    'dateStart'       => $context['dateStart'] ?? '',
-                    'dateEnd'         => $context['dateEnd'] ?? '',
-                ]);
-                if (!empty($context['wsfSlots'])) {
-                    $html = \App\Libraries\WeeklyStartupFormatter::postProcessHtml(
-                        $html,
-                        $context['wsfSlots'],
-                        (int) ($context['wsfRowsPerSub'] ?? 1)
-                    );
-                }
-                return $html;
+        if (empty($rawParams)) {
+            return [];
+        }
+
+        $treeParams            = $this->buildTree($rawParams);
+        $context['treeParams'] = $treeParams;
+        return $treeParams;
+    }
+
+    private function renderHistoryHtml(
+        array &$context,
+        bool $isExport = false,
+        string $tableDomId = 'table1',
+        bool $usePrebuiltTree = false
+    ): string {
+        $process      = (string)($context['process'] ?? '');
+        $typeProcess  = (string)($context['typeProcess'] ?? 'production');
+        $device       = !empty($context['device']) ? (string)$context['device'] : (explode('-', $process)[0] ?? '');
+
+        $treeParams = ($usePrebuiltTree && !empty($context['treeParams']))
+            ? $context['treeParams']
+            : $this->loadRevisionTreeForContext($context);
+        $activeRevRow = $context['activeRevRow'] ?? null;
+
+        if ($activeRevRow && !empty($treeParams)) {
+            $context['treeParams'] = $treeParams;
+            $katForm               = $activeRevRow['kategori_form'] ?? $typeProcess;
+            $html = view('history_table_dynamic', [
+                'process_code'       => $process,
+                'judul_proses'       => $context['judulProses'] ?? $process,
+                'kop_title_override' => $context['kopTitleOverride'] ?? '',
+                'table_dom_id'       => $tableDomId,
+                'kategori_form'      => $katForm,
+                'revisi_label'       => $context['revisi'] ?? '00',
+                'revision'           => $activeRevRow,
+                'treeParams'         => $treeParams,
+                'alldata'            => $context['alldata'],
+                'is_export'          => $isExport,
+                'is_split_export'    => !empty($context['is_split_export']),
+                'machNo'             => $context['machNo'] ?? '',
+                'namaProduk'         => $context['namaProduk'] ?? '',
+                'noDok'              => $context['noDok'] ?? '',
+                'prosesInfo'         => $context['prosesInfo'] ?? [],
+                'dateStart'          => $context['dateStart'] ?? '',
+                'dateEnd'            => $context['dateEnd'] ?? '',
+                'page_number'        => (int)($context['pageNumber'] ?? 0),
+                'page_total'         => (int)($context['pageTotal'] ?? 0),
+            ]);
+            if (!empty($context['wsfSlots'])) {
+                $html = \App\Libraries\WeeklyStartupFormatter::postProcessHtml(
+                    $html,
+                    $context['wsfSlots'],
+                    (int) ($context['wsfRowsPerSub'] ?? 1)
+                );
             }
+            return $html;
         }
 
         $safeDev  = $this->safeSegment($device);
@@ -754,7 +836,7 @@ class History extends BaseController
         if (!is_file(APPPATH . 'Views/' . $viewPath . '.php')) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
-        $html     = view($viewPath, ['alldata' => $context['alldata']]);
+        $html = view($viewPath, ['alldata' => $context['alldata']]);
         if (!empty($context['wsfSlots'])) {
             $html = \App\Libraries\WeeklyStartupFormatter::postProcessHtml(
                 $html,
@@ -763,6 +845,185 @@ class History extends BaseController
             );
         }
         return $html;
+    }
+
+    /**
+     * Bangun daftar halaman checksheet (Halaman 1 + opsional Tabel 2+ di form yang sama + opsional proses pasangan).
+     * Dipakai bersama oleh History Web (berurutan ke bawah), Export Excel (1 sheet / multi-tab), dan Export PDF.
+     */
+    private function buildMultiPageEntries(array $primaryContext, array $filters, bool $isExport): array
+    {
+        $primaryProcess = (string)($primaryContext['process'] ?? '');
+        $primaryCat     = (string)($primaryContext['activeRevRow']['kategori_form'] ?? $primaryContext['typeProcess'] ?? 'production');
+        $primaryCfg     = \App\Libraries\StartupHistoryConfig::resolve($primaryContext['activeRevRow'] ?? null, $primaryCat);
+        $mpCfg          = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig(
+            $primaryCfg['multi_page_config'] ?? null,
+            $primaryProcess
+        );
+
+        $fullTree    = $this->loadRevisionTreeForContext($primaryContext);
+        $tableGroups = \App\Libraries\StartupHistoryConfig::resolveSplitTableGroups($fullTree, $primaryCfg);
+
+        $validLinkedCount = 0;
+        if (!empty($mpCfg['enabled']) && !empty($mpCfg['linked_processes'])) {
+            foreach ($mpCfg['linked_processes'] as $lpChk) {
+                $lpC = trim((string)($lpChk['process_code'] ?? ''));
+                if ($lpC !== '' && strcasecmp($lpC, $primaryProcess) !== 0) {
+                    $validLinkedCount++;
+                }
+            }
+        }
+        $estimatedTotalPages = count($tableGroups) + $validLinkedCount;
+
+        $pages = [];
+        foreach ($tableGroups as $tgIdx => $tg) {
+            $pageNum       = count($pages) + 1;
+            $pCtx          = $primaryContext;
+            $pCtx['treeParams'] = $tg['nodes'];
+            if ($estimatedTotalPages > 1) {
+                $pCtx['pageNumber'] = $pageNum;
+                $pCtx['pageTotal']  = $estimatedTotalPages;
+            }
+            $pTitleOvr     = trim((string)($tg['custom_title'] ?? ''));
+            if ($pTitleOvr !== '') {
+                $pCtx['kopTitleOverride'] = $pTitleOvr;
+                $pCtx['judulProses']      = $pTitleOvr;
+            }
+            $domId = $isExport ? 'table1' : ('table' . $pageNum);
+            $pHtml = $this->renderHistoryHtml($pCtx, $isExport, $domId, !empty($tg['nodes']));
+            if (($pCtx['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
+                $pCtx['typeProcess'] = 'startup_horizontal';
+            }
+
+            $pages[] = [
+                'page_num'     => $pageNum,
+                'label'        => trim((string)($tg['label'] ?? ('Hal ' . $pageNum))),
+                'source_kind'  => 'table',
+                'source_desc'  => 'Tabel ' . implode('+', $tg['table_indices']) . ' • ' . strtoupper($primaryProcess),
+                'process_code' => $primaryProcess,
+                'html'         => $pHtml,
+                'context'      => $pCtx,
+            ];
+        }
+
+        // Lampirkan proses pasangan (1 level saja, anti-rekursi) bila Multi-Halaman aktif
+        if (!empty($mpCfg['enabled']) && !empty($mpCfg['linked_processes'])) {
+            $lpDateStart = trim((string)($filters['dateStart'] ?? ''));
+            $lpDateEnd   = trim((string)($filters['dateEnd'] ?? ''));
+
+            // Fallback periode jika dibuka dari weekly_id tanpa parameter dateStart/dateEnd eksplisit
+            if ($lpDateStart === '' || $lpDateEnd === '') {
+                $wi = is_array($primaryContext['weeklyInfo'] ?? null) ? $primaryContext['weeklyInfo'] : null;
+                if ($wi && !empty($wi['period_start']) && !empty($wi['period_end'])) {
+                    $lpDateStart = date('Y-m-d', strtotime((string)$wi['period_start'])) . ' 00:00:00';
+                    $lpDateEnd   = date('Y-m-d', strtotime((string)$wi['period_end'])) . ' 23:59:59';
+                } elseif (!empty($primaryContext['rawAlldataBeforeWsf'])) {
+                    $minTs = null;
+                    $maxTs = null;
+                    foreach ($primaryContext['rawAlldataBeforeWsf'] as $rTmp) {
+                        $ts = !empty($rTmp['created_at']) ? strtotime((string)$rTmp['created_at']) : false;
+                        if ($ts) {
+                            if ($minTs === null || $ts < $minTs) $minTs = $ts;
+                            if ($maxTs === null || $ts > $maxTs) $maxTs = $ts;
+                        }
+                    }
+                    if ($minTs !== null && $maxTs !== null) {
+                        $lpDateStart = date('Y-m-d', $minTs) . ' 00:00:00';
+                        $lpDateEnd   = date('Y-m-d', $maxTs) . ' 23:59:59';
+                    }
+                }
+            }
+
+            $lpModel  = (string)($filters['model'] ?? '');
+            $lpLotno  = (string)($filters['lotno'] ?? '');
+            $lpMachno = (string)($filters['machno'] ?? '');
+
+            foreach ($mpCfg['linked_processes'] as $lp) {
+                $lpCode = trim((string)($lp['process_code'] ?? ''));
+                if ($lpCode === '' || strcasecmp($lpCode, $primaryProcess) === 0) {
+                    continue;
+                }
+                $lpType = (string)($lp['doc_type'] ?? \App\Libraries\StartupHistoryConfig::inferDocTypeFromProcessCode($lpCode));
+                $lpDev  = explode('-', $lpCode)[0] ?: (string)($primaryContext['device'] ?? '');
+
+                try {
+                    $lpCtx = $this->resolveExportContext(
+                        $lpType,
+                        $lpCode,
+                        $lpDev,
+                        $lpDateStart,
+                        $lpDateEnd,
+                        $lpModel,
+                        $lpLotno,
+                        $lpMachno,
+                        null,
+                        '',
+                        $isExport
+                    );
+                    if (!empty($primaryContext['is_split_export'])) {
+                        $lpCtx['is_split_export'] = true;
+                        if (!empty($primaryContext['machNo']) && $primaryContext['machNo'] !== 'ALL MACHINES') {
+                            $lpCtx['machNo']     = $primaryContext['machNo'];
+                            $lpCtx['nama_mesin'] = $primaryContext['machNo'];
+                        }
+                    }
+                    $lpTitleOvr = trim((string)($lp['custom_title'] ?? ''));
+                    if ($lpTitleOvr !== '') {
+                        $lpCtx['kopTitleOverride'] = $lpTitleOvr;
+                        $lpCtx['judulProses']      = $lpTitleOvr;
+                    }
+
+                    $pageNum = count($pages) + 1;
+                    if ($estimatedTotalPages > 1) {
+                        $lpCtx['pageNumber'] = $pageNum;
+                        $lpCtx['pageTotal']  = $estimatedTotalPages;
+                    }
+                    $domId   = $isExport ? 'table1' : ('table' . $pageNum);
+                    $lpHtml  = $this->renderHistoryHtml($lpCtx, $isExport, $domId, false);
+                    if (($lpCtx['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
+                        $lpCtx['typeProcess'] = 'startup_horizontal';
+                    }
+                    $lpLabel = trim((string)($lp['label'] ?? ''));
+                    if ($lpLabel === '') {
+                        $lpLabel = 'Hal ' . $pageNum;
+                    }
+
+                    $pages[] = [
+                        'page_num'     => $pageNum,
+                        'label'        => $lpLabel,
+                        'source_kind'  => 'linked',
+                        'source_desc'  => strtoupper($lpCode) . ' • ' . strtoupper($lpType),
+                        'process_code' => $lpCode,
+                        'html'         => $lpHtml,
+                        'context'      => $lpCtx,
+                    ];
+                } catch (\Throwable $e) {
+                    log_message('error', 'Gagal memuat proses pasangan Multi-Halaman (' . $lpCode . '): ' . $e->getMessage());
+                }
+            }
+        }
+
+        // Pastikan pageNumber & pageTotal final selalu akurat sesuai jumlah halaman yang berhasil dimuat
+        $finalTotalPages = count($pages);
+        if ($finalTotalPages > 1) {
+            foreach ($pages as $idxP => &$pgRef) {
+                $pgRef['page_num']              = $idxP + 1;
+                $pgRef['context']['pageNumber'] = $idxP + 1;
+                $pgRef['context']['pageTotal']  = $finalTotalPages;
+            }
+            unset($pgRef);
+        } else {
+            foreach ($pages as &$pgRef) {
+                unset($pgRef['context']['pageNumber'], $pgRef['context']['pageTotal']);
+            }
+            unset($pgRef);
+        }
+
+        return [
+            'pages'          => $pages,
+            'multi_page_cfg' => $mpCfg,
+            'is_multi_page'  => $finalTotalPages > 1,
+        ];
     }
 
     public function exportExcel()
@@ -807,6 +1068,7 @@ class History extends BaseController
             $_SERVER['REQUEST_URI'] = 'exportExcel';
             $effKatForm = (string)($context['activeRevRow']['kategori_form'] ?? $context['typeProcess'] ?? '');
             $histCfgExp = \App\Libraries\StartupHistoryConfig::resolve($context['activeRevRow'] ?? null, $effKatForm);
+            $mpCfgExp   = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig($histCfgExp['multi_page_config'] ?? null, $process);
             $sourceRows = $context['rawAlldataBeforeWsf'] ?? $context['alldata'] ?? [];
             $partExp    = \App\Libraries\StartupHistoryConfig::partitionRowsByMachine(
                 $sourceRows,
@@ -815,48 +1077,101 @@ class History extends BaseController
                 $machno
             );
 
+            $baseFilters = [
+                'dateStart' => $dateStart,
+                'dateEnd'   => $dateEnd,
+                'model'     => $model,
+                'lotno'     => $lotno,
+                'machno'    => $machno,
+                'weeklyId'  => $weeklyId,
+                'revisi'    => $revisi,
+            ];
+
             $excelGen = new ExcelGenerator();
 
             if (!empty($partExp['should_split']) && count($partExp['groups']) > 1) {
-                $sheetsData = [];
+                $sheetSpecs = [];
                 foreach ($partExp['groups'] as $grp) {
                     $chunkCtx                    = $context;
                     $chunkCtx['alldata']         = $grp['rows'];
+                    $chunkCtx['rawAlldataBeforeWsf'] = $grp['rows'];
                     $chunkCtx['machNo']          = $grp['machno'];
                     $chunkCtx['nama_mesin']      = $grp['machno'];
                     $chunkCtx['is_split_export'] = true;
                     $chunkCtx['wsfSlots']        = [];
                     $chunkCtx['wsfRowsPerSub']   = 1;
 
-                    $chunkHtml = $this->renderHistoryHtml($chunkCtx, true);
-                    if (($chunkCtx['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
-                        $chunkCtx['typeProcess'] = 'startup_horizontal';
+                    $chunkFilters           = $baseFilters;
+                    $chunkFilters['machno'] = ($grp['machno'] === 'TANPA MESIN') ? '' : $grp['machno'];
+
+                    $chunkBuilt = $this->buildMultiPageEntries($chunkCtx, $chunkFilters, true);
+                    if (!empty($chunkBuilt['is_multi_page']) && ($mpCfgExp['excel_mode'] ?? 'same_sheet') === 'same_sheet') {
+                        $sheetSpecs[] = [
+                            'sheetTitle' => $grp['machno'],
+                            'pages'      => $chunkBuilt['pages'],
+                        ];
+                    } elseif (!empty($chunkBuilt['is_multi_page'])) {
+                        foreach ($chunkBuilt['pages'] as $pg) {
+                            $sheetSpecs[] = [
+                                'sheetTitle' => $grp['machno'] . '_' . ($pg['label'] ?? ('Hal' . $pg['page_num'])),
+                                'pages'      => [$pg],
+                            ];
+                        }
+                    } else {
+                        $pg0 = $chunkBuilt['pages'][0] ?? null;
+                        if ($pg0) {
+                            $sheetSpecs[] = [
+                                'sheetTitle' => $grp['machno'],
+                                'pages'      => [$pg0],
+                            ];
+                        }
                     }
-                    $sheetsData[] = [
-                        'machNo'  => $grp['machno'],
-                        'html'    => $chunkHtml,
-                        'context' => $chunkCtx,
+                }
+
+                while (ob_get_level() > 0) {
+                    ob_end_clean();
+                }
+                $excelGen->generateMultiPageWorkbook($sheetSpecs, $context);
+                return;
+            }
+
+            $built = $this->buildMultiPageEntries($context, $baseFilters, true);
+            if (!empty($built['is_multi_page'])) {
+                $sheetSpecs = [];
+                if (($mpCfgExp['excel_mode'] ?? 'same_sheet') === 'separate_sheet') {
+                    foreach ($built['pages'] as $pg) {
+                        $sheetSpecs[] = [
+                            'sheetTitle' => trim((string)($pg['label'] ?? '')) ?: ('Hal ' . ($pg['page_num'] ?? 1)),
+                            'pages'      => [$pg],
+                        ];
+                    }
+                } else {
+                    $sheetSpecs[] = [
+                        'sheetTitle' => trim((string)($mpCfgExp['page1_sheet_name'] ?? '')) ?: 'Worksheet',
+                        'pages'      => $built['pages'],
                     ];
                 }
 
                 while (ob_get_level() > 0) {
                     ob_end_clean();
                 }
-                $excelGen->generateMultiSheet($sheetsData, $context);
+                $excelGen->generateMultiPageWorkbook($sheetSpecs, $context);
                 return;
             }
 
-            $htmlString = $this->renderHistoryHtml($context, true);
+            $pg0        = $built['pages'][0] ?? null;
+            $htmlString = $pg0 ? (string)$pg0['html'] : $this->renderHistoryHtml($context, true);
+            $exportCtx  = $pg0 ? $pg0['context'] : $context;
 
-            if (($context['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
-                $context['typeProcess'] = 'startup_horizontal';
+            if (($exportCtx['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
+                $exportCtx['typeProcess'] = 'startup_horizontal';
             }
 
             while (ob_get_level() > 0) {
                 ob_end_clean();
             }
 
-            $excelGen->generate($htmlString, $context);
+            $excelGen->generate($htmlString, $exportCtx);
         } catch (\Throwable $e) {
             log_message('error', 'exportExcel gagal: ' . $e->getMessage());
             while (ob_get_level() > 0) {
@@ -919,41 +1234,74 @@ class History extends BaseController
                 $machno
             );
 
+            $baseFilters = [
+                'dateStart' => $dateStart,
+                'dateEnd'   => $dateEnd,
+                'model'     => $model,
+                'lotno'     => $lotno,
+                'machno'    => $machno,
+                'weeklyId'  => $weeklyId,
+                'revisi'    => $revisi,
+            ];
+
             $pdfGen = new PdfGenerator();
 
             if (!empty($partExp['should_split']) && count($partExp['groups']) > 1) {
                 $groupsData = [];
                 foreach ($partExp['groups'] as $grp) {
-                    $chunkCtx                    = $context;
-                    $chunkCtx['alldata']         = $grp['rows'];
-                    $chunkCtx['machNo']          = $grp['machno'];
-                    $chunkCtx['nama_mesin']      = $grp['machno'];
-                    $chunkCtx['is_split_export'] = true;
-                    $chunkCtx['wsfSlots']        = [];
-                    $chunkCtx['wsfRowsPerSub']   = 1;
+                    $chunkCtx                        = $context;
+                    $chunkCtx['alldata']             = $grp['rows'];
+                    $chunkCtx['rawAlldataBeforeWsf'] = $grp['rows'];
+                    $chunkCtx['machNo']              = $grp['machno'];
+                    $chunkCtx['nama_mesin']          = $grp['machno'];
+                    $chunkCtx['is_split_export']     = true;
+                    $chunkCtx['wsfSlots']            = [];
+                    $chunkCtx['wsfRowsPerSub']       = 1;
 
-                    $chunkHtml = $this->renderHistoryHtml($chunkCtx, true);
-                    if (($chunkCtx['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
-                        $chunkCtx['typeProcess'] = 'startup_horizontal';
+                    $chunkFilters           = $baseFilters;
+                    $chunkFilters['machno'] = ($grp['machno'] === 'TANPA MESIN') ? '' : $grp['machno'];
+                    $chunkBuilt = $this->buildMultiPageEntries($chunkCtx, $chunkFilters, true);
+
+                    foreach ($chunkBuilt['pages'] as $pg) {
+                        $groupsData[] = [
+                            'docGroupKey' => 'mach_' . (string)$grp['machno'],
+                            'machNo'      => $grp['machno'],
+                            'label'       => $pg['label'] ?? '',
+                            'html'        => $pg['html'],
+                            'context'     => $pg['context'],
+                        ];
                     }
-                    $groupsData[] = [
-                        'machNo'  => $grp['machno'],
-                        'html'    => $chunkHtml,
-                        'context' => $chunkCtx,
-                    ];
                 }
 
                 $pdfGen->generateMultiMachine($groupsData, $context);
                 return;
             }
 
-            $htmlString = $this->renderHistoryHtml($context, true);
-
-            if (($context['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
-                $context['typeProcess'] = 'startup_horizontal';
+            $built = $this->buildMultiPageEntries($context, $baseFilters, true);
+            if (!empty($built['is_multi_page'])) {
+                $groupsData = [];
+                foreach ($built['pages'] as $pg) {
+                    $groupsData[] = [
+                        'docGroupKey' => '__single_doc__',
+                        'machNo'      => $pg['context']['machNo'] ?? ($context['machNo'] ?? ''),
+                        'label'       => $pg['label'] ?? '',
+                        'html'        => $pg['html'],
+                        'context'     => $pg['context'],
+                    ];
+                }
+                $pdfGen->generateMultiMachine($groupsData, $context);
+                return;
             }
 
-            $pdfGen->generate($htmlString, $context);
+            $pg0        = $built['pages'][0] ?? null;
+            $htmlString = $pg0 ? (string)$pg0['html'] : $this->renderHistoryHtml($context, true);
+            $exportCtx  = $pg0 ? $pg0['context'] : $context;
+
+            if (($exportCtx['activeRevRow']['kategori_form'] ?? '') === 'startup_horizontal') {
+                $exportCtx['typeProcess'] = 'startup_horizontal';
+            }
+
+            $pdfGen->generate($htmlString, $exportCtx);
         } catch (\Throwable $e) {
             log_message('error', 'exportPDF gagal: ' . $e->getMessage());
             while (ob_get_level() > 0) {

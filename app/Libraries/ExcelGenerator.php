@@ -41,7 +41,7 @@ class ExcelGenerator
 
         foreach ($sheetsData as $idx => $sItem) {
             $sheet = ($idx === 0) ? $spreadsheet->getActiveSheet() : $spreadsheet->createSheet();
-            $rawTitle = trim((string)($sItem['machNo'] ?? ''));
+            $rawTitle = trim((string)($sItem['sheetTitle'] ?? ($sItem['machNo'] ?? '')));
             $sheetTitle = $this->sanitizeWorksheetTitle($rawTitle !== '' ? $rawTitle : ('Sheet_' . ($idx + 1)), $usedTitles);
             $sheet->setTitle($sheetTitle);
 
@@ -52,6 +52,233 @@ class ExcelGenerator
                 is_array($sItem['context'] ?? null) ? $sItem['context'] : $baseContext,
                 false
             );
+        }
+
+        $spreadsheet->setActiveSheetIndex(0);
+        $this->outputSpreadsheet($spreadsheet, $baseContext, $outputFilePath);
+    }
+
+    /**
+     * Generate 1 file Excel Multi-Halaman fleksibel: mendukung
+     * - 2+ halaman bertumpuk di 1 sheet yang sama (Atas-Bawah + Page Break, ala SM-LM-001),
+     * - 2+ halaman di sheet/tab berbeda (ala SM-CS-001), maupun
+     * - kombinasi keduanya dengan Auto-Split per Mesin.
+     *
+     * @param array $sheetSpecs Daftar [ ['sheetTitle' => 'Prod LD1', 'pages' => [ ['html' => ..., 'context' => ..., 'label' => ...], ... ]], ... ]
+     */
+    public function generateMultiPageWorkbook(array $sheetSpecs, array $baseContext, ?string $outputFilePath = null): void
+    {
+        if (empty($sheetSpecs)) {
+            $this->generate('', $baseContext, $outputFilePath);
+            return;
+        }
+
+        // Normalisasi: jika dalam 1 sheet same_sheet terdapat halaman monthly_1x/monthly_shift,
+        // pisahkan halaman kalender bulanan tersebut ke tab tersendiri agar koordinat selnya tetap presisi.
+        $normalizedSpecs = [];
+        foreach ($sheetSpecs as $spec) {
+            $rawPages   = is_array($spec['pages'] ?? null) ? array_values($spec['pages']) : [];
+            $sheetTitle = trim((string)($spec['sheetTitle'] ?? ''));
+            if (empty($rawPages)) {
+                continue;
+            }
+            if (count($rawPages) === 1) {
+                $normalizedSpecs[] = ['sheetTitle' => $sheetTitle, 'pages' => $rawPages];
+                continue;
+            }
+
+            $stackable = [];
+            $separate  = [];
+            foreach ($rawPages as $pg) {
+                $pCtx   = is_array($pg['context'] ?? null) ? $pg['context'] : $baseContext;
+                $pType  = (string)($pCtx['typeProcess'] ?? '');
+                $pCat   = StartupHistoryConfig::getCategoryGroup($pType);
+                $pCfg   = StartupHistoryConfig::resolve($pCtx['activeRevRow'] ?? null, $pType);
+                $pMode  = (string)($pCfg['template_mode'] ?? 'default');
+                if ($pCat === 'startup' && in_array($pMode, ['monthly_1x', 'monthly_shift'], true)) {
+                    $separate[] = $pg;
+                } else {
+                    $stackable[] = $pg;
+                }
+            }
+
+            if (!empty($stackable)) {
+                $normalizedSpecs[] = ['sheetTitle' => $sheetTitle, 'pages' => $stackable];
+            }
+            foreach ($separate as $sepPg) {
+                $sepLbl = trim((string)($sepPg['label'] ?? ''));
+                $sepTitle = ($sheetTitle !== '' && $sheetTitle !== 'Worksheet' && $sepLbl !== '')
+                    ? ($sheetTitle . '_' . $sepLbl)
+                    : ($sepLbl !== '' ? $sepLbl : $sheetTitle);
+                $normalizedSpecs[] = ['sheetTitle' => $sepTitle, 'pages' => [$sepPg]];
+            }
+        }
+
+        if (empty($normalizedSpecs)) {
+            $this->generate('', $baseContext, $outputFilePath);
+            return;
+        }
+
+        $spreadsheet = new Spreadsheet();
+        $usedTitles  = [];
+
+        foreach ($normalizedSpecs as $sIdx => $spec) {
+            $sheet    = ($sIdx === 0) ? $spreadsheet->getActiveSheet() : $spreadsheet->createSheet();
+            $rawTitle = trim((string)($spec['sheetTitle'] ?? ''));
+            $pages    = $spec['pages'];
+
+            if ($rawTitle !== '' && strcasecmp($rawTitle, 'Worksheet') !== 0) {
+                $sheet->setTitle($this->sanitizeWorksheetTitle($rawTitle, $usedTitles));
+                $allowDefTitle = false;
+            } elseif (count($normalizedSpecs) > 1) {
+                $sheet->setTitle($this->sanitizeWorksheetTitle('Hal ' . ($sIdx + 1), $usedTitles));
+                $allowDefTitle = false;
+            } else {
+                $allowDefTitle = true;
+            }
+
+            if (count($pages) === 1) {
+                $pg0 = $pages[0];
+                $this->populateSingleWorksheet(
+                    $spreadsheet,
+                    $sheet,
+                    (string)($pg0['html'] ?? ''),
+                    is_array($pg0['context'] ?? null) ? $pg0['context'] : $baseContext,
+                    $allowDefTitle,
+                    1,
+                    false
+                );
+                continue;
+            }
+
+            // 2+ Halaman bertumpuk di 1 sheet yang sama (Atas-Bawah + Page Break antar halaman)
+            // Pass 1: Ukur jumlah kolom & profil lebar ideal tiap halaman agar halaman yang lebih sedikit kolomnya
+            // otomatis direntangkan proporsional (merge horizontal) memenuhi 100% lebar sheet (Fit-to-Page)!
+            $pageProfiles        = [];
+            $sheetMaxLogicalCols = 1;
+            foreach ($pages as $pIdx => $pg) {
+                $pgCtx = is_array($pg['context'] ?? null) ? $pg['context'] : $baseContext;
+                $prof  = $this->inspectPageForSameSheet((string)($pg['html'] ?? ''), $pgCtx);
+                $pageProfiles[$pIdx] = $prof;
+                if (($prof['logicalCols'] ?? 0) > $sheetMaxLogicalCols) {
+                    $sheetMaxLogicalCols = (int)$prof['logicalCols'];
+                }
+            }
+
+            // Bangun peta lebar kolom fisik sheet dari halaman terlebar (maks antar halaman bila sama lebar)
+            $baseSheetWidths = [];
+            $baseFlexible    = [];
+            for ($c = 2; $c <= $sheetMaxLogicalCols + 1; $c++) {
+                $baseSheetWidths[$c] = 8.0;
+                $baseFlexible[$c - 1] = true;
+            }
+            $hasWidest = false;
+            foreach ($pageProfiles as $prof) {
+                if ((int)($prof['logicalCols'] ?? 0) === $sheetMaxLogicalCols && !empty($prof['widths'])) {
+                    foreach ($prof['widths'] as $lIdx => $wVal) {
+                        $exCol = (int)$lIdx + 1;
+                        if (!$hasWidest || (float)$wVal > (float)($baseSheetWidths[$exCol] ?? 0.0)) {
+                            $baseSheetWidths[$exCol] = (float)$wVal;
+                        }
+                        if (isset($prof['flexible'][$lIdx])) {
+                            $baseFlexible[$lIdx] = (bool)$prof['flexible'][$lIdx];
+                        }
+                    }
+                    $hasWidest = true;
+                }
+            }
+
+            // Pastikan total lebar sheet proporsional untuk A4 Landscape (minimal ~182 unit)
+            if (array_sum($baseSheetWidths) < 182.0) {
+                $baseLogicalW = [];
+                for ($lIdx = 1; $lIdx <= $sheetMaxLogicalCols; $lIdx++) {
+                    $baseLogicalW[$lIdx] = (float)($baseSheetWidths[$lIdx + 1] ?? 8.0);
+                }
+                $scaledBase = $this->scaleStandaloneColWidths($baseLogicalW, $baseFlexible, 182.0);
+                foreach ($scaledBase as $lIdx => $sW) {
+                    $baseSheetWidths[$lIdx + 1] = (float)$sW;
+                }
+            }
+
+            // Pass 2: Render setiap halaman pada sheet yang sama dengan pemetaan kolom proporsional penuh
+            $curStartRow     = 1;
+            $overallLastRow  = 1;
+            $overallMaxCol   = $sheetMaxLogicalCols + 1;
+            $mergedColWidths = $baseSheetWidths;
+            $sameSheetCount  = count($pages);
+
+            foreach ($pages as $pIdx => $pg) {
+                if ($pIdx > 0) {
+                    $sheet->setBreak('A' . $overallLastRow, Worksheet::BREAK_ROW);
+                    $spacerRow = $overallLastRow + 1;
+                    $sheet->getRowDimension($spacerRow)->setRowHeight(14);
+                    $curStartRow = $spacerRow + 1;
+                }
+
+                $pgCtx = is_array($pg['context'] ?? null) ? $pg['context'] : $baseContext;
+                $pgNum = (int)($pgCtx['pageNumber'] ?? 0);
+                $pgTot = (int)($pgCtx['pageTotal'] ?? 0);
+                if ($pgTot <= 1 && $sameSheetCount > 1) {
+                    $pgNum = $pIdx + 1;
+                    $pgTot = $sameSheetCount;
+                }
+                $pageMeta = ($pgTot > 1 && $pgNum >= 1)
+                    ? ['pageNumber' => $pgNum, 'pageTotal' => $pgTot]
+                    : null;
+
+                $prof       = $pageProfiles[$pIdx] ?? null;
+                $colSpanMap = null;
+                if ($prof && !empty($prof['canMap']) && (int)$prof['logicalCols'] > 0 && (int)$prof['logicalCols'] < $sheetMaxLogicalCols) {
+                    $colSpanMap = $this->buildProportionalColSpanMap(
+                        $prof['widths'],
+                        $prof['flexible'],
+                        $baseSheetWidths
+                    );
+                }
+
+                $res = $this->populateSingleWorksheet(
+                    $spreadsheet,
+                    $sheet,
+                    (string)($pg['html'] ?? ''),
+                    $pgCtx,
+                    false,
+                    $curStartRow,
+                    true,
+                    $colSpanMap,
+                    $baseSheetWidths,
+                    $pageMeta
+                );
+
+                $overallLastRow = max($overallLastRow, (int)($res['lastRow'] ?? $curStartRow));
+                $overallMaxCol  = max($overallMaxCol, (int)($res['lastColIndex'] ?? 2));
+                if ($colSpanMap === null) {
+                    foreach (($res['colWidths'] ?? []) as $cIdx => $cW) {
+                        if (!isset($mergedColWidths[$cIdx]) || (float)$cW > (float)$mergedColWidths[$cIdx]) {
+                            $mergedColWidths[$cIdx] = (float)$cW;
+                        }
+                    }
+                }
+            }
+
+            // Terapkan lebar kolom gabungan & Page Setup terpadu untuk seluruh sheet
+            $sheet->getColumnDimension('A')->setWidth(1);
+            foreach ($mergedColWidths as $cIdx => $cW) {
+                if ((int)$cIdx < 2) continue;
+                $colLet = Coordinate::stringFromColumnIndex((int)$cIdx);
+                $sheet->getColumnDimension($colLet)->setWidth((float)$cW);
+            }
+
+            $maxColLetter = Coordinate::stringFromColumnIndex($overallMaxCol);
+            $sheet->getSheetView()->setView(SheetView::SHEETVIEW_PAGE_BREAK_PREVIEW);
+            $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
+            $sheet->getPageSetup()->setPaperSize(PageSetup::PAPERSIZE_A4);
+            $sheet->getPageSetup()->setHorizontalCentered(true);
+            $sheet->getPageSetup()->setVerticalCentered(false);
+            $sheet->getPageSetup()->setFitToPage(true);
+            $sheet->getPageSetup()->setFitToWidth(1);
+            $sheet->getPageSetup()->setFitToHeight(0);
+            $sheet->getPageSetup()->setPrintArea('B1:' . $maxColLetter . $overallLastRow);
+            $sheet->getPageMargins()->setTop(0.2)->setRight(0.2)->setLeft(0.2)->setBottom(0.2);
         }
 
         $spreadsheet->setActiveSheetIndex(0);
@@ -101,8 +328,13 @@ class ExcelGenerator
         Worksheet $sheet,
         string $htmlString,
         array $context,
-        bool $allowDefaultSheetTitle = true
-    ): void {
+        bool $allowDefaultSheetTitle = true,
+        int $baseStartRow = 1,
+        bool $isSameSheetSegment = false,
+        ?array $colSpanMap = null,
+        ?array $forcedSheetColWidths = null,
+        ?array $pageMetaOverride = null
+    ): array {
         extract($context);
 
         $histCatGrp = StartupHistoryConfig::getCategoryGroup((string)($typeProcess ?? ''));
@@ -111,11 +343,11 @@ class ExcelGenerator
 
         if ($histCatGrp === 'startup' && $histMode === 'monthly_1x') {
             $this->populateMonthly1xSheet($spreadsheet, $sheet, $context, $histCfg, $allowDefaultSheetTitle);
-            return;
+            return ['lastRow' => (int)$sheet->getHighestRow(), 'lastColIndex' => Coordinate::columnIndexFromString($sheet->getHighestColumn()), 'colWidths' => []];
         }
         if ($histCatGrp === 'startup' && $histMode === 'monthly_shift') {
             $this->populateMonthlyShiftSheet($spreadsheet, $sheet, $context, $histCfg, $allowDefaultSheetTitle);
-            return;
+            return ['lastRow' => (int)$sheet->getHighestRow(), 'lastColIndex' => Coordinate::columnIndexFromString($sheet->getHighestColumn()), 'colWidths' => []];
         }
         if ($histMode === 'horizontal_custom' && $typeProcess === 'startup') {
             $typeProcess = 'startup_horizontal';
@@ -123,7 +355,8 @@ class ExcelGenerator
             $typeProcess = 'startup';
         }
 
-        if (($typeProcess ?? '') === 'foregoing' && !empty($judulProses)) {
+        $hasTitleOverride = (trim((string)($kopTitleOverride ?? '')) !== '');
+        if (!$hasTitleOverride && ($typeProcess ?? '') === 'foregoing' && !empty($judulProses)) {
             $cleanFg = trim(preg_replace('/^(Foregoing\s+Check\s+Sheet\s+of|Foregoing\s+Check\s+Sheet|Foregoing)\s+/i', '', $judulProses));
             $cleanFg = trim(preg_replace('/\s*Foregoing\s*Check\s*Sheet.*$/i', '', $cleanFg));
             $judulProses = $cleanFg . ' Foregoing Check Sheet';
@@ -132,6 +365,20 @@ class ExcelGenerator
         $kopContext = $context;
         $kopContext['judulProses'] = (string)($judulProses ?? '');
         $kopData = StartupHistoryConfig::resolveKopData($histCfg, $kopContext);
+
+        // Info Halaman (Halaman : X dari Y) dari context atau override Multi-Halaman
+        $externalPageMeta = null;
+        if (is_array($pageMetaOverride) && (int)($pageMetaOverride['pageTotal'] ?? 0) > 1 && (int)($pageMetaOverride['pageNumber'] ?? 0) >= 1) {
+            $externalPageMeta = [
+                'pageNumber' => (int)$pageMetaOverride['pageNumber'],
+                'pageTotal'  => (int)$pageMetaOverride['pageTotal'],
+            ];
+        } elseif ((int)($context['pageTotal'] ?? 0) > 1 && (int)($context['pageNumber'] ?? 0) >= 1) {
+            $externalPageMeta = [
+                'pageNumber' => (int)$context['pageNumber'],
+                'pageTotal'  => (int)$context['pageTotal'],
+            ];
+        }
 
         $extractResult = $this->extractTableElement(
             $htmlString,
@@ -151,10 +398,11 @@ class ExcelGenerator
         $grid = $this->buildGrid($tableElement);
         $headerRowCount = $this->countHeaderRows($grid);
 
-        $defaultFontSize = ($typeProcess === 'startup') ? 12 : 14;
-        $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize($defaultFontSize);
+        if (!$isSameSheetSegment || $baseStartRow === 1) {
+            $defaultFontSize = ($typeProcess === 'startup') ? 12 : 14;
+            $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize($defaultFontSize);
+        }
         
-        $tableStartRow = 6; 
         $isAbcStartup = false;
         $startupColsPerDay = max(1, (int)($tableElement->getAttribute('data-cols-per-day') ?: 0));
         if ($typeProcess === 'startup' && !empty($grid['origins'])) {
@@ -201,13 +449,30 @@ class ExcelGenerator
         $targetDataRowCount = 0;
 
         $startupColWidths = $this->getStartupColWidths($identityCols, $PER_PAGE);
+        $colWidthsMap     = [];
+        $tableStartRow    = $baseStartRow + 5;
+        $kopHeightPt      = (4 * 22) + 56;
+        $effectiveTotalW  = 0.0;
         
         if ($typeProcess === 'startup') {
-            $totalPages = max(1, (int) ceil($dataColsCount / $PER_PAGE));
-            $currentRow = 1;
+            $totalPages    = max(1, (int) ceil($dataColsCount / $PER_PAGE));
+            $currentRow    = $baseStartRow;
+            $logicalTotSt  = $identityCols + $PER_PAGE;
+            $lastColIndex  = ($colSpanMap !== null && isset($colSpanMap[$logicalTotSt]['end']))
+                ? (int)$colSpanMap[$logicalTotSt]['end']
+                : ($identityCols + 1 + $PER_PAGE);
+            $effectiveStW  = ($forcedSheetColWidths !== null && !empty($forcedSheetColWidths))
+                ? $forcedSheetColWidths
+                : $startupColWidths;
+            $validEndRow   = $currentRow;
             
             for ($p = 0; $p < $totalPages; $p++) {
-                $this->insertKopSuratVertical(
+                $chunkPageMeta = $externalPageMeta;
+                if ($chunkPageMeta === null && $totalPages > 1) {
+                    $chunkPageMeta = ['pageNumber' => $p + 1, 'pageTotal' => $totalPages];
+                }
+
+                $kopInfo = $this->insertKopSuratVertical(
                     $sheet,
                     $currentRow,
                     $namaProduk,
@@ -221,17 +486,25 @@ class ExcelGenerator
                     $identityCols,
                     $PER_PAGE,
                     $weeklyInfo ?? null,
-                    $kopData
+                    $kopData,
+                    $chunkPageMeta,
+                    $effectiveStW,
+                    $lastColIndex
                 );
+                $kopRowsUsed = (int)($kopInfo['kopRowCount'] ?? 5);
+                if ($p === 0) {
+                    $tableStartRow = $currentRow + $kopRowsUsed;
+                }
                 
-                $tableStartRowChunk = $currentRow + 5;
+                $tableStartRowChunk = $currentRow + $kopRowsUsed;
                 $this->writeBlockVerticalChunk(
                     $grid,
                     $sheet,
                     $tableStartRowChunk,
                     $identityCols,
                     $p,
-                    $PER_PAGE
+                    $PER_PAGE,
+                    $colSpanMap
                 );
                 
                 $lastRowOfChunk = $tableStartRowChunk + $grid['totalRows'] - 1;
@@ -245,8 +518,7 @@ class ExcelGenerator
                     }
                 }
                 
-                $lastColIdxChunk = $identityCols + 1 + $PER_PAGE;
-                $lastColLetter = Coordinate::stringFromColumnIndex($lastColIdxChunk);
+                $lastColLetter = Coordinate::stringFromColumnIndex($lastColIndex);
                 
                 $tableRange = "B" . $tableStartRowChunk . ":" . $lastColLetter . $validEndRow;
                 $sheet->getStyle($tableRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
@@ -265,10 +537,25 @@ class ExcelGenerator
                     }
 
                     for ($r = $validEndRow + 1; $r <= $lastRowOfChunk; $r++) {
-                        for ($c = 1; $c <= $lastColIdxChunk; $c++) {
+                        for ($c = 1; $c <= $lastColIndex; $c++) {
                             $colLet = Coordinate::stringFromColumnIndex($c);
                             $sheet->setCellValue($colLet . $r, '');
                         }
+                    }
+                }
+
+                // Hitung lebar efektif per kolom logis untuk dynamic row height
+                $stHeightsWidths = $startupColWidths;
+                if ($colSpanMap !== null) {
+                    $stHeightsWidths = [1 => 1.0];
+                    for ($lc = 1; $lc <= $logicalTotSt; $lc++) {
+                        $sC = (int)($colSpanMap[$lc]['start'] ?? ($lc + 1));
+                        $eC = (int)($colSpanMap[$lc]['end'] ?? $sC);
+                        $wSum = 0.0;
+                        for ($ec = $sC; $ec <= $eC; $ec++) {
+                            $wSum += (float)($effectiveStW[$ec] ?? 10.0);
+                        }
+                        $stHeightsWidths[$lc + 1] = $wSum;
                     }
                 }
 
@@ -280,7 +567,7 @@ class ExcelGenerator
                     $identityCols,
                     $p,
                     $PER_PAGE,
-                    $startupColWidths
+                    $stHeightsWidths
                 );
                 
                 if ($p < $totalPages - 1) {
@@ -290,13 +577,41 @@ class ExcelGenerator
                 $currentRow = $validEndRow + 1;
             }
             
-            $lastColIndex = $identityCols + 1 + $PER_PAGE;
             $lastRow = $validEndRow;
         } else {
-            $totalDataCols = max(1, $grid['totalCols'] - $identityCols);
-            $this->insertKopSuratHorizontal(
+            $totalGridCols = max(1, (int)$grid['totalCols']);
+            $totalDataCols = max(1, $totalGridCols - $identityCols);
+
+            // 1. Hitung profil lebar kolom SEBELUM menggambar Kop Surat agar pembagian Kiri/Tengah/Kanan selalu proporsional
+            $colProfile  = $this->computeHorizontalColumnProfile($grid, $headerRowCount, $typeProcess);
+            $logicalW    = $colProfile['widths'];
+            $logicalFlex = $colProfile['flexible'];
+
+            if ($forcedSheetColWidths !== null && !empty($forcedSheetColWidths)) {
+                $colWidthsMap = $forcedSheetColWidths;
+            } else {
+                // Untuk sheet mandiri / separate_sheet yang kolomnya sedikit (<= 15 kol), rentangkan halus agar penuh A4 Landscape
+                if (!$isSameSheetSegment && array_sum($logicalW) < 182.0) {
+                    $logicalW = $this->scaleStandaloneColWidths($logicalW, $logicalFlex, 182.0);
+                }
+                foreach ($logicalW as $gIdx => $wVal) {
+                    $colWidthsMap[$gIdx + 1] = (float)$wVal;
+                }
+            }
+
+            $lastColIndex = ($colSpanMap !== null && isset($colSpanMap[$totalGridCols]['end']))
+                ? (int)$colSpanMap[$totalGridCols]['end']
+                : ($totalGridCols + 1);
+
+            $effectiveTotalW = 0.0;
+            for ($ec = 2; $ec <= $lastColIndex; $ec++) {
+                $effectiveTotalW += (float)($colWidthsMap[$ec] ?? 8.0);
+            }
+
+            // 2. Gambar Kop Surat Proporsional (+ kotak Halaman : X dari Y bila Multi-Halaman)
+            $kopInfo = $this->insertKopSuratHorizontal(
                 $sheet,
-                1,
+                $baseStartRow,
                 $totalDataCols,
                 $namaProduk,
                 $judulProses,
@@ -309,23 +624,38 @@ class ExcelGenerator
                 $identityCols,
                 $totalDataCols,
                 $weeklyInfo ?? null,
-                $kopData
+                $kopData,
+                $externalPageMeta,
+                $colWidthsMap,
+                $lastColIndex
             );
-            
+            $kopRowCount   = (int)($kopInfo['kopRowCount'] ?? 5);
+            $kopHeightPt   = (float)($kopInfo['kopHeightPt'] ?? ((4 * 22) + 56));
+            $tableStartRow = $baseStartRow + $kopRowCount;
+
+            // 3. Tulis Grid Header & Data dengan dukungan colSpanMap proporsional penuh
             $this->writeBlockFromGrid(
                 $grid,
                 $sheet,
                 $tableStartRow,
-                $grid['totalCols'],
+                $totalGridCols,
                 $totalDataCols,
                 $identityCols,
                 0,
                 $totalDataCols,
-                1
+                1,
+                $colSpanMap
             );
-             
-            $lastColIndex = $grid['totalCols'] + 1;
+
             $lastRow = $tableStartRow + $grid['totalRows'] - 1;
+
+            // Helper pemetaan kolom logis -> [startExcelCol, endExcelCol] untuk dummy rows
+            $mapCol = static function (int $gCol) use ($colSpanMap): array {
+                if ($colSpanMap !== null && isset($colSpanMap[$gCol])) {
+                    return [(int)$colSpanMap[$gCol]['start'], (int)$colSpanMap[$gCol]['end']];
+                }
+                return [$gCol + 1, $gCol + 1];
+            };
 
             $dataRowCount = $grid['totalRows'] - $headerRowCount;
             $totalPages = max(1, (int) ceil($dataRowCount / $PER_PAGE));
@@ -347,22 +677,27 @@ class ExcelGenerator
                         for ($s = 0; $s < $blockSize; $s++) {
                             $rCurr = $blockStartRow + $s;
                             foreach (($blockTemplate[$s] ?? []) as $cellDef) {
-                                $sheetCol = ((int)$cellDef[0]) + 1; // +1 karena kolom A adalah margin
-                                if ($sheetCol < 2 || $sheetCol > $lastColIndex) {
+                                $gCol = (int)$cellDef[0];
+                                if ($gCol < 1 || $gCol > $totalGridCols) {
                                     continue;
                                 }
-                                $rs     = max(1, min((int)$cellDef[1], $blockSize - $s));
-                                $txt    = (string)($cellDef[2] ?? '-');
-                                $colLet = Coordinate::stringFromColumnIndex($sheetCol);
-                                $coord  = $colLet . $rCurr;
+                                [$sc, $ec] = $mapCol($gCol);
+                                if ($sc < 2 || $ec > $lastColIndex) {
+                                    continue;
+                                }
+                                $rs       = max(1, min((int)$cellDef[1], $blockSize - $s));
+                                $txt      = (string)($cellDef[2] ?? '-');
+                                $startLet = Coordinate::stringFromColumnIndex($sc);
+                                $endLet   = Coordinate::stringFromColumnIndex($ec);
+                                $coord    = $startLet . $rCurr;
                                 $sheet->setCellValue($coord, $txt);
                                 $sheet->getStyle($coord)
                                     ->getAlignment()
                                     ->setVertical(Alignment::VERTICAL_CENTER)
                                     ->setHorizontal(Alignment::HORIZONTAL_CENTER)
                                     ->setWrapText(true);
-                                if ($rs > 1) {
-                                    $sheet->mergeCells($colLet . $rCurr . ':' . $colLet . ($rCurr + $rs - 1));
+                                if ($rs > 1 || $ec > $sc) {
+                                    $sheet->mergeCells($startLet . $rCurr . ':' . $endLet . ($rCurr + $rs - 1));
                                 }
                             }
                         }
@@ -376,22 +711,22 @@ class ExcelGenerator
                     $posCycle        = (is_array($parsedGridRows) && !empty($parsedGridRows)) ? array_values($parsedGridRows) : ['X', 'Y', 'Z', 'θ'];
                     $cycleLen        = max(1, count($posCycle));
                     $attrPosCol      = (int)($tableElement->getAttribute('data-pos-col-idx') ?: 0);
-                    $posSheetCol     = ($attrPosCol > 0) ? ($attrPosCol + 1) : 9; // +1 karena kolom A adalah margin
+                    $posGridCol      = ($attrPosCol > 0) ? $attrPosCol : 8; // 1-based logical grid column
 
                     $firstDataGridRow   = $headerRowCount + 1;
-                    $mergedColsForDummy = [];
-                    for ($gc = 1; $gc <= $grid['totalCols']; $gc++) {
+                    $mergedGridCols     = [];
+                    for ($gc = 1; $gc <= $totalGridCols; $gc++) {
                         if (isset($grid['origins'][$firstDataGridRow][$gc])) {
                             $rsOrig = (int)($grid['origins'][$firstDataGridRow][$gc]['rowspan'] ?? 1);
                             if ($rsOrig >= $cycleLen && $cycleLen > 1) {
-                                $mergedColsForDummy[$gc + 1] = true;
+                                $mergedGridCols[$gc] = true;
                             }
                         }
                     }
                     // Fallback jika data kosong (1 baris placeholder tanpa rowspan): merge semua kolom kiri sebelum kolom Pos
-                    if (empty($mergedColsForDummy) && $cycleLen > 1) {
-                        for ($mc = 2; $mc < min($posSheetCol, $lastColIndex + 1); $mc++) {
-                            $mergedColsForDummy[$mc] = true;
+                    if (empty($mergedGridCols) && $cycleLen > 1) {
+                        for ($mc = 1; $mc < min($posGridCol, $totalGridCols + 1); $mc++) {
+                            $mergedGridCols[$mc] = true;
                         }
                     }
 
@@ -404,12 +739,16 @@ class ExcelGenerator
 
                         for ($s = 0; $s < $blockSize; $s++) {
                             $rCurr = $blockStartRow + $s;
-                            for ($c = 2; $c <= $lastColIndex; $c++) {
-                                if ($s > 0 && isset($mergedColsForDummy[$c])) {
+                            for ($gc = 1; $gc <= $totalGridCols; $gc++) {
+                                $isVertMerged = !empty($mergedGridCols[$gc]);
+                                if ($s > 0 && $isVertMerged) {
                                     continue;
                                 }
-                                $coord = Coordinate::stringFromColumnIndex($c) . $rCurr;
-                                if ($c === $posSheetCol && $cycleLen > 1) {
+                                [$sc, $ec] = $mapCol($gc);
+                                $startLet  = Coordinate::stringFromColumnIndex($sc);
+                                $endLet    = Coordinate::stringFromColumnIndex($ec);
+                                $coord     = $startLet . $rCurr;
+                                if ($gc === $posGridCol && $cycleLen > 1) {
                                     $sheet->setCellValue($coord, $posCycle[$s] ?? '-');
                                 } else {
                                     $sheet->setCellValue($coord, '-');
@@ -418,14 +757,10 @@ class ExcelGenerator
                                     ->getAlignment()
                                     ->setVertical(Alignment::VERTICAL_CENTER)
                                     ->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                            }
-                        }
 
-                        if ($blockSize > 1) {
-                            foreach (array_keys($mergedColsForDummy) as $mergeColIdx) {
-                                if ($mergeColIdx >= 2 && $mergeColIdx <= $lastColIndex) {
-                                    $colLet = Coordinate::stringFromColumnIndex($mergeColIdx);
-                                    $sheet->mergeCells($colLet . $blockStartRow . ":" . $colLet . $blockEndRow);
+                                $mergeEndRow = ($isVertMerged && $blockSize > 1) ? $blockEndRow : $rCurr;
+                                if ($mergeEndRow > $rCurr || $ec > $sc) {
+                                    $sheet->mergeCells($startLet . $rCurr . ':' . $endLet . $mergeEndRow);
                                 }
                             }
                         }
@@ -436,12 +771,12 @@ class ExcelGenerator
                 } elseif ($rowsPerEntry > 1) {
                     // Mode Lipat / Tumpuk Tabel (Stacked Table): pad dummy rows per blok $rowsPerEntry sambil meniru merge kolom identitas
                     $firstDataGridRow = $headerRowCount + 1;
-                    $mergedColsForDummy = [];
-                    for ($gc = 1; $gc <= $grid['totalCols']; $gc++) {
+                    $mergedGridCols   = [];
+                    for ($gc = 1; $gc <= $totalGridCols; $gc++) {
                         if (isset($grid['origins'][$firstDataGridRow][$gc])) {
                             $rsOrig = (int)($grid['origins'][$firstDataGridRow][$gc]['rowspan'] ?? 1);
                             if ($rsOrig >= $rowsPerEntry) {
-                                $mergedColsForDummy[$gc + 1] = true; // +1 karena kolom A margin
+                                $mergedGridCols[$gc] = true;
                             }
                         }
                     }
@@ -454,24 +789,24 @@ class ExcelGenerator
 
                         for ($s = 0; $s < $blockSize; $s++) {
                             $rCurr = $blockStartRow + $s;
-                            for ($c = 2; $c <= $lastColIndex; $c++) {
-                                if ($s > 0 && isset($mergedColsForDummy[$c])) {
+                            for ($gc = 1; $gc <= $totalGridCols; $gc++) {
+                                $isVertMerged = !empty($mergedGridCols[$gc]);
+                                if ($s > 0 && $isVertMerged) {
                                     continue;
                                 }
-                                $coord = Coordinate::stringFromColumnIndex($c) . $rCurr;
+                                [$sc, $ec] = $mapCol($gc);
+                                $startLet  = Coordinate::stringFromColumnIndex($sc);
+                                $endLet    = Coordinate::stringFromColumnIndex($ec);
+                                $coord     = $startLet . $rCurr;
                                 $sheet->setCellValue($coord, '-');
                                 $sheet->getStyle($coord)
                                     ->getAlignment()
                                     ->setVertical(Alignment::VERTICAL_CENTER)
                                     ->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                            }
-                        }
 
-                        if ($blockSize > 1) {
-                            foreach (array_keys($mergedColsForDummy) as $mergeColIdx) {
-                                if ($mergeColIdx >= 2 && $mergeColIdx <= $lastColIndex) {
-                                    $colLet = Coordinate::stringFromColumnIndex($mergeColIdx);
-                                    $sheet->mergeCells($colLet . $blockStartRow . ":" . $colLet . $blockEndRow);
+                                $mergeEndRow = ($isVertMerged && $blockSize > 1) ? $blockEndRow : $rCurr;
+                                if ($mergeEndRow > $rCurr || $ec > $sc) {
+                                    $sheet->mergeCells($startLet . $rCurr . ':' . $endLet . $mergeEndRow);
                                 }
                             }
                         }
@@ -482,13 +817,19 @@ class ExcelGenerator
                 } else {
                     for ($d = 1; $d <= $dummyRowsNeeded; $d++) {
                         $lastRow++; 
-                        for ($c = 2; $c <= $lastColIndex; $c++) { 
-                            $coord = Coordinate::stringFromColumnIndex($c) . $lastRow;
+                        for ($gc = 1; $gc <= $totalGridCols; $gc++) {
+                            [$sc, $ec] = $mapCol($gc);
+                            $startLet  = Coordinate::stringFromColumnIndex($sc);
+                            $endLet    = Coordinate::stringFromColumnIndex($ec);
+                            $coord     = $startLet . $lastRow;
                             $sheet->setCellValue($coord, '-');
                             $sheet->getStyle($coord)
                                 ->getAlignment()
                                 ->setVertical(Alignment::VERTICAL_CENTER)
                                 ->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                            if ($ec > $sc) {
+                                $sheet->mergeCells($startLet . $lastRow . ':' . $endLet . $lastRow);
+                            }
                         }
                     }
                 }
@@ -510,81 +851,43 @@ class ExcelGenerator
             }
         }
 
-        $sheet->getSheetView()->setView(SheetView::SHEETVIEW_PAGE_BREAK_PREVIEW);
-        $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
-        $sheet->getPageSetup()->setPaperSize(PageSetup::PAPERSIZE_A4);
-        
-        $sheet->getPageSetup()->setHorizontalCentered(true);
-        $sheet->getPageSetup()->setVerticalCentered(false);
-        
-        if ($typeProcess !== 'startup') {
-            $sheet->getPageSetup()->setRowsToRepeatAtTopByStartAndEnd(1, $headerEndRow);
-        }
+        if (!$isSameSheetSegment) {
+            $sheet->getSheetView()->setView(SheetView::SHEETVIEW_PAGE_BREAK_PREVIEW);
+            $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
+            $sheet->getPageSetup()->setPaperSize(PageSetup::PAPERSIZE_A4);
+            
+            $sheet->getPageSetup()->setHorizontalCentered(true);
+            $sheet->getPageSetup()->setVerticalCentered(false);
+            
+            if ($typeProcess !== 'startup') {
+                $sheet->getPageSetup()->setRowsToRepeatAtTopByStartAndEnd(1, $headerEndRow);
+            }
 
-        $sheet->getPageSetup()->setFitToPage(true);
-        $sheet->getPageSetup()->setFitToWidth(1);
-        $sheet->getPageSetup()->setFitToHeight(0);
-        
-        $printAreaRange = "B1:" . $lastColLetter . $lastRow;
-        $sheet->getPageSetup()->setPrintArea($printAreaRange);
-        $sheet->getPageMargins()->setTop(0.2)->setRight(0.2)->setLeft(0.2)->setBottom(0.2);
-        
-        $sheet->getColumnDimension('A')->setWidth(1); 
+            $sheet->getPageSetup()->setFitToPage(true);
+            $sheet->getPageSetup()->setFitToWidth(1);
+            $sheet->getPageSetup()->setFitToHeight(0);
+            
+            $printAreaRange = "B1:" . $lastColLetter . $lastRow;
+            $sheet->getPageSetup()->setPrintArea($printAreaRange);
+            $sheet->getPageMargins()->setTop(0.2)->setRight(0.2)->setLeft(0.2)->setBottom(0.2);
+            
+            $sheet->getColumnDimension('A')->setWidth(1);
+        }
 
         if ($typeProcess === 'startup') {
             foreach ($startupColWidths as $colIdx => $wVal) {
-                $colLet = Coordinate::stringFromColumnIndex($colIdx);
-                $sheet->getColumnDimension($colLet)->setWidth($wVal);
+                $colWidthsMap[$colIdx] = (float)$wVal;
+                if (!$isSameSheetSegment) {
+                    $colLet = Coordinate::stringFromColumnIndex($colIdx);
+                    $sheet->getColumnDimension($colLet)->setWidth($wVal);
+                }
             }
         } elseif ($typeProcess === 'foregoing') {
-            $defaultForegoingRestWidth = 6.5;
-            $totalForegoingWidth = 0.0;
-
-            for ($col = 2; $col <= $lastColIndex; $col++) {
-                $gridCol = $col - 1;
-                $headerLabel = '';
-                for ($hr = 1; $hr <= $headerRowCount; $hr++) {
-                    if (isset($grid['origins'][$hr][$gridCol])) {
-                        $hCell = $grid['origins'][$hr][$gridCol];
-                        if (($hCell['colspan'] ?? 1) === 1) {
-                            $headerLabel .= ' ' . strtolower(trim($hCell['value'] ?? ''));
-                        }
-                    }
+            if (!$isSameSheetSegment) {
+                for ($col = 2; $col <= $lastColIndex; $col++) {
+                    $colLet = Coordinate::stringFromColumnIndex($col);
+                    $sheet->getColumnDimension($colLet)->setWidth((float)($colWidthsMap[$col] ?? 6.5));
                 }
-                $headerLabel = trim(preg_replace('/\s+/', ' ', $headerLabel));
-
-                $colWidth = $defaultForegoingRestWidth;
-                if ($gridCol === 1 && ($headerLabel === 'no' || $headerLabel === 'no.')) {
-                    $colWidth = 4.5;
-                } elseif (strpos($headerLabel, 'mch') !== false || strpos($headerLabel, 'mach') !== false) {
-                    $colWidth = 11.20;
-                } elseif (strpos($headerLabel, 'model') !== false) {
-                    $colWidth = 15.70;
-                } elseif (strpos($headerLabel, 'lot') !== false) {
-                    $colWidth = 14.0;
-                } elseif (strpos($headerLabel, 'operator') !== false) {
-                    $colWidth = 12.0;
-                } elseif (strpos($headerLabel, 'shift') !== false || strpos($headerLabel, 'group') !== false) {
-                    $colWidth = 11.70;
-                } elseif (strpos($headerLabel, 'date') !== false) {
-                    $colWidth = 11.10;
-                } elseif (strpos($headerLabel, 'day') !== false) {
-                    $colWidth = 7.5;
-                } elseif (strpos($headerLabel, 'checked') !== false) {
-                    $colWidth = 12.0;
-                } elseif (strpos($headerLabel, 'status') !== false) {
-                    $colWidth = 13.5;
-                } elseif (strpos($headerLabel, 'note') !== false) {
-                    $colWidth = 16.0;
-                } elseif (strpos($headerLabel, 'pos') !== false) {
-                    $colWidth = 6.5;
-                } elseif (strpos($headerLabel, 'judge') !== false || strpos($headerLabel, 'ok/ng') !== false) {
-                    $colWidth = 5.8;
-                }
-
-                $colLet = Coordinate::stringFromColumnIndex($col);
-                $sheet->getColumnDimension($colLet)->setWidth($colWidth);
-                $totalForegoingWidth += $colWidth;
             }
 
             $headerRange = "B" . $tableStartRow . ":" . $lastColLetter . $headerEndRow;
@@ -601,74 +904,23 @@ class ExcelGenerator
                     ->setShrinkToFit(true);
             }
 
-            $maxPageHeightPt = $totalForegoingWidth * 5.05;
-            $kopHeightPt     = (4 * 22) + 56;
-            $headerRowPt     = 28;
-            $headerTotalPt   = $headerRowCount * $headerRowPt;
-            $idealFgRowPt    = max(38, min(62, (int) floor(($maxPageHeightPt - $kopHeightPt - $headerTotalPt) / $PER_PAGE)));
+            $headerRowHeights = $this->computeDynamicHeaderRowHeights($grid, $headerRowCount, $colSpanMap, $colWidthsMap, 28.0, 12.5);
+            $headerTotalPt    = array_sum($headerRowHeights);
+            $maxPageHeightPt  = max(800.0, $effectiveTotalW * 5.05);
+            $idealFgRowPt     = max(36, min(62, (int) floor(($maxPageHeightPt - $kopHeightPt - $headerTotalPt) / $PER_PAGE)));
 
-            for ($r = $tableStartRow; $r <= $headerEndRow; $r++) {
-                $sheet->getRowDimension($r)->setRowHeight($headerRowPt);
+            for ($hr = 1; $hr <= $headerRowCount; $hr++) {
+                $sheet->getRowDimension($tableStartRow + $hr - 1)->setRowHeight($headerRowHeights[$hr] ?? 28.0);
             }
             for ($r = $headerEndRow + 1; $r <= $lastRow; $r++) {
                 $sheet->getRowDimension($r)->setRowHeight($idealFgRowPt);
             }
         } else {
-            $totalProdWidth = 0.0;
-
-            for ($col = 2; $col <= $lastColIndex; $col++) {
-                $gridCol = $col - 1;
-                $headerLabel = '';
-                for ($hr = 1; $hr <= $headerRowCount; $hr++) {
-                    if (isset($grid['origins'][$hr][$gridCol])) {
-                        $hCell = $grid['origins'][$hr][$gridCol];
-                        if (($hCell['colspan'] ?? 1) === 1) {
-                            $headerLabel .= ' ' . strtolower(trim($hCell['value'] ?? ''));
-                        }
-                    }
+            if (!$isSameSheetSegment) {
+                for ($col = 2; $col <= $lastColIndex; $col++) {
+                    $colLet = Coordinate::stringFromColumnIndex($col);
+                    $sheet->getColumnDimension($colLet)->setWidth((float)($colWidthsMap[$col] ?? 6.5));
                 }
-                $headerLabel = trim(preg_replace('/\s+/', ' ', $headerLabel));
-
-                if ($gridCol === 1 && ($headerLabel === 'no' || $headerLabel === 'no.')) {
-                    $colWidth = 4.5;
-                } elseif (strpos($headerLabel, 'operator') !== false) {
-                    $colWidth = 10;
-                } elseif (strpos($headerLabel, 'shift') !== false || strpos($headerLabel, 'group') !== false) {
-                    $colWidth = 14;
-                } elseif (strpos($headerLabel, 'mch') !== false || strpos($headerLabel, 'mach') !== false) {
-                    $colWidth = 12;
-                } elseif (strpos($headerLabel, 'model') !== false) {
-                    $colWidth = 22;
-                } elseif (strpos($headerLabel, 'lot') !== false) {
-                    $colWidth = 19;
-                } elseif (strpos($headerLabel, 'date') !== false) {
-                    $colWidth = 14.55;
-                } elseif (strpos($headerLabel, 'day') !== false) {
-                    $colWidth = 7.5;
-                } elseif (strpos($headerLabel, 'checked') !== false) {
-                    $colWidth = 12.0;
-                } elseif (strpos($headerLabel, 'status') !== false) {
-                    $colWidth = 13.5;
-                } elseif (strpos($headerLabel, 'note') !== false) {
-                    $colWidth = 16.0;
-                } elseif (
-                    strpos($headerLabel, 'in') !== false ||
-                    strpos($headerLabel, 'out') !== false ||
-                    strpos($headerLabel, 'ng') !== false ||
-                    strpos($headerLabel, 'std') !== false ||
-                    strpos($headerLabel, 'disp') !== false ||
-                    strpos($headerLabel, 'vacuum') !== false ||
-                    strpos($headerLabel, 'pressure') !== false ||
-                    strpos($headerLabel, 'time') !== false
-                ) {
-                    $colWidth = 6.2;
-                } else {
-                    $colWidth = 5.2;
-                }
-
-                $colLet = Coordinate::stringFromColumnIndex($col);
-                $sheet->getColumnDimension($colLet)->setWidth($colWidth);
-                $totalProdWidth += $colWidth;
             }
 
             $headerRange = "B" . $tableStartRow . ":" . $lastColLetter . $headerEndRow;
@@ -685,15 +937,15 @@ class ExcelGenerator
                     ->setShrinkToFit(true);
             }
 
-            $maxPageHeightPt = $totalProdWidth * 5.05;
-            $kopHeightPt     = (4 * 22) + 56;
-            $headerRowPt     = ($rowsPerEntry > 1 || $headerRowCount >= 3) ? 34 : 28;
-            $headerTotalPt   = $headerRowCount * $headerRowPt;
-            $minDataPt       = ($rowsPerEntry > 1) ? 24 : 38;
-            $idealDataRowPt  = max($minDataPt, min(68, (int) floor(($maxPageHeightPt - $kopHeightPt - $headerTotalPt) / $PER_PAGE)));
+            $baseHeaderPt     = ($rowsPerEntry > 1 || $headerRowCount >= 3) ? 34.0 : 28.0;
+            $headerRowHeights = $this->computeDynamicHeaderRowHeights($grid, $headerRowCount, $colSpanMap, $colWidthsMap, $baseHeaderPt, 12.5);
+            $headerTotalPt    = array_sum($headerRowHeights);
+            $maxPageHeightPt  = max(800.0, $effectiveTotalW * 5.05);
+            $minDataPt        = ($rowsPerEntry > 1) ? 24 : 36;
+            $idealDataRowPt   = max($minDataPt, min(64, (int) floor(($maxPageHeightPt - $kopHeightPt - $headerTotalPt) / $PER_PAGE)));
 
-            for ($r = $tableStartRow; $r <= $headerEndRow; $r++) {
-                $sheet->getRowDimension($r)->setRowHeight($headerRowPt);
+            for ($hr = 1; $hr <= $headerRowCount; $hr++) {
+                $sheet->getRowDimension($tableStartRow + $hr - 1)->setRowHeight($headerRowHeights[$hr] ?? $baseHeaderPt);
             }
             for ($r = $headerEndRow + 1; $r <= $lastRow; $r++) {
                 $sheet->getRowDimension($r)->setRowHeight($idealDataRowPt);
@@ -744,9 +996,595 @@ class ExcelGenerator
                 $sheet->getStyle('B' . $legStartRow . ':' . $lastColLetter . ($legRow - 1))
                     ->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
                 $lastRow = $legRow - 1;
-                $sheet->getPageSetup()->setPrintArea('B1:' . $lastColLetter . $lastRow);
+                if (!$isSameSheetSegment) {
+                    $sheet->getPageSetup()->setPrintArea('B1:' . $lastColLetter . $lastRow);
+                }
             }
         }
+
+        return [
+            'lastRow'      => $lastRow,
+            'lastColIndex' => $lastColIndex,
+            'colWidths'    => $colWidthsMap,
+        ];
+    }
+
+    /**
+     * Pass-1 Inspector untuk same_sheet Multi-Halaman: mengukur jumlah kolom logis dan profil lebar ideal tiap halaman.
+     */
+    private function inspectPageForSameSheet(string $htmlString, array $context): array
+    {
+        $typeProcess = (string)($context['typeProcess'] ?? 'production');
+        $histCatGrp  = StartupHistoryConfig::getCategoryGroup($typeProcess);
+        $histCfg     = StartupHistoryConfig::resolve($context['activeRevRow'] ?? null, $typeProcess);
+        $histMode    = $histCfg['template_mode'] ?? 'default';
+
+        if ($histMode === 'horizontal_custom' && $typeProcess === 'startup') {
+            $typeProcess = 'startup_horizontal';
+        } elseif (StartupHistoryConfig::isVerticalStartupMode($histMode) && $typeProcess === 'startup_horizontal') {
+            $typeProcess = 'startup';
+        }
+
+        $extractResult = $this->extractTableElement(
+            $htmlString,
+            'table1',
+            $typeProcess,
+            (string)($context['namaApprover'] ?? ''),
+            is_array($context['alldata'] ?? null) ? $context['alldata'] : [],
+            (string)($context['process'] ?? '')
+        );
+        if ($extractResult === null) {
+            return ['typeProcess' => $typeProcess, 'logicalCols' => 0, 'widths' => [], 'flexible' => [], 'canMap' => false];
+        }
+
+        $tableElement = $extractResult['table'];
+        $identityCols = (int)$extractResult['identityCols'];
+        $grid         = $this->buildGrid($tableElement);
+        $headerRows   = $this->countHeaderRows($grid);
+
+        if ($typeProcess === 'startup') {
+            $startupColsPerDay = max(1, (int)($tableElement->getAttribute('data-cols-per-day') ?: 0));
+            $isAbc             = false;
+            if (!empty($grid['origins'])) {
+                foreach ($grid['origins'] as $gRow) {
+                    $c1 = $gRow[$identityCols + 1] ?? null;
+                    $c2 = $gRow[$identityCols + 2] ?? null;
+                    $c3 = $gRow[$identityCols + 3] ?? null;
+                    if (
+                        $c1 && $c2 && $c3 &&
+                        trim(strip_tags((string)($c1['value'] ?? ''))) === 'A' &&
+                        trim(strip_tags((string)($c2['value'] ?? ''))) === 'B' &&
+                        trim(strip_tags((string)($c3['value'] ?? ''))) === 'C'
+                    ) {
+                        $isAbc = true;
+                        break;
+                    }
+                }
+            }
+            if ($isAbc && $startupColsPerDay < 3) {
+                $startupColsPerDay = 3;
+            }
+            if ($startupColsPerDay === 1) {
+                $PER_PAGE = 7;
+            } elseif ($startupColsPerDay === 3) {
+                $PER_PAGE = 21;
+            } else {
+                $daysPerPage = min(7, max(1, (int)floor(32 / $startupColsPerDay)));
+                $PER_PAGE    = $daysPerPage * $startupColsPerDay;
+            }
+            $stW      = $this->getStartupColWidths($identityCols, $PER_PAGE);
+            $logCols  = $identityCols + $PER_PAGE;
+            $widths   = [];
+            $flexible = [];
+            for ($lc = 1; $lc <= $logCols; $lc++) {
+                $widths[$lc]   = (float)($stW[$lc + 1] ?? 12.0);
+                $flexible[$lc] = ($lc > $identityCols);
+            }
+            return [
+                'typeProcess' => $typeProcess,
+                'logicalCols' => $logCols,
+                'widths'      => $widths,
+                'flexible'    => $flexible,
+                'canMap'      => true,
+            ];
+        }
+
+        $prof = $this->computeHorizontalColumnProfile($grid, $headerRows, $typeProcess);
+        return [
+            'typeProcess' => $typeProcess,
+            'logicalCols' => count($prof['widths']),
+            'widths'      => $prof['widths'],
+            'flexible'    => $prof['flexible'],
+            'canMap'      => true,
+        ];
+    }
+
+    /**
+     * Hitung profil lebar kolom ideal (1-based logical col) dan sifat fleksibilitas tiap kolom horizontal
+     * agar kolom parameter berteks panjang tidak pernah terjepit dan kolom sistem tetap rapi.
+     */
+    private function computeHorizontalColumnProfile(array $grid, int $headerRowCount, string $typeProcess): array
+    {
+        $totalCols = max(1, (int)($grid['totalCols'] ?? 1));
+        $isFg      = ($typeProcess === 'foregoing');
+        $widths    = [];
+        $flexible  = [];
+
+        for ($gridCol = 1; $gridCol <= $totalCols; $gridCol++) {
+            $headerLabel  = '';
+            $maxHeaderLen = 0;
+            for ($hr = 1; $hr <= $headerRowCount; $hr++) {
+                if (isset($grid['origins'][$hr][$gridCol])) {
+                    $hCell = $grid['origins'][$hr][$gridCol];
+                    if ((int)($hCell['colspan'] ?? 1) === 1) {
+                        $rawVal = trim((string)($hCell['value'] ?? ''));
+                        if ($rawVal !== '') {
+                            $headerLabel .= ' ' . strtolower($rawVal);
+                            $flatLen = mb_strlen(preg_replace('/\s+/', ' ', $rawVal));
+                            if ($flatLen > $maxHeaderLen) {
+                                $maxHeaderLen = $flatLen;
+                            }
+                        }
+                    }
+                }
+            }
+            $headerLabel = trim((string)preg_replace('/\s+/', ' ', $headerLabel));
+
+            // Identifikasi apakah kolom ini adalah kolom sistem standar (identitas tetap) vs kolom parameter/data fleksibel
+            $isNoCol     = ($gridCol === 1 && ($headerLabel === 'no' || $headerLabel === 'no.'));
+            $isSysOp     = (bool)preg_match('/^operator(\s+(start|finish|name))?$/i', $headerLabel);
+            $isSysShift  = (bool)preg_match('/^shift(\s*\/\s*group)?(\s+(start|finish))?$|^group$/i', $headerLabel);
+            $isSysMach   = (bool)preg_match('/^(mch|mach|machine)\.?\s*no\.?$/i', $headerLabel);
+            $isSysModel  = (bool)preg_match('/^model(\s+name)?$/i', $headerLabel);
+            $isSysLot    = (bool)preg_match('/^lot\s*no\.?$/i', $headerLabel);
+            $isSysDate   = (bool)preg_match('/^date(\s*\([^)]*\))?$/i', $headerLabel);
+            $isSysDay    = ($headerLabel === 'day');
+            $isSysTime   = ($headerLabel === 'in' || $headerLabel === 'out' || $headerLabel === 'time' || $headerLabel === 'time in' || $headerLabel === 'time out');
+            $isRightMeta = (
+                strpos($headerLabel, 'checked') !== false ||
+                strpos($headerLabel, 'status') !== false ||
+                strpos($headerLabel, 'note') !== false ||
+                strpos($headerLabel, 'remark') !== false
+            );
+
+            $isFlex = !($isNoCol || $isSysOp || $isSysShift || $isSysMach || $isSysModel || $isSysLot || $isSysDate || $isSysDay || ($isSysTime && $gridCol <= 11));
+
+            if ($isNoCol) {
+                $colWidth = 4.5;
+            } elseif ($isSysOp || strpos($headerLabel, 'operator') !== false) {
+                $colWidth = $isFg ? 12.0 : 10.5;
+            } elseif ($isSysShift || strpos($headerLabel, 'shift') !== false || strpos($headerLabel, 'group') !== false) {
+                $colWidth = $isFg ? 11.7 : 14.0;
+            } elseif ($isSysMach || strpos($headerLabel, 'mch') !== false || strpos($headerLabel, 'mach') !== false) {
+                $colWidth = $isFg ? 11.2 : 12.0;
+            } elseif ($isSysModel || strpos($headerLabel, 'model') !== false) {
+                $colWidth = $isFg ? 15.7 : 22.0;
+            } elseif ($isSysLot || strpos($headerLabel, 'lot') !== false) {
+                $colWidth = $isFg ? 14.0 : 19.0;
+            } elseif ($isSysDate || strpos($headerLabel, 'date') !== false) {
+                $colWidth = $isFg ? 11.1 : 14.55;
+            } elseif ($isSysDay || strpos($headerLabel, 'day') !== false) {
+                $colWidth = 7.5;
+            } elseif (strpos($headerLabel, 'checked') !== false) {
+                $colWidth = 12.0;
+            } elseif (strpos($headerLabel, 'status') !== false) {
+                $colWidth = 13.5;
+            } elseif (strpos($headerLabel, 'note') !== false || strpos($headerLabel, 'remark') !== false) {
+                $colWidth = 16.0;
+            } elseif (strpos($headerLabel, 'sample') !== false) {
+                $colWidth = 8.5;
+            } elseif (strpos($headerLabel, 'pos') !== false) {
+                $colWidth = 6.8;
+            } elseif (strpos($headerLabel, 'judge') !== false || strpos($headerLabel, 'ok/ng') !== false) {
+                $colWidth = $isFg ? 6.2 : 7.0;
+            } elseif (
+                strpos($headerLabel, 'in') !== false ||
+                strpos($headerLabel, 'out') !== false ||
+                strpos($headerLabel, 'ng') !== false ||
+                strpos($headerLabel, 'std') !== false ||
+                strpos($headerLabel, 'disp') !== false ||
+                strpos($headerLabel, 'vacuum') !== false ||
+                strpos($headerLabel, 'pressure') !== false ||
+                strpos($headerLabel, 'time') !== false
+            ) {
+                $colWidth = ($totalCols <= 15 && $maxHeaderLen > 12) ? min(18.0, max(6.5, ceil($maxHeaderLen * 0.38))) : 6.4;
+            } else {
+                if ($totalCols <= 15) {
+                    $colWidth = min(30.0, max(7.5, ceil($maxHeaderLen * 0.42)));
+                } elseif ($totalCols <= 22) {
+                    $colWidth = min(18.0, max(6.2, ceil($maxHeaderLen * 0.28)));
+                } else {
+                    $colWidth = min(13.0, max($isFg ? 6.5 : 5.8, ceil($maxHeaderLen * 0.22)));
+                }
+            }
+
+            if ($isRightMeta) {
+                $isFlex = true;
+            }
+
+            $widths[$gridCol]   = (float)$colWidth;
+            $flexible[$gridCol] = $isFlex;
+        }
+
+        return [
+            'widths'     => $widths,
+            'flexible'   => $flexible,
+            'totalWidth' => array_sum($widths),
+        ];
+    }
+
+    /**
+     * Rentangkan lebar kolom sheet mandiri / separate_sheet yang jumlah kolomnya sedikit agar memenuhi A4 Landscape edge-to-edge.
+     */
+    private function scaleStandaloneColWidths(array $widths, array $flexible, float $minTargetWidth = 182.0): array
+    {
+        $curTotal = array_sum($widths);
+        if ($curTotal <= 0.0 || $curTotal >= $minTargetWidth) {
+            return $widths;
+        }
+
+        $slack   = $minTargetWidth - $curTotal;
+        $weights = [];
+        $sumW    = 0.0;
+        foreach ($widths as $idx => $w) {
+            if ($idx === 1 && $w <= 5.5) {
+                $sw = 0.0;
+            } elseif (!empty($flexible[$idx])) {
+                $sw = 1.6 * max(8.0, (float)$w);
+            } else {
+                $sw = 0.25 * (float)$w;
+            }
+            $weights[$idx] = $sw;
+            $sumW += $sw;
+        }
+        if ($sumW <= 0.0) {
+            foreach ($widths as $idx => $w) {
+                $weights[$idx] = (float)$w;
+                $sumW += (float)$w;
+            }
+        }
+
+        $out = [];
+        foreach ($widths as $idx => $w) {
+            $add       = ($sumW > 0.0) ? ($slack * ($weights[$idx] / $sumW)) : 0.0;
+            $maxCap    = ($idx === 1 && $w <= 5.5) ? (float)$w : ((float)$w * 2.4);
+            $out[$idx] = round(min($maxCap, (float)$w + $add), 2);
+        }
+        return $out;
+    }
+
+    /**
+     * Dynamic Programming optimal: memetakan L kolom logis halaman sempit ke M kolom fisik sheet (B..maxCol)
+     * tanpa celah dan tanpa tumpang tindih, sehingga Halaman 2+ pada mode 1 Sheet (same_sheet) 100% Fit-to-Page!
+     */
+    private function buildProportionalColSpanMap(array $idealWidths, array $flexible, array $physSheetWidths): array
+    {
+        $L = count($idealWidths);
+        $M = count($physSheetWidths);
+        if ($L <= 0 || $M <= $L) {
+            $simple = [];
+            for ($j = 1; $j <= $L; $j++) {
+                $simple[$j] = ['start' => $j + 1, 'end' => $j + 1];
+            }
+            return $simple;
+        }
+
+        // Susun ulang array fisik 1..M (Excel col 2..M+1) dan prefix sum lebarnya
+        $phys = [];
+        $pref = [0 => 0.0];
+        for ($k = 1; $k <= $M; $k++) {
+            $w        = max(1.0, (float)($physSheetWidths[$k + 1] ?? 8.0));
+            $phys[$k] = $w;
+            $pref[$k] = $pref[$k - 1] + $w;
+        }
+        $totalPhys  = $pref[$M];
+        $totalIdeal = max(1.0, array_sum($idealWidths));
+
+        // Hitung target lebar fisik tiap kolom logis (kolom parameter fleksibel menyerap ruang ekstra agar kolom identitas tetap sejajar)
+        $targetW = [];
+        if ($totalPhys > $totalIdeal) {
+            $slack = $totalPhys - $totalIdeal;
+            $swArr = [];
+            $sumSw = 0.0;
+            for ($j = 1; $j <= $L; $j++) {
+                $iw = (float)($idealWidths[$j] ?? 8.0);
+                if ($j === 1 && $iw <= 5.5) {
+                    $sw = 0.0;
+                } elseif (!empty($flexible[$j])) {
+                    $sw = 1.6 * max(8.0, $iw);
+                } else {
+                    $sw = 0.15 * $iw;
+                }
+                $swArr[$j] = $sw;
+                $sumSw += $sw;
+            }
+            if ($sumSw <= 0.0) {
+                for ($j = 1; $j <= $L; $j++) {
+                    $swArr[$j] = (float)($idealWidths[$j] ?? 8.0);
+                    $sumSw += $swArr[$j];
+                }
+            }
+            for ($j = 1; $j <= $L; $j++) {
+                $iw          = (float)($idealWidths[$j] ?? 8.0);
+                $targetW[$j] = $iw + $slack * ($swArr[$j] / $sumSw);
+            }
+        } else {
+            $ratio = $totalPhys / $totalIdeal;
+            for ($j = 1; $j <= $L; $j++) {
+                $targetW[$j] = (float)($idealWidths[$j] ?? 8.0) * $ratio;
+            }
+        }
+
+        // DP: dp[j][k] = biaya minimum untuk memetakan kolom logis 1..j ke kolom fisik 1..k
+        $INF  = 1e15;
+        $dp   = [];
+        $prev = [];
+        for ($j = 0; $j <= $L; $j++) {
+            $dp[$j]   = array_fill(0, $M + 1, $INF);
+            $prev[$j] = array_fill(0, $M + 1, 0);
+        }
+        $dp[0][0] = 0.0;
+
+        for ($j = 1; $j <= $L; $j++) {
+            $minK = $j;
+            $maxK = $M - ($L - $j);
+            $tW   = max(4.0, (float)$targetW[$j]);
+            $iw   = (float)($idealWidths[$j] ?? 8.0);
+            $isNo = ($j === 1 && $iw <= 5.5);
+            $isId = empty($flexible[$j]);
+
+            for ($k = $minK; $k <= $maxK; $k++) {
+                $pStart = ($j === 1) ? 0 : ($j - 1);
+                $pEnd   = ($j === 1) ? 0 : ($k - 1);
+                for ($p = $pStart; $p <= $pEnd; $p++) {
+                    if ($dp[$j - 1][$p] >= $INF) {
+                        continue;
+                    }
+                    $actualW   = $pref[$k] - $pref[$p];
+                    $diffRatio = ($actualW - $tW) / $tW;
+                    $cost      = $dp[$j - 1][$p] + ($diffRatio * $diffRatio);
+
+                    // Jaga kolom "No." tetap ramping 1 kolom fisik jika memungkinkan
+                    if ($isNo && ($k - $p) > 1) {
+                        $cost += 4.0;
+                    }
+                    // Bonus kecil agar kolom identitas (No..Date/Time) sejajar 1-to-1 dengan halaman utama bila lebarnya cocok
+                    if ($isId && $k === $j && $p === ($j - 1)) {
+                        $relDiff = abs($phys[$k] - $iw) / max(4.0, $iw);
+                        if ($relDiff <= 0.30) {
+                            $cost -= 0.08;
+                        }
+                    }
+
+                    if ($cost < $dp[$j][$k]) {
+                        $dp[$j][$k]   = $cost;
+                        $prev[$j][$k] = $p;
+                    }
+                }
+            }
+        }
+
+        // Backtrack menjadi peta [logicalCol => ['start' => excelStart, 'end' => excelEnd]]
+        $map  = [];
+        $curK = $M;
+        for ($j = $L; $j >= 1; $j--) {
+            $p       = (int)$prev[$j][$curK];
+            $map[$j] = [
+                'start' => $p + 2,     // +1 offset 1-based, +1 karena kolom A adalah margin
+                'end'   => $curK + 1,
+            ];
+            $curK = $p;
+        }
+        ksort($map);
+        return $map;
+    }
+
+    /**
+     * Hitung pembagian blok Kiri / Tengah / Kanan Kop Surat berdasarkan LEBAR FISIK AKTUAL kolom Excel
+     * sehingga judul dokumen di tengah selalu lega dan tidak pernah terjepit ke 1 kolom.
+     */
+    private function computeHorizontalKopBounds(int $lastColIdx, array $sheetColWidths): array
+    {
+        $totalW = 0.0;
+        for ($c = 2; $c <= $lastColIdx; $c++) {
+            $totalW += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+        }
+
+        $numCols = max(1, $lastColIdx - 1);
+        if ($numCols <= 2) {
+            $leftEnd    = 2;
+            $midStart   = min($lastColIdx, 2);
+            $midEnd     = min($lastColIdx, 2);
+            $rightStart = $lastColIdx;
+        } elseif ($numCols === 3) {
+            $leftEnd    = 2;
+            $midStart   = 3;
+            $midEnd     = 3;
+            $rightStart = 4;
+        } else {
+            // Blok Kiri: ~24–33% total lebar (target min 42 unit agar PT. FOXCONN muat rapi)
+            $targetLeftW = min(max(42.0, $totalW * 0.24), $totalW * 0.34);
+            $leftEnd     = 2;
+            $bestLeftDif = PHP_FLOAT_MAX;
+            $accLeft     = 0.0;
+            $maxLeftCol  = max(2, $lastColIdx - 3);
+            for ($c = 2; $c <= $maxLeftCol; $c++) {
+                $accLeft += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+                $dif = abs($accLeft - $targetLeftW);
+                if ($accLeft > $totalW * 0.38 && $c > 2) {
+                    break;
+                }
+                if ($dif < $bestLeftDif) {
+                    $bestLeftDif = $dif;
+                    $leftEnd     = $c;
+                }
+            }
+
+            // Blok Kanan: ~20–29% total lebar (target min 36 unit, prefer >= 2 kolom untuk Label | Nilai)
+            $targetRightW = min(max(36.0, $totalW * 0.22), $totalW * 0.30);
+            $rightStart   = $lastColIdx;
+            $bestRightDif = PHP_FLOAT_MAX;
+            $accRight     = 0.0;
+            $minRightCol  = $leftEnd + 2; // sisakan minimal 1 kolom untuk Tengah
+            $preferTwoCol = ($lastColIdx - $minRightCol >= 1);
+
+            for ($c = $lastColIdx; $c >= $minRightCol; $c--) {
+                $accRight += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+                $colCnt = $lastColIdx - $c + 1;
+                if ($accRight > $totalW * 0.36 && $colCnt > 2) {
+                    break;
+                }
+                $dif = abs($accRight - $targetRightW);
+                // Beri sedikit penalti jika hanya 1 kolom padahal ruang untuk 2 kolom tersedia dan Tengah masih >= 34%
+                $remCenterW = $totalW - $accRight;
+                for ($lc = 2; $lc <= $leftEnd; $lc++) {
+                    $remCenterW -= max(1.0, (float)($sheetColWidths[$lc] ?? 8.0));
+                }
+                if ($preferTwoCol && $colCnt === 1 && $remCenterW >= $totalW * 0.32) {
+                    $dif += 18.0;
+                }
+                if ($remCenterW < $totalW * 0.26 && $colCnt > 1) {
+                    continue;
+                }
+                if ($dif < $bestRightDif) {
+                    $bestRightDif = $dif;
+                    $rightStart   = $c;
+                }
+            }
+
+            if ($rightStart <= $leftEnd + 1) {
+                $leftEnd    = max(2, (int)floor(($lastColIdx + 2) / 3));
+                $rightStart = min($lastColIdx, max($leftEnd + 2, (int)ceil((2 * $lastColIdx + 2) / 3)));
+            }
+
+            $midStart = $leftEnd + 1;
+            $midEnd   = max($midStart, $rightStart - 1);
+        }
+
+        // Hitung lebar aktual 3 zona
+        $leftW = 0.0;
+        for ($c = 2; $c <= $leftEnd; $c++) {
+            $leftW += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+        }
+        $midW = 0.0;
+        for ($c = $midStart; $c <= $midEnd; $c++) {
+            $midW += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+        }
+        $rightW = 0.0;
+        for ($c = $rightStart; $c <= $lastColIdx; $c++) {
+            $rightW += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+        }
+
+        // Pembagian Label vs Nilai di blok kanan (~38–42% Label di kiri, ~58–62% Nilai di kanan)
+        $lblEnd   = $rightStart;
+        $valStart = $rightStart;
+        if ($rightStart < $lastColIdx) {
+            $targetLblW = $rightW * 0.40;
+            $bestLblDif = PHP_FLOAT_MAX;
+            $accLblW    = 0.0;
+            for ($c = $rightStart; $c < $lastColIdx; $c++) {
+                $accLblW += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+                if ($c > $rightStart && $accLblW > ($rightW * 0.54)) {
+                    break;
+                }
+                $dif = abs($accLblW - $targetLblW);
+                if ($dif < $bestLblDif) {
+                    $bestLblDif = $dif;
+                    $lblEnd     = $c;
+                }
+            }
+            $valStart = min($lastColIdx, $lblEnd + 1);
+        }
+
+        return [
+            'leftEndIdx'    => $leftEnd,
+            'midStartIdx'   => $midStart,
+            'midEndIdx'     => $midEnd,
+            'rightStartIdx' => $rightStart,
+            'lblEndIdx'     => $lblEnd,
+            'valStartIdx'   => $valStart,
+            'leftW'         => $leftW,
+            'midW'          => $midW,
+            'rightW'        => $rightW,
+        ];
+    }
+
+    /**
+     * Hitung tinggi dinamis tiap baris header tabel agar label parameter yang panjang tidak pernah terpotong atas/bawah.
+     */
+    private function computeDynamicHeaderRowHeights(
+        array $grid,
+        int $headerRowCount,
+        ?array $colSpanMap,
+        array $sheetColWidths,
+        float $baseHeaderPt = 28.0,
+        float $fontSize = 12.5
+    ): array {
+        $origins = $grid['origins'] ?? [];
+        $totCols = max(1, (int)($grid['totalCols'] ?? 1));
+        $heights = [];
+        for ($r = 1; $r <= $headerRowCount; $r++) {
+            $heights[$r] = $baseHeaderPt;
+        }
+
+        $linePt       = max(14.0, $fontSize * 1.32);
+        $padPt        = 10.0;
+        $charsPerUnit = ($fontSize >= 13.0) ? 0.68 : 0.76;
+
+        // Pass 1: header rowspan === 1
+        for ($r = 1; $r <= $headerRowCount; $r++) {
+            if (empty($origins[$r])) continue;
+            foreach ($origins[$r] as $c => $cell) {
+                $rs = max(1, min((int)($cell['rowspan'] ?? 1), $headerRowCount - $r + 1));
+                if ($rs !== 1) continue;
+                $cs = max(1, min((int)($cell['colspan'] ?? 1), $totCols - $c + 1));
+                $sC = ($colSpanMap !== null && isset($colSpanMap[$c]['start'])) ? (int)$colSpanMap[$c]['start'] : ($c + 1);
+                $eL = min($totCols, $c + $cs - 1);
+                $eC = ($colSpanMap !== null && isset($colSpanMap[$eL]['end'])) ? (int)$colSpanMap[$eL]['end'] : ($eL + 1);
+
+                $wSum = 0.0;
+                for ($ec = $sC; $ec <= $eC; $ec++) {
+                    $wSum += max(1.0, (float)($sheetColWidths[$ec] ?? 6.5));
+                }
+                $lines  = $this->countWrappedLines((string)($cell['value'] ?? ''), $wSum, $charsPerUnit);
+                $needed = min(84.0, ceil($lines * $linePt + $padPt));
+                if ($needed > $heights[$r]) {
+                    $heights[$r] = $needed;
+                }
+            }
+        }
+
+        // Pass 2: header rowspan > 1
+        for ($r = 1; $r <= $headerRowCount; $r++) {
+            if (empty($origins[$r])) continue;
+            foreach ($origins[$r] as $c => $cell) {
+                $rs = max(1, min((int)($cell['rowspan'] ?? 1), $headerRowCount - $r + 1));
+                if ($rs <= 1) continue;
+                $cs = max(1, min((int)($cell['colspan'] ?? 1), $totCols - $c + 1));
+                $sC = ($colSpanMap !== null && isset($colSpanMap[$c]['start'])) ? (int)$colSpanMap[$c]['start'] : ($c + 1);
+                $eL = min($totCols, $c + $cs - 1);
+                $eC = ($colSpanMap !== null && isset($colSpanMap[$eL]['end'])) ? (int)$colSpanMap[$eL]['end'] : ($eL + 1);
+
+                $wSum = 0.0;
+                for ($ec = $sC; $ec <= $eC; $ec++) {
+                    $wSum += max(1.0, (float)($sheetColWidths[$ec] ?? 6.5));
+                }
+                $lines       = $this->countWrappedLines((string)($cell['value'] ?? ''), $wSum, $charsPerUnit);
+                $neededTotal = min($rs * 78.0, ceil($lines * $linePt + $padPt));
+                $curTotal    = 0.0;
+                for ($rr = $r; $rr < $r + $rs; $rr++) {
+                    $curTotal += $heights[$rr];
+                }
+                if ($neededTotal > $curTotal) {
+                    $addEach = ceil(($neededTotal - $curTotal) / $rs);
+                    for ($rr = $r; $rr < $r + $rs; $rr++) {
+                        $heights[$rr] = min(84.0, $heights[$rr] + $addEach);
+                    }
+                }
+            }
+        }
+
+        return $heights;
     }
 
     private function getStartupColWidths(int $identityCols, int $PER_PAGE): array
@@ -1381,80 +2219,136 @@ class ExcelGenerator
         int $identityCols,
         int $PER_PAGE,
         $weeklyInfo = null,
-        array $kopData = []
-    ) {
-        $r1 = $startRow;
-        $r2 = $startRow + 1;
-        $r3 = $startRow + 2;
-        $r4 = $startRow + 3;
-        $r5 = $startRow + 4;
+        array $kopData = [],
+        ?array $pageMeta = null,
+        array $sheetColWidths = [],
+        ?int $overrideLastColIndex = null
+    ): array {
+        $hasPageRow = is_array($pageMeta) && (int)($pageMeta['pageTotal'] ?? 0) > 1 && (int)($pageMeta['pageNumber'] ?? 0) >= 1;
+        $rTop       = $startRow;
+        $rDoc       = $hasPageRow ? ($startRow + 1) : $startRow;
+        $rRev       = $rDoc + 1;
+        $rEff       = $rDoc + 2;
+        $rChk       = $rDoc + 3;
+        $rBot       = $rDoc + 4;
+        $kopRowCnt  = $hasPageRow ? 6 : 5;
 
-        $kopEndColIndex = max(5, $identityCols + 1);
+        $chunkEndCol = ($overrideLastColIndex !== null && $overrideLastColIndex >= 2)
+            ? $overrideLastColIndex
+            : ($identityCols + 1 + $targetDataCols);
+
+        // Gunakan kalkulasi berbasis LEBAR FISIK AKTUAL kolom Excel agar Kop Surat selalu seimbang & judul tengah tidak terjepit
+        $bounds = !empty($sheetColWidths)
+            ? $this->computeHorizontalKopBounds($chunkEndCol, $sheetColWidths)
+            : null;
+
+        if ($bounds !== null && $typeProcess !== 'startup') {
+            $kopEndColIndex = (int)$bounds['leftEndIdx'];
+            $chunkStartCol  = (int)$bounds['midStartIdx'];
+            $docStartCol    = (int)$bounds['rightStartIdx'];
+            $forcedLblEnd   = (int)$bounds['lblEndIdx'];
+            $leftW          = (float)$bounds['leftW'];
+            $midW           = (float)$bounds['midW'];
+        } else {
+            $kopEndColIndex = max(5, $identityCols + 1);
+            $chunkStartCol  = $kopEndColIndex + 1;
+            $docStartCol    = max($chunkStartCol + 1, $chunkEndCol - 5);
+            $forcedLblEnd   = null;
+            $leftW          = 46.0;
+            $midW           = 70.0;
+        }
+
         $lastIdentityLetter = Coordinate::stringFromColumnIndex($kopEndColIndex);
-        $kopFontSize = 13.5;
+        $kopFontSize        = ($leftW >= 46.0) ? 13.0 : (($leftW >= 36.0) ? 11.5 : 10.5);
 
         $ptText = !empty($kopData['company_text'])
             ? (string)$kopData['company_text']
             : ("PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk);
-        $sheet->setCellValue("B" . $r1, $ptText);
-        $sheet->mergeCells("B" . $r1 . ":" . $lastIdentityLetter . $r4);
-        $sheet->getStyle("B" . $r1)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getStyle("B" . $r1)->getFont()->setBold(true)->setSize($kopFontSize);
+        $sheet->setCellValue("B" . $rTop, $ptText);
+        $sheet->mergeCells("B" . $rTop . ":" . $lastIdentityLetter . $rChk);
+        $sheet->getStyle("B" . $rTop)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER)->setIndent(1);
+        $sheet->getStyle("B" . $rTop)->getFont()->setBold(true)->setSize($kopFontSize);
 
         $leftBotLines = array_key_exists('left_bottom_lines', $kopData)
             ? (array)$kopData['left_bottom_lines']
             : ["MACHINE No : " . $machNo];
         $leftBotText = implode("\n", $leftBotLines);
-        $sheet->setCellValue("B" . $r5, $leftBotText);
-        $sheet->mergeCells("B" . $r5 . ":" . $lastIdentityLetter . $r5);
-        $sheet->getStyle("B" . $r5)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getStyle("B" . $r5)->getFont()->setBold(true)->setSize(count($leftBotLines) > 1 ? 12 : $kopFontSize);
-        $sheet->getStyle("B" . $r1 . ":" . $lastIdentityLetter . $r5)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->setCellValue("B" . $rBot, $leftBotText);
+        $sheet->mergeCells("B" . $rBot . ":" . $lastIdentityLetter . $rBot);
+        $sheet->getStyle("B" . $rBot)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER)->setIndent(1);
+        $sheet->getStyle("B" . $rBot)->getFont()->setBold(true)->setSize(count($leftBotLines) > 1 ? min(12.0, $kopFontSize) : $kopFontSize);
+        $sheet->getStyle("B" . $rTop . ":" . $lastIdentityLetter . $rBot)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
 
         if ($typeProcess === 'startup') {
             $totalPages = max(1, (int) ceil($targetDataCols / $PER_PAGE));
             for ($p = 0; $p < $totalPages; $p++) {
-                $chunkStartCol = ($kopEndColIndex + 1) + ($p * $PER_PAGE);
-                $chunkEndCol = $chunkStartCol + $PER_PAGE - 1;
-                $docStartCol = $chunkEndCol - 2;
+                $cStartCol = ($kopEndColIndex + 1) + ($p * $PER_PAGE);
+                $cEndCol   = $cStartCol + $PER_PAGE - 1;
+                $dStartCol = $cEndCol - 2;
 
                 $this->drawCenterAndRightKopSurat(
-                    $sheet, $r1, $r2, $r3, $r4,
-                    $chunkStartCol, $chunkEndCol, $docStartCol,
+                    $sheet, $rTop, $rDoc, $rRev, $rEff, $rChk,
+                    $cStartCol, $cEndCol, $dStartCol,
                     $namaProduk, $judulProses, $noDok, $tglBerlaku,
-                    $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5, $kopData
+                    $namaApprover, $revisi, $typeProcess, $weeklyInfo, $rBot, $kopData,
+                    $pageMeta, $sheetColWidths, null
                 );
             }
         } else {
-            $chunkStartCol = $kopEndColIndex + 1;
-            $chunkEndCol = $identityCols + 1 + $targetDataCols;
-            $docStartCol = max($chunkStartCol + 1, $chunkEndCol - 5);
             $this->drawCenterAndRightKopSurat(
-                $sheet, $r1, $r2, $r3, $r4,
+                $sheet, $rTop, $rDoc, $rRev, $rEff, $rChk,
                 $chunkStartCol, $chunkEndCol, $docStartCol,
                 $namaProduk, $judulProses, $noDok, $tglBerlaku,
-                $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5, $kopData
+                $namaApprover, $revisi, $typeProcess, $weeklyInfo, $rBot, $kopData,
+                $pageMeta, $sheetColWidths, $forcedLblEnd
             );
         }
 
+        // Hitung tinggi baris Kop secara dinamis agar teks PT. FOXCONN & Judul Tengah tidak pernah terpotong
+        $titleVal      = !empty($kopData['title']) ? (string)$kopData['title'] : $judulProses;
+        $subVal        = array_key_exists('subtitle', $kopData) ? (string)$kopData['subtitle'] : ('(' . $namaProduk . ')');
+        $centerText    = ($subVal !== '') ? ($titleVal . "\n" . $subVal) : $titleVal;
+        $titleFontSize = ($midW >= 78.0) ? 17.5 : (($midW >= 58.0) ? 15.5 : (($midW >= 42.0) ? 14.0 : 12.5));
+
+        $topRowCount   = $rChk - $rTop + 1; // 4 (normal) atau 5 (dengan Halaman)
+        $leftLines     = $this->countWrappedLines($ptText, max(18.0, $leftW - 2.0), ($kopFontSize >= 12.5) ? 0.68 : 0.78);
+        $centerLines   = $this->countWrappedLines($centerText, max(20.0, $midW - 2.0), ($titleFontSize >= 16.0) ? 0.54 : (($titleFontSize >= 14.0) ? 0.62 : 0.72));
+        $neededLeftPt  = $leftLines * ($kopFontSize * 1.38) + 12.0;
+        $neededMidPt   = $centerLines * ($titleFontSize * 1.38) + 14.0;
+        $baseTopRowH   = max(22.0, min(32.0, ceil(max($neededLeftPt, $neededMidPt) / max(1, $topRowCount))));
+
         $rightExtraCnt = count($kopData['right_extra_fields'] ?? []);
-        for ($r = $r1; $r <= $r4; $r++) {
-            $hRow = ($r === $r3 && $rightExtraCnt > 0) ? max(22, ($rightExtraCnt + 1) * 18) : 22;
+        $kopHeightPt   = 0.0;
+        for ($r = $rTop; $r <= $rChk; $r++) {
+            $hRow = ($r === $rEff && $rightExtraCnt > 0)
+                ? max($baseTopRowH, ($rightExtraCnt + 1) * 18.0)
+                : $baseTopRowH;
             $sheet->getRowDimension($r)->setRowHeight($hRow);
+            $kopHeightPt += $hRow;
         }
-        $r5MaxLines = max(count($leftBotLines), count($kopData['center_bottom_lines'] ?? []), 1);
-        $sheet->getRowDimension($r5)->setRowHeight(max(56, $r5MaxLines * 22 + 12));
+        $rBotMaxLines = max(count($leftBotLines), count($kopData['center_bottom_lines'] ?? []), 1);
+        $rBotH        = max(56.0, $rBotMaxLines * 22.0 + 12.0);
+        $sheet->getRowDimension($rBot)->setRowHeight($rBotH);
+        $kopHeightPt += $rBotH;
+
+        return [
+            'kopRowCount' => $kopRowCnt,
+            'kopHeightPt' => $kopHeightPt,
+        ];
     }
 
     private function drawCenterAndRightKopSurat(
-        $sheet, $r1, $r2, $r3, $r4,
+        $sheet, $rTop, $rDoc, $rRev, $rEff, $rChk,
         $chunkStartCol, $chunkEndCol, $docStartCol,
         $namaProduk, $judulProses, $noDok, $tglBerlaku,
         $namaApprover, $revisi, $typeProcess,
-        $weeklyInfo = null, $r5 = null, array $kopData = []
+        $weeklyInfo = null, $rBot = null, array $kopData = [],
+        ?array $pageMeta = null, array $sheetColWidths = [], ?int $forcedLblEndCol = null
     ) {
         $docStartLetter = Coordinate::stringFromColumnIndex($docStartCol);
         $docEndLetter   = Coordinate::stringFromColumnIndex($chunkEndCol);
+        $hasPageRow     = ($rDoc > $rTop) && is_array($pageMeta) && (int)($pageMeta['pageTotal'] ?? 0) > 1 && (int)($pageMeta['pageNumber'] ?? 0) >= 1;
+        $pageValStr     = $hasPageRow ? ((int)$pageMeta['pageNumber'] . ' dari ' . (int)$pageMeta['pageTotal']) : '';
 
         $docNoClean = $noDok;
         $revisiClean = ($revisi !== '' && $revisi !== null) ? str_pad((string)$revisi, 2, '0', STR_PAD_LEFT) : '00';
@@ -1467,62 +2361,110 @@ class ExcelGenerator
             }
         }
 
-        $lastKopRow = ($r5 !== null) ? $r5 : ($r4 + 1);
+        $lastKopRow = ($rBot !== null) ? $rBot : ($rChk + 1);
 
-        $titleVal   = !empty($kopData['title']) ? (string)$kopData['title'] : $judulProses;
-        $subVal     = array_key_exists('subtitle', $kopData) ? (string)$kopData['subtitle'] : ('(' . $namaProduk . ')');
-        $centerText = ($subVal !== '') ? ($titleVal . "\n" . $subVal) : $titleVal;
+        $titleVal       = !empty($kopData['title']) ? (string)$kopData['title'] : $judulProses;
+        $subVal         = array_key_exists('subtitle', $kopData) ? (string)$kopData['subtitle'] : ('(' . $namaProduk . ')');
+        $centerText     = ($subVal !== '') ? ($titleVal . "\n" . $subVal) : $titleVal;
         $centerBotLines = (array)($kopData['center_bottom_lines'] ?? []);
         $rightExtras    = (array)($kopData['right_extra_fields'] ?? []);
 
-        $r3LblText = "Berlaku";
-        $r3ValText = ": " . $tglBerlaku;
+        // Hitung lebar aktual zona Tengah & Kanan untuk kalibrasi font Kop
+        $midEndColIdx = max($chunkStartCol, $docStartCol - 1);
+        $midW         = 0.0;
+        $rightW       = 0.0;
+        if (!empty($sheetColWidths)) {
+            for ($c = $chunkStartCol; $c <= $midEndColIdx; $c++) {
+                $midW += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+            }
+            for ($c = $docStartCol; $c <= $chunkEndCol; $c++) {
+                $rightW += max(1.0, (float)($sheetColWidths[$c] ?? 8.0));
+            }
+        } else {
+            $midW   = 80.0;
+            $rightW = 45.0;
+        }
+        $titleFontSize = ($midW >= 78.0) ? 17.5 : (($midW >= 58.0) ? 15.5 : (($midW >= 42.0) ? 14.0 : 12.5));
+        $metaFontSize  = ($rightW >= 38.0) ? 12.0 : 10.5;
+
+        $rEffLblText = "Berlaku";
+        $rEffValText = ": " . $tglBerlaku;
         foreach ($rightExtras as $reItem) {
-            $r3LblText .= "\n" . (string)($reItem['label'] ?? 'Info');
-            $r3ValText .= "\n: " . (string)($reItem['value'] ?? '-');
+            $rEffLblText .= "\n" . (string)($reItem['label'] ?? 'Info');
+            $rEffValText .= "\n: " . (string)($reItem['value'] ?? '-');
         }
 
+        // Helper tulis 1 baris metadata (Label | : Nilai) dengan perlindungan jika blok kanan cuma 1 kolom
+        $spanCols = max(1, $chunkEndCol - $docStartCol + 1);
+        if ($forcedLblEndCol !== null && $forcedLblEndCol >= $docStartCol && $forcedLblEndCol < $chunkEndCol) {
+            $lblEndCol = $forcedLblEndCol;
+        } elseif ($spanCols === 1) {
+            $lblEndCol = $docStartCol;
+        } elseif ($typeProcess === 'startup') {
+            $labelCols = ($spanCols >= 4) ? (int) floor($spanCols / 2) : 1;
+            $lblEndCol = min($chunkEndCol - 1, $docStartCol + $labelCols - 1);
+        } else {
+            $labelCols = ($spanCols >= 4) ? 2 : 1;
+            $lblEndCol = min($chunkEndCol - 1, $docStartCol + $labelCols - 1);
+        }
+        $valStartCol       = ($spanCols > 1) ? min($chunkEndCol, $lblEndCol + 1) : $docStartCol;
+        $docLabelEndLetter = Coordinate::stringFromColumnIndex($lblEndCol);
+        $docMidLetter      = Coordinate::stringFromColumnIndex($valStartCol);
+
+        $writeMetaRow = static function ($rowIdx, string $lbl, string $val, bool $wrap = false) use (
+            $sheet, $spanCols, $docStartCol, $lblEndCol, $valStartCol, $chunkEndCol,
+            $docStartLetter, $docLabelEndLetter, $docMidLetter, $docEndLetter
+        ) {
+            if ($spanCols === 1) {
+                $combined = trim($lbl) . ' ' . trim($val);
+                $sheet->setCellValue($docStartLetter . $rowIdx, $combined);
+                $sheet->getStyle($docStartLetter . $rowIdx)->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setWrapText($wrap)
+                    ->setShrinkToFit(!$wrap);
+                return;
+            }
+            $sheet->setCellValue($docStartLetter . $rowIdx, $lbl);
+            if ($lblEndCol > $docStartCol) {
+                $sheet->mergeCells($docStartLetter . $rowIdx . ":" . $docLabelEndLetter . $rowIdx);
+            }
+            $sheet->setCellValue($docMidLetter . $rowIdx, $val);
+            if ($chunkEndCol > $valStartCol) {
+                $sheet->mergeCells($docMidLetter . $rowIdx . ":" . $docEndLetter . $rowIdx);
+            }
+            $sheet->getStyle($docStartLetter . $rowIdx . ":" . $docEndLetter . $rowIdx)->getAlignment()
+                ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                ->setVertical(Alignment::VERTICAL_CENTER)
+                ->setWrapText($wrap)
+                ->setShrinkToFit(!$wrap);
+        };
+
         if ($typeProcess === 'startup') {
-            $spanCols          = $chunkEndCol - $docStartCol + 1;
-            $labelCols         = ($spanCols >= 4) ? (int) floor($spanCols / 2) : 1;
-            $docLabelEndLetter = Coordinate::stringFromColumnIndex($docStartCol + $labelCols - 1);
-            $docMidLetter      = Coordinate::stringFromColumnIndex($docStartCol + $labelCols);
+            if ($hasPageRow) {
+                $writeMetaRow($rTop, "Halaman", ": " . $pageValStr, false);
+            }
+            $writeMetaRow($rDoc, "Doc No.", ": " . $docNoClean, false);
+            $writeMetaRow($rRev, "Revisi", ": " . $revisiClean, false);
+            $writeMetaRow($rEff, $rEffLblText, $rEffValText, !empty($rightExtras));
 
-            $sheet->setCellValue($docStartLetter . $r1, "Doc No.");
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $r1 . ":" . $docLabelEndLetter . $r1);
+            if ($spanCols === 1) {
+                $sheet->setCellValue($docStartLetter . $rChk, "QC / Production");
+            } else {
+                $sheet->setCellValue($docStartLetter . $rChk, "QC");
+                if ($lblEndCol > $docStartCol) {
+                    $sheet->mergeCells($docStartLetter . $rChk . ":" . $docLabelEndLetter . $rChk);
+                }
+                $sheet->setCellValue($docMidLetter . $rChk, "Production");
+                if ($chunkEndCol > $valStartCol) {
+                    $sheet->mergeCells($docMidLetter . $rChk . ":" . $docEndLetter . $rChk);
+                }
             }
-            $sheet->setCellValue($docMidLetter . $r1, ": " . $docNoClean);
-            $sheet->mergeCells($docMidLetter . $r1 . ":" . $docEndLetter . $r1);
-
-            $sheet->setCellValue($docStartLetter . $r2, "Revisi");
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $r2 . ":" . $docLabelEndLetter . $r2);
-            }
-            $sheet->setCellValue($docMidLetter . $r2, ": " . $revisiClean);
-            $sheet->mergeCells($docMidLetter . $r2 . ":" . $docEndLetter . $r2);
-
-            $sheet->setCellValue($docStartLetter . $r3, $r3LblText);
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $r3 . ":" . $docLabelEndLetter . $r3);
-            }
-            $sheet->setCellValue($docMidLetter . $r3, $r3ValText);
-            $sheet->mergeCells($docMidLetter . $r3 . ":" . $docEndLetter . $r3);
-            if (!empty($rightExtras)) {
-                $sheet->getStyle($docStartLetter . $r3 . ":" . $docEndLetter . $r3)->getAlignment()->setWrapText(true);
-            }
-
-            $sheet->setCellValue($docStartLetter . $r4, "QC");
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $r4 . ":" . $docLabelEndLetter . $r4);
-            }
-            $sheet->setCellValue($docMidLetter . $r4, "Production");
-            $sheet->mergeCells($docMidLetter . $r4 . ":" . $docEndLetter . $r4);
-            $sheet->getStyle($docStartLetter . $r4 . ":" . $docEndLetter . $r4)
+            $sheet->getStyle($docStartLetter . $rChk . ":" . $docEndLetter . $rChk)
                 ->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER)
                 ->setVertical(Alignment::VERTICAL_CENTER);
-            $sheet->getStyle($docStartLetter . $r4 . ":" . $docEndLetter . $r4)
+            $sheet->getStyle($docStartLetter . $rChk . ":" . $docEndLetter . $rChk)
                 ->getFont()
                 ->setBold(true);
 
@@ -1540,12 +2482,18 @@ class ExcelGenerator
                 $prodBox = "Approved by:\n" . $approverProd . "\n(Prod)\n" . $dateProd;
             }
 
-            $sheet->setCellValue($docStartLetter . $lastKopRow, $qcBox);
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $lastKopRow . ":" . $docLabelEndLetter . $lastKopRow);
+            if ($spanCols === 1) {
+                $sheet->setCellValue($docStartLetter . $lastKopRow, trim($qcBox . "\n" . $prodBox));
+            } else {
+                $sheet->setCellValue($docStartLetter . $lastKopRow, $qcBox);
+                if ($lblEndCol > $docStartCol) {
+                    $sheet->mergeCells($docStartLetter . $lastKopRow . ":" . $docLabelEndLetter . $lastKopRow);
+                }
+                $sheet->setCellValue($docMidLetter . $lastKopRow, $prodBox);
+                if ($chunkEndCol > $valStartCol) {
+                    $sheet->mergeCells($docMidLetter . $lastKopRow . ":" . $docEndLetter . $lastKopRow);
+                }
             }
-            $sheet->setCellValue($docMidLetter . $lastKopRow, $prodBox);
-            $sheet->mergeCells($docMidLetter . $lastKopRow . ":" . $docEndLetter . $lastKopRow);
             $sheet->getStyle($docStartLetter . $lastKopRow . ":" . $docEndLetter . $lastKopRow)
                 ->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER)
@@ -1555,79 +2503,31 @@ class ExcelGenerator
                 ->getFont()
                 ->setBold(true)
                 ->setSize(10);
-
-            $sheet->getStyle($docStartLetter . $r1 . ":" . $docEndLetter . $r3)
-                ->getAlignment()
-                ->setHorizontal(Alignment::HORIZONTAL_LEFT)
-                ->setVertical(Alignment::VERTICAL_CENTER);
-
-            $midEndLetter = Coordinate::stringFromColumnIndex(max($chunkStartCol, $docStartCol - 1));
-            $centerStartLetter = Coordinate::stringFromColumnIndex($chunkStartCol);
-
-            $sheet->setCellValue($centerStartLetter . $r1, $centerText);
-            $sheet->mergeCells($centerStartLetter . $r1 . ":" . $midEndLetter . $r4);
-            $sheet->getStyle($centerStartLetter . $r1)
-                ->getAlignment()
-                ->setWrapText(true)
-                ->setHorizontal(Alignment::HORIZONTAL_CENTER)
-                ->setVertical(Alignment::VERTICAL_CENTER);
-            $sheet->getStyle($centerStartLetter . $r1)->getFont()->setBold(true)->setSize(18)->setUnderline(true);
-            $sheet->mergeCells($centerStartLetter . $lastKopRow . ":" . $midEndLetter . $lastKopRow);
-            if (!empty($centerBotLines)) {
-                $sheet->setCellValue($centerStartLetter . $lastKopRow, implode("\n", $centerBotLines));
-                $sheet->getStyle($centerStartLetter . $lastKopRow)
-                    ->getAlignment()
-                    ->setWrapText(true)
-                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
-                    ->setVertical(Alignment::VERTICAL_CENTER);
-                $sheet->getStyle($centerStartLetter . $lastKopRow)->getFont()->setBold(true)->setSize(13);
-            }
-
-            $sheet->getStyle($centerStartLetter . $r1 . ":" . $docEndLetter . $lastKopRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-            $sheet->getStyle($docStartLetter . $r1 . ":" . $docEndLetter . $r4)->getFont()->setBold(true)->setSize(12);
         } else {
-            $spanCols = $chunkEndCol - $docStartCol + 1;
-            $labelCols = ($spanCols >= 4) ? 2 : 1;
-            $docLabelEndLetter = Coordinate::stringFromColumnIndex($docStartCol + $labelCols - 1);
-            $docMidLetter      = Coordinate::stringFromColumnIndex($docStartCol + $labelCols);
-
-            $sheet->setCellValue($docStartLetter . $r1, "No. Dok / No."); 
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $r1 . ":" . $docLabelEndLetter . $r1);
+            if ($hasPageRow) {
+                $writeMetaRow($rTop, "Halaman", ": " . $pageValStr, false);
             }
-            $sheet->setCellValue($docMidLetter . $r1, ": " . $docNoClean);
-            $sheet->mergeCells($docMidLetter . $r1 . ":" . $docEndLetter . $r1);
+            $writeMetaRow($rDoc, "No. Dok / No.", ": " . $docNoClean, false);
+            $writeMetaRow($rRev, "Revisi", ": " . $revisiClean, false);
+            $writeMetaRow($rEff, $rEffLblText, $rEffValText, !empty($rightExtras));
 
-            $sheet->setCellValue($docStartLetter . $r2, "Revisi");       
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $r2 . ":" . $docLabelEndLetter . $r2);
+            $sheet->setCellValue($docStartLetter . $rChk, "Checked");
+            if ($chunkEndCol > $docStartCol) {
+                $sheet->mergeCells($docStartLetter . $rChk . ":" . $docEndLetter . $rChk);
             }
-            $sheet->setCellValue($docMidLetter . $r2, ": " . $revisiClean);
-            $sheet->mergeCells($docMidLetter . $r2 . ":" . $docEndLetter . $r2);
-
-            $sheet->setCellValue($docStartLetter . $r3, $r3LblText);      
-            if ($labelCols > 1) {
-                $sheet->mergeCells($docStartLetter . $r3 . ":" . $docLabelEndLetter . $r3);
-            }
-            $sheet->setCellValue($docMidLetter . $r3, $r3ValText);
-            $sheet->mergeCells($docMidLetter . $r3 . ":" . $docEndLetter . $r3);
-            if (!empty($rightExtras)) {
-                $sheet->getStyle($docStartLetter . $r3 . ":" . $docEndLetter . $r3)->getAlignment()->setWrapText(true);
-            }
-
-            $sheet->setCellValue($docStartLetter . $r4, "Checked");
-            $sheet->mergeCells($docStartLetter . $r4 . ":" . $docEndLetter . $r4);
-            $sheet->getStyle($docStartLetter . $r4)
+            $sheet->getStyle($docStartLetter . $rChk)
                 ->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER)
                 ->setVertical(Alignment::VERTICAL_CENTER);
-            $sheet->getStyle($docStartLetter . $r4)
+            $sheet->getStyle($docStartLetter . $rChk)
                 ->getFont()
                 ->setBold(true);
 
             $ttdText = $namaApprover !== '' ? "Approved by:\n" . $namaApprover : "";
             $sheet->setCellValue($docStartLetter . $lastKopRow, $ttdText);
-            $sheet->mergeCells($docStartLetter . $lastKopRow . ":" . $docEndLetter . $lastKopRow);
+            if ($chunkEndCol > $docStartCol) {
+                $sheet->mergeCells($docStartLetter . $lastKopRow . ":" . $docEndLetter . $lastKopRow);
+            }
             $sheet->getStyle($docStartLetter . $lastKopRow)
                 ->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER)
@@ -1637,47 +2537,54 @@ class ExcelGenerator
                 ->getFont()
                 ->setBold(true)
                 ->setSize(10);
+        }
 
-            $sheet->getStyle($docStartLetter . $r1 . ":" . $docEndLetter . $r3)
-                ->getAlignment()
-                ->setHorizontal(Alignment::HORIZONTAL_LEFT)
-                ->setVertical(Alignment::VERTICAL_CENTER);
+        // Blok Tengah: Judul Dokumen (+ opsional center_bottom_lines di baris bawah)
+        $midEndLetter      = Coordinate::stringFromColumnIndex($midEndColIdx);
+        $centerStartLetter = Coordinate::stringFromColumnIndex($chunkStartCol);
 
-            $midEndLetter = Coordinate::stringFromColumnIndex(max($chunkStartCol, $docStartCol - 1));
-            $centerStartLetter = Coordinate::stringFromColumnIndex($chunkStartCol);
+        $sheet->setCellValue($centerStartLetter . $rTop, $centerText);
+        $sheet->mergeCells($centerStartLetter . $rTop . ":" . $midEndLetter . $rChk);
+        $sheet->getStyle($centerStartLetter . $rTop)
+            ->getAlignment()
+            ->setWrapText(true)
+            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+            ->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle($centerStartLetter . $rTop)->getFont()->setBold(true)->setSize($titleFontSize)->setUnderline(true);
 
-            $sheet->setCellValue($centerStartLetter . $r1, $centerText);
-            $sheet->mergeCells($centerStartLetter . $r1 . ":" . $midEndLetter . $r4);
-            $sheet->getStyle($centerStartLetter . $r1)
+        if ($midEndColIdx > $chunkStartCol) {
+            $sheet->mergeCells($centerStartLetter . $lastKopRow . ":" . $midEndLetter . $lastKopRow);
+        }
+        if (!empty($centerBotLines)) {
+            $sheet->setCellValue($centerStartLetter . $lastKopRow, implode("\n", $centerBotLines));
+            $sheet->getStyle($centerStartLetter . $lastKopRow)
                 ->getAlignment()
                 ->setWrapText(true)
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER)
                 ->setVertical(Alignment::VERTICAL_CENTER);
-            $sheet->getStyle($centerStartLetter . $r1)->getFont()->setBold(true)->setSize(18)->setUnderline(true);
-            $sheet->mergeCells($centerStartLetter . $lastKopRow . ":" . $midEndLetter . $lastKopRow);
-            if (!empty($centerBotLines)) {
-                $sheet->setCellValue($centerStartLetter . $lastKopRow, implode("\n", $centerBotLines));
-                $sheet->getStyle($centerStartLetter . $lastKopRow)
-                    ->getAlignment()
-                    ->setWrapText(true)
-                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
-                    ->setVertical(Alignment::VERTICAL_CENTER);
-                $sheet->getStyle($centerStartLetter . $lastKopRow)->getFont()->setBold(true)->setSize(13);
-            }
-
-            $sheet->getStyle($centerStartLetter . $r1 . ":" . $docEndLetter . $lastKopRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-            $sheet->getStyle($docStartLetter . $r1 . ":" . $docEndLetter . $r4)->getFont()->setBold(true)->setSize(12);
+            $sheet->getStyle($centerStartLetter . $lastKopRow)->getFont()->setBold(true)->setSize(13);
         }
+
+        $sheet->getStyle($centerStartLetter . $rTop . ":" . $docEndLetter . $lastKopRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle($docStartLetter . $rTop . ":" . $docEndLetter . $rChk)->getFont()->setBold(true)->setSize($metaFontSize);
     }
 
     private function writeBlockFromGrid(
         array $grid, $sheet, int $startRow, int $maxGridCols, int $targetDataCols,
-        int $identityCols, int $dataColsCount, int $PER_PAGE, int $totalPages
+        int $identityCols, int $dataColsCount, int $PER_PAGE, int $totalPages,
+        ?array $colSpanMap = null
     ) {
         $occupied = $grid['occupied'] ?? [];
         $origins = $grid['origins'] ?? [];
         $maxRow = $grid['totalRows'];
         $targetGridCols = $identityCols + $targetDataCols;
+
+        $mapRange = static function (int $logStart, int $logEnd) use ($colSpanMap): array {
+            if ($colSpanMap !== null && isset($colSpanMap[$logStart]) && isset($colSpanMap[$logEnd])) {
+                return [(int)$colSpanMap[$logStart]['start'], (int)$colSpanMap[$logEnd]['end']];
+            }
+            return [$logStart + 1, $logEnd + 1];
+        };
 
         for ($r = 1; $r <= $maxRow; $r++) {
             $targetRow = $startRow + $r - 1;
@@ -1685,9 +2592,9 @@ class ExcelGenerator
                 foreach ($origins[$r] as $c => $cell) {
                     if ($c > $maxGridCols) continue;
 
-                    $targetCol = $c + 1; 
-                    $cellLetter = Coordinate::stringFromColumnIndex($targetCol);
-                    $coord = $cellLetter . $targetRow;
+                    $colspan = $cell['colspan'] ?? 1; 
+                    $rowspan = $cell['rowspan'] ?? 1;
+                    $isHeaderCell = !empty($cell['isHeader']);
                     
                     $cleanVal = (string)($cell['value'] ?? '');
                     $lowerVal = strtolower(trim($cleanVal));
@@ -1696,13 +2603,8 @@ class ExcelGenerator
                     } elseif ($lowerVal === 'ng') {
                         $cleanVal = '✗';
                     }
-                    $sheet->setCellValue($coord, $cleanVal);
-                    
-                    $colspan = $cell['colspan'] ?? 1; 
-                    $rowspan = $cell['rowspan'] ?? 1;
-                    $isHeaderCell = !empty($cell['isHeader']);
 
-                    if ($colspan > 1 && $dataColsCount > 0 && ($c + $colspan - 1) === ($identityCols + $dataColsCount)) {
+                    if ($colSpanMap === null && $colspan > 1 && $dataColsCount > 0 && ($c + $colspan - 1) === ($identityCols + $dataColsCount)) {
                         for ($p = 0; $p < $totalPages; $p++) {
                             $chunkStartCol = ($identityCols + 2) + ($p * $PER_PAGE);
                             $chunkEndCol = $chunkStartCol + $PER_PAGE - 1; 
@@ -1730,8 +2632,15 @@ class ExcelGenerator
                     }
 
                     $actualColspan = min($colspan, $targetGridCols - $c + 1);
-                    if ($actualColspan > 1 || $rowspan > 1) {
-                        $endColLetter = Coordinate::stringFromColumnIndex($targetCol + $actualColspan - 1);
+                    $endLogicalCol = min($targetGridCols, $c + $actualColspan - 1);
+                    [$targetCol, $endExcelCol] = $mapRange($c, $endLogicalCol);
+                    $cellLetter = Coordinate::stringFromColumnIndex($targetCol);
+                    $coord      = $cellLetter . $targetRow;
+
+                    $sheet->setCellValue($coord, $cleanVal);
+
+                    if ($endExcelCol > $targetCol || $rowspan > 1) {
+                        $endColLetter = Coordinate::stringFromColumnIndex($endExcelCol);
                         $endRow = $targetRow + $rowspan - 1;
                         $sheet->mergeCells($coord . ":" . $endColLetter . $endRow);
                     }
@@ -1747,7 +2656,7 @@ class ExcelGenerator
 
             for ($c = 1; $c <= $targetGridCols; $c++) {
                 if (empty($occupied[$r][$c])) {
-                    $targetCol = $c + 1; 
+                    [$targetCol, $endExcelCol] = $mapRange($c, $c);
                     $cellLetter = Coordinate::stringFromColumnIndex($targetCol);
                     $coord = $cellLetter . $targetRow;
                     
@@ -1767,6 +2676,10 @@ class ExcelGenerator
                     } else {
                         $sheet->setCellValue($coord, '-');
                     }
+                    if ($endExcelCol > $targetCol) {
+                        $endColLetter = Coordinate::stringFromColumnIndex($endExcelCol);
+                        $sheet->mergeCells($coord . ":" . $endColLetter . $targetRow);
+                    }
                     $sheet->getStyle($coord)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
                 }
             }
@@ -1777,63 +2690,96 @@ class ExcelGenerator
         $sheet, $startRow, $namaProduk, $judulProses,
         $noDok, $machNo, $tglBerlaku, $namaApprover,
         $revisi, $typeProcess, $identityCols, $PER_PAGE,
-        $weeklyInfo = null, array $kopData = []
-    ) {
-        $r1 = $startRow; 
-        $r2 = $startRow + 1; 
-        $r3 = $startRow + 2; 
-        $r4 = $startRow + 3;
-        $r5 = $startRow + 4;
+        $weeklyInfo = null, array $kopData = [],
+        ?array $pageMeta = null, array $sheetColWidths = [], ?int $overrideLastColIndex = null
+    ): array {
+        $hasPageRow = is_array($pageMeta) && (int)($pageMeta['pageTotal'] ?? 0) > 1 && (int)($pageMeta['pageNumber'] ?? 0) >= 1;
+        $rTop       = $startRow;
+        $rDoc       = $hasPageRow ? ($startRow + 1) : $startRow;
+        $rRev       = $rDoc + 1;
+        $rEff       = $rDoc + 2;
+        $rChk       = $rDoc + 3;
+        $rBot       = $rDoc + 4;
+        $kopRowCnt  = $hasPageRow ? 6 : 5;
 
-        $kopEndColIndex = max(5, $identityCols + 1);
+        $chunkEndCol = ($overrideLastColIndex !== null && $overrideLastColIndex >= 2)
+            ? $overrideLastColIndex
+            : (($identityCols + 1) + $PER_PAGE);
+
+        if (!empty($sheetColWidths) && $overrideLastColIndex !== null && $overrideLastColIndex !== (($identityCols + 1) + $PER_PAGE)) {
+            $bounds         = $this->computeHorizontalKopBounds($chunkEndCol, $sheetColWidths);
+            $kopEndColIndex = (int)$bounds['leftEndIdx'];
+            $chunkStartCol  = (int)$bounds['midStartIdx'];
+            $docStartCol    = (int)$bounds['rightStartIdx'];
+            $forcedLblEnd   = (int)$bounds['lblEndIdx'];
+        } else {
+            $kopEndColIndex = max(5, $identityCols + 1);
+            $chunkStartCol  = $kopEndColIndex + 1;
+            $docStartCol    = ($PER_PAGE >= 21) ? ($chunkEndCol - 5) : ($chunkEndCol - 1);
+            $forcedLblEnd   = null;
+        }
+
         $lastIdentityLetter = Coordinate::stringFromColumnIndex($kopEndColIndex);
         $kopFontSize = 13.5;
 
         $ptText = !empty($kopData['company_text'])
             ? (string)$kopData['company_text']
             : ("PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk);
-        $sheet->setCellValue("B" . $r1, $ptText);
-        $sheet->mergeCells("B" . $r1 . ":" . $lastIdentityLetter . $r4);
-        $sheet->getStyle("B" . $r1)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getStyle("B" . $r1)->getFont()->setBold(true)->setSize($kopFontSize);
+        $sheet->setCellValue("B" . $rTop, $ptText);
+        $sheet->mergeCells("B" . $rTop . ":" . $lastIdentityLetter . $rChk);
+        $sheet->getStyle("B" . $rTop)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("B" . $rTop)->getFont()->setBold(true)->setSize($kopFontSize);
         
         $leftBotLines = array_key_exists('left_bottom_lines', $kopData)
             ? (array)$kopData['left_bottom_lines']
             : ["MACHINE No : " . $machNo];
-        $sheet->setCellValue("B" . $r5, implode("\n", $leftBotLines));
-        $sheet->mergeCells("B" . $r5 . ":" . $lastIdentityLetter . $r5);
-        $sheet->getStyle("B" . $r5)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getStyle("B" . $r5)->getFont()->setBold(true)->setSize(count($leftBotLines) > 1 ? 12 : $kopFontSize);
-        $sheet->getStyle("B" . $r1 . ":" . $lastIdentityLetter . $r5)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-        
-        $chunkStartCol = $kopEndColIndex + 1;
-        $chunkEndCol = ($identityCols + 1) + $PER_PAGE; 
-        // Kop kanan memakan 2 kolom hari terakhir (atau 6 sub-kolom jika mode 21 sub-kolom A-B-C)
-        $docStartCol = ($PER_PAGE >= 21) ? ($chunkEndCol - 5) : ($chunkEndCol - 1); 
+        $sheet->setCellValue("B" . $rBot, implode("\n", $leftBotLines));
+        $sheet->mergeCells("B" . $rBot . ":" . $lastIdentityLetter . $rBot);
+        $sheet->getStyle("B" . $rBot)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("B" . $rBot)->getFont()->setBold(true)->setSize(count($leftBotLines) > 1 ? 12 : $kopFontSize);
+        $sheet->getStyle("B" . $rTop . ":" . $lastIdentityLetter . $rBot)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
 
         $this->drawCenterAndRightKopSurat(
-            $sheet, $r1, $r2, $r3, $r4,
+            $sheet, $rTop, $rDoc, $rRev, $rEff, $rChk,
             $chunkStartCol, $chunkEndCol, $docStartCol,
             $namaProduk, $judulProses, $noDok, $tglBerlaku,
-            $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5, $kopData
+            $namaApprover, $revisi, $typeProcess, $weeklyInfo, $rBot, $kopData,
+            $pageMeta, $sheetColWidths, $forcedLblEnd
         );
 
         $rightExtraCnt = count($kopData['right_extra_fields'] ?? []);
-        for ($r = $r1; $r <= $r4; $r++) {
-            $hRow = ($r === $r3 && $rightExtraCnt > 0) ? max(22, ($rightExtraCnt + 1) * 18) : 22;
+        $kopHeightPt   = 0.0;
+        for ($r = $rTop; $r <= $rChk; $r++) {
+            $hRow = ($r === $rEff && $rightExtraCnt > 0) ? max(22, ($rightExtraCnt + 1) * 18) : 22;
             $sheet->getRowDimension($r)->setRowHeight($hRow);
+            $kopHeightPt += $hRow;
         }
-        $r5MaxLines = max(count($leftBotLines), count($kopData['center_bottom_lines'] ?? []), 1);
-        $sheet->getRowDimension($r5)->setRowHeight(max(56, $r5MaxLines * 22 + 12)); 
+        $rBotMaxLines = max(count($leftBotLines), count($kopData['center_bottom_lines'] ?? []), 1);
+        $rBotH        = max(56, $rBotMaxLines * 22 + 12);
+        $sheet->getRowDimension($rBot)->setRowHeight($rBotH);
+        $kopHeightPt += $rBotH;
+
+        return [
+            'kopRowCount' => $kopRowCnt,
+            'kopHeightPt' => $kopHeightPt,
+        ];
     }
 
     private function writeBlockVerticalChunk(
         array $grid, $sheet, int $startRow,
-        int $identityCols, int $pageIndex, int $PER_PAGE
+        int $identityCols, int $pageIndex, int $PER_PAGE,
+        ?array $colSpanMap = null
     ) {
         $origins = $grid['origins'] ?? [];
         $maxRow = $grid['totalRows'];
         $dataColStartOffset = ($pageIndex * $PER_PAGE);
+
+        $mapRange = static function (int $logStart, int $logEnd) use ($colSpanMap): array {
+            if ($colSpanMap !== null && isset($colSpanMap[$logStart]) && isset($colSpanMap[$logEnd])) {
+                return [(int)$colSpanMap[$logStart]['start'], (int)$colSpanMap[$logEnd]['end']];
+            }
+            return [$logStart + 1, $logEnd + 1];
+        };
 
         for ($r = 1; $r <= $maxRow; $r++) {
             $targetRow = $startRow + $r - 1;
@@ -1841,17 +2787,16 @@ class ExcelGenerator
             for ($c = 1; $c <= $identityCols; $c++) {
                 if (isset($origins[$r][$c])) {
                     $cell = $origins[$r][$c];
-                    $targetCol = $c + 1; 
+                    $colspan = min($cell['colspan'] ?? 1, $identityCols - $c + 1);
+                    $rowspan = $cell['rowspan'] ?? 1;
+                    [$targetCol, $endExcelCol] = $mapRange($c, $c + $colspan - 1);
                     $coord = Coordinate::stringFromColumnIndex($targetCol) . $targetRow;
                     
                     $cellVal = (string)($cell['value'] ?? '');
                     $sheet->setCellValue($coord, $cellVal);
                     
-                    $colspan = min($cell['colspan'] ?? 1, $identityCols - $c + 1);
-                    $rowspan = $cell['rowspan'] ?? 1;
-                    
-                    if ($colspan > 1 || $rowspan > 1) {
-                        $endColLetter = Coordinate::stringFromColumnIndex($targetCol + $colspan - 1);
+                    if ($endExcelCol > $targetCol || $rowspan > 1) {
+                        $endColLetter = Coordinate::stringFromColumnIndex($endExcelCol);
                         $sheet->mergeCells($coord . ":" . $endColLetter . ($targetRow + $rowspan - 1));
                     }
                     
@@ -1904,16 +2849,17 @@ class ExcelGenerator
             $dataIndex = 1;
             while ($dataIndex <= $PER_PAGE) {
                 $gridColIndex = $identityCols + $dataColStartOffset + $dataIndex;
-                $targetCol = $identityCols + 1 + $dataIndex;
-                $coord = Coordinate::stringFromColumnIndex($targetCol) . $targetRow;
+                $logColStart  = $identityCols + $dataIndex;
                 
                 if ($dataIndex == 1 && $massiveHeaderCell !== null) {
                     $cell = $massiveHeaderCell;
+                    [$targetCol, $endExcelCol] = $mapRange($logColStart, $identityCols + $PER_PAGE);
+                    $coord = Coordinate::stringFromColumnIndex($targetCol) . $targetRow;
                     $sheet->setCellValue($coord, html_entity_decode(strip_tags($cell['value'] ?? '')));
                     
-                    $endColLetter = Coordinate::stringFromColumnIndex($targetCol + $PER_PAGE - 1);
+                    $endColLetter = Coordinate::stringFromColumnIndex($endExcelCol);
                     $rowspan = $cell['rowspan'] ?? 1;
-                    if ($PER_PAGE > 1 || $rowspan > 1) {
+                    if ($endExcelCol > $targetCol || $rowspan > 1) {
                         $sheet->mergeCells($coord . ":" . $endColLetter . ($targetRow + $rowspan - 1));
                     }
                     
@@ -1938,14 +2884,16 @@ class ExcelGenerator
                     } elseif ($lowerVal === 'ng') {
                         $cleanVal = '✗';
                     }
-                    $sheet->setCellValue($coord, $cleanVal);
                     
                     $colspan = $cell['colspan'] ?? 1;
                     $rowspan = $cell['rowspan'] ?? 1;
                     $actualColspan = min($colspan, $PER_PAGE - $dataIndex + 1);
+                    [$targetCol, $endExcelCol] = $mapRange($logColStart, $logColStart + $actualColspan - 1);
+                    $coord = Coordinate::stringFromColumnIndex($targetCol) . $targetRow;
+                    $sheet->setCellValue($coord, $cleanVal);
                     
-                    if ($actualColspan > 1 || $rowspan > 1) {
-                        $endColLetter = Coordinate::stringFromColumnIndex($targetCol + $actualColspan - 1);
+                    if ($endExcelCol > $targetCol || $rowspan > 1) {
+                        $endColLetter = Coordinate::stringFromColumnIndex($endExcelCol);
                         $sheet->mergeCells($coord . ":" . $endColLetter . ($targetRow + $rowspan - 1));
                     }
                     
@@ -1966,8 +2914,10 @@ class ExcelGenerator
 
                         if ($PER_PAGE >= 21 && $tplSpan === 3 && (($dataIndex - 1) % 3 === 0) && ($dataIndex + 2 <= $PER_PAGE)) {
                             $isHdrPad = !empty($tplFirst['isHeader']);
+                            [$targetCol, $endExcelCol] = $mapRange($logColStart, $logColStart + 2);
+                            $coord = Coordinate::stringFromColumnIndex($targetCol) . $targetRow;
                             $sheet->setCellValue($coord, $isHdrPad ? '' : '-');
-                            $endPadLetter = Coordinate::stringFromColumnIndex($targetCol + 2);
+                            $endPadLetter = Coordinate::stringFromColumnIndex($endExcelCol);
                             $sheet->mergeCells($coord . ":" . $endPadLetter . $targetRow);
                             $stylePad = $sheet->getStyle($coord);
                             $stylePad->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -1979,7 +2929,12 @@ class ExcelGenerator
                         } elseif ($PER_PAGE >= 21 && $tplVal === 'A') {
                             $abcMap = [0 => 'A', 1 => 'B', 2 => 'C'];
                             $abcChar = $abcMap[($dataIndex - 1) % 3] ?? '-';
+                            [$targetCol, $endExcelCol] = $mapRange($logColStart, $logColStart);
+                            $coord = Coordinate::stringFromColumnIndex($targetCol) . $targetRow;
                             $sheet->setCellValue($coord, $abcChar);
+                            if ($endExcelCol > $targetCol) {
+                                $sheet->mergeCells($coord . ":" . Coordinate::stringFromColumnIndex($endExcelCol) . $targetRow);
+                            }
                             $styleAbc = $sheet->getStyle($coord);
                             $styleAbc->getFont()->setBold(true);
                             $styleAbc->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
@@ -1988,7 +2943,12 @@ class ExcelGenerator
                             continue;
                         }
 
+                        [$targetCol, $endExcelCol] = $mapRange($logColStart, $logColStart);
+                        $coord = Coordinate::stringFromColumnIndex($targetCol) . $targetRow;
                         $sheet->setCellValue($coord, '-');
+                        if ($endExcelCol > $targetCol) {
+                            $sheet->mergeCells($coord . ":" . Coordinate::stringFromColumnIndex($endExcelCol) . $targetRow);
+                        }
                         $styleDefPad = $sheet->getStyle($coord);
                         $styleDefPad->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setHorizontal(Alignment::HORIZONTAL_CENTER);
                         if (!empty($tplFirst['isHeader'])) {
@@ -2053,8 +3013,9 @@ class ExcelGenerator
         int $startRow,
         int $lastColIdx,
         array $context,
-        array $colWidths = []
-    ): void {
+        array $colWidths = [],
+        ?array $pageMeta = null
+    ): int {
         $namaProduk  = (string)($context['namaProduk'] ?? '');
         $judulProses = (string)($context['judulProses'] ?? '');
         $noDok       = (string)($context['noDok'] ?? '-');
@@ -2063,11 +3024,14 @@ class ExcelGenerator
         $revisi      = (string)($context['revisi'] ?? '00');
         $weeklyInfo  = $context['weeklyInfo'] ?? null;
 
-        $r1 = $startRow;
-        $r2 = $startRow + 1;
-        $r3 = $startRow + 2;
-        $r4 = $startRow + 3;
-        $r5 = $startRow + 4;
+        $hasPageRow = is_array($pageMeta) && (int)($pageMeta['pageTotal'] ?? 0) > 1 && (int)($pageMeta['pageNumber'] ?? 0) >= 1;
+        $rTop       = $startRow;
+        $r1         = $hasPageRow ? ($startRow + 1) : $startRow;
+        $r2         = $r1 + 1;
+        $r3         = $r1 + 2;
+        $r4         = $r1 + 3;
+        $r5         = $r1 + 4;
+        $kopRowCnt  = $hasPageRow ? 6 : 5;
 
         // Hitung total lebar aktual kolom B..lastColIdx
         $totalWidth = 0.0;
@@ -2124,12 +3088,12 @@ class ExcelGenerator
         $centerBotLines = (array)($kopData['center_bottom_lines'] ?? []);
         $rightExtras    = (array)($kopData['right_extra_fields'] ?? []);
 
-        // Blok Kiri Baris 1-4: SATU sel tergabung rapi untuk Perusahaan + Dept + Section (+ Device jika standar)
+        // Blok Kiri Baris 1-4 (atau 1-5 bila ada Halaman): SATU sel tergabung rapi untuk Perusahaan + Dept + Section (+ Device jika standar)
         $ptText = (string)($kopData['company_text'] ?? ("PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk));
-        $sheet->setCellValue("B{$r1}", $ptText);
-        $sheet->mergeCells("B{$r1}:{$leftEndLet}{$r4}");
-        $sheet->getStyle("B{$r1}")->getFont()->setBold(true)->setSize($kopFont);
-        $sheet->getStyle("B{$r1}")->getAlignment()
+        $sheet->setCellValue("B{$rTop}", $ptText);
+        $sheet->mergeCells("B{$rTop}:{$leftEndLet}{$r4}");
+        $sheet->getStyle("B{$rTop}")->getFont()->setBold(true)->setSize($kopFont);
+        $sheet->getStyle("B{$rTop}")->getAlignment()
             ->setVertical(Alignment::VERTICAL_CENTER)
             ->setHorizontal(Alignment::HORIZONTAL_LEFT)
             ->setWrapText(true)
@@ -2153,9 +3117,9 @@ class ExcelGenerator
         $subVal     = array_key_exists('subtitle', $kopData) ? (string)$kopData['subtitle'] : ('(' . $namaProduk . ')');
         $centerMain = ($subVal !== '') ? ($titleVal . "\n" . $subVal) : $titleVal;
 
-        $sheet->setCellValue("{$midStartLet}{$r1}", $centerMain);
+        $sheet->setCellValue("{$midStartLet}{$rTop}", $centerMain);
         if (!empty($centerBotLines)) {
-            $sheet->mergeCells("{$midStartLet}{$r1}:{$midEndLet}{$r4}");
+            $sheet->mergeCells("{$midStartLet}{$rTop}:{$midEndLet}{$r4}");
             $sheet->setCellValue("{$midStartLet}{$r5}", implode("\n", $centerBotLines));
             $sheet->mergeCells("{$midStartLet}{$r5}:{$midEndLet}{$r5}");
             $sheet->getStyle("{$midStartLet}{$r5}")->getFont()->setBold(true)->setSize(9.5);
@@ -2164,10 +3128,10 @@ class ExcelGenerator
                 ->setVertical(Alignment::VERTICAL_CENTER)
                 ->setWrapText(true);
         } else {
-            $sheet->mergeCells("{$midStartLet}{$r1}:{$midEndLet}{$r5}");
+            $sheet->mergeCells("{$midStartLet}{$rTop}:{$midEndLet}{$r5}");
         }
-        $sheet->getStyle("{$midStartLet}{$r1}")->getFont()->setBold(true)->setSize($titleSz)->setUnderline(true);
-        $sheet->getStyle("{$midStartLet}{$r1}")->getAlignment()
+        $sheet->getStyle("{$midStartLet}{$rTop}")->getFont()->setBold(true)->setSize($titleSz)->setUnderline(true);
+        $sheet->getStyle("{$midStartLet}{$rTop}")->getAlignment()
             ->setHorizontal(Alignment::HORIZONTAL_CENTER)
             ->setVertical(Alignment::VERTICAL_CENTER)
             ->setWrapText(true);
@@ -2215,11 +3179,13 @@ class ExcelGenerator
             $mR3Lbl .= "\n" . (string)($reIt['label'] ?? 'Info');
             $mR3Val .= "\n: " . (string)($reIt['value'] ?? '-');
         }
-        $infoRows = [
-            $r1 => ['Doc No.', ': ' . $docNoClean],
-            $r2 => ['Revisi', ': ' . $revisiClean],
-            $r3 => [$mR3Lbl, $mR3Val],
-        ];
+        $infoRows = [];
+        if ($hasPageRow) {
+            $infoRows[$rTop] = ['Halaman', ': ' . (int)$pageMeta['pageNumber'] . ' dari ' . (int)$pageMeta['pageTotal']];
+        }
+        $infoRows[$r1] = ['Doc No.', ': ' . $docNoClean];
+        $infoRows[$r2] = ['Revisi', ': ' . $revisiClean];
+        $infoRows[$r3] = [$mR3Lbl, $mR3Val];
         foreach ($infoRows as $rr => [$lbl, $val]) {
             $sheet->setCellValue("{$rightStartLet}{$rr}", $lbl);
             if ($lblEndIdx > $rightStartIdx) {
@@ -2280,13 +3246,14 @@ class ExcelGenerator
             ->setWrapText(true);
 
         // Border tegas di seluruh blok Kop Surat
-        $sheet->getStyle("B{$r1}:{$lastColLet}{$r5}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-        for ($rr = $r1; $rr <= $r4; $rr++) {
+        $sheet->getStyle("B{$rTop}:{$lastColLet}{$r5}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        for ($rr = $rTop; $rr <= $r4; $rr++) {
             $hMRow = ($rr === $r3 && !empty($rightExtras)) ? max(19, (count($rightExtras) + 1) * 15) : 19;
             $sheet->getRowDimension($rr)->setRowHeight($hMRow);
         }
         $mR5Lines = max(count($leftBotLines), count($centerBotLines), 1);
         $sheet->getRowDimension($r5)->setRowHeight(max(40, $mR5Lines * 17 + 8));
+        return $kopRowCnt;
     }
 
     /**
@@ -2406,12 +3373,17 @@ class ExcelGenerator
         $currentRow = 1;
         $totalPairs = count($monthPairs);
 
+        $extPageMeta = ((int)($context['pageTotal'] ?? 0) > 1 && (int)($context['pageNumber'] ?? 0) >= 1)
+            ? ['pageNumber' => (int)$context['pageNumber'], 'pageTotal' => (int)$context['pageTotal']]
+            : null;
+
         foreach ($monthPairs as $pIdx => $pair) {
-            $this->drawMonthlyKopSurat($sheet, $currentRow, $lastColIdx, $context, $colWidths);
-            $infoRow = $currentRow + 5;
-            $hdr1Row = $currentRow + 6;
-            $hdr2Row = $currentRow + 7;
-            $dataStartRow = $currentRow + 8;
+            $mPageMeta = $extPageMeta ?? ($totalPairs > 1 ? ['pageNumber' => $pIdx + 1, 'pageTotal' => $totalPairs] : null);
+            $kopRows   = $this->drawMonthlyKopSurat($sheet, $currentRow, $lastColIdx, $context, $colWidths, $mPageMeta);
+            $infoRow = $currentRow + $kopRows;
+            $hdr1Row = $infoRow + 1;
+            $hdr2Row = $infoRow + 2;
+            $dataStartRow = $infoRow + 3;
             $dataEndRow   = $dataStartRow + 30; // 31 baris
 
             $sheet->getRowDimension($infoRow)->setRowHeight(18);
@@ -2796,13 +3768,18 @@ class ExcelGenerator
             return implode("\n", $out);
         };
 
-        foreach ($monthsData as $mIdx => $mData) {
-            $this->drawMonthlyKopSurat($sheet, $currentRow, $lastColIdx, $context, $colWidths);
+        $extPageMeta = ((int)($context['pageTotal'] ?? 0) > 1 && (int)($context['pageNumber'] ?? 0) >= 1)
+            ? ['pageNumber' => (int)$context['pageNumber'], 'pageTotal' => (int)$context['pageTotal']]
+            : null;
 
-            $infoRow      = $currentRow + 5;
-            $hdr1Row      = $currentRow + 6;
-            $hdr2Row      = $currentRow + 7;
-            $dataStartRow = $currentRow + 8;
+        foreach ($monthsData as $mIdx => $mData) {
+            $mPageMeta = $extPageMeta ?? ($totalMonths > 1 ? ['pageNumber' => $mIdx + 1, 'pageTotal' => $totalMonths] : null);
+            $kopRows   = $this->drawMonthlyKopSurat($sheet, $currentRow, $lastColIdx, $context, $colWidths, $mPageMeta);
+
+            $infoRow      = $currentRow + $kopRows;
+            $hdr1Row      = $infoRow + 1;
+            $hdr2Row      = $infoRow + 2;
+            $dataStartRow = $infoRow + 3;
             $maxTableEnd  = $dataStartRow + $maxSideRows - 1;
 
             // Baris Month, Year, Time

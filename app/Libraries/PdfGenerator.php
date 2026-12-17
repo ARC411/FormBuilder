@@ -32,22 +32,87 @@ class PdfGenerator
         }
 
         $allPagesHtml = '';
-        $sharedCss    = '';
+        $cssBlocks    = [];
+        $seenCss      = [];
         $totalGroups  = count($groupsData);
 
+        // Kelompokkan item per dokumen (jika Auto-Split per Mesin: tiap mesin adalah 1 dokumen; selain itu 1 dokumen utuh)
+        $docGroupCounts = [];
+        $itemDocKeys    = [];
         foreach ($groupsData as $gIdx => $gItem) {
-            $built = $this->buildPagesAndCssForContext(
-                (string)($gItem['html'] ?? ''),
-                is_array($gItem['context'] ?? null) ? $gItem['context'] : $baseContext
-            );
-            if ($sharedCss === '') {
-                $sharedCss = $built['css'];
+            $gCtx = is_array($gItem['context'] ?? null) ? $gItem['context'] : $baseContext;
+            if (!empty($gItem['docGroupKey'])) {
+                $dKey = (string)$gItem['docGroupKey'];
+            } elseif (!empty($gCtx['is_split_export'])) {
+                $dKey = 'mach_' . (string)($gItem['machNo'] ?? $gIdx);
+            } else {
+                $dKey = '__single_doc__';
             }
-            $breakCls = ($gIdx < $totalGroups - 1) ? ' page-break' : '';
-            $allPagesHtml .= '<div class="machine-section' . $breakCls . '">' . $built['pagesHtml'] . '</div>';
+            $itemDocKeys[$gIdx]    = $dKey;
+            $docGroupCounts[$dKey] = ($docGroupCounts[$dKey] ?? 0) + 1;
         }
 
-        $this->renderDompdfHtml($sharedCss, $allPagesHtml, $baseContext, $outputFilePath);
+        // Hitung nomor halaman fisik berjalan per dokumen agar Halaman : X dari Y selalu 100% akurat
+        $docRunningPage = [];
+        $builtItems     = [];
+        foreach ($groupsData as $gIdx => $gItem) {
+            $gCtx      = is_array($gItem['context'] ?? null) ? $gItem['context'] : $baseContext;
+            $dKey      = $itemDocKeys[$gIdx];
+            $isMultiIn = ($docGroupCounts[$dKey] ?? 1) > 1;
+            $startPage = ($docRunningPage[$dKey] ?? 0) + 1;
+
+            if ($isMultiIn) {
+                $gCtx['_pdfDocGroupKey']  = $dKey;
+                $gCtx['_pdfRunningStart'] = $startPage;
+                $gCtx['_pdfTotalToken']   = '__PDF_DOCTOT_' . md5($dKey) . '__';
+            }
+
+            $built = $this->buildPagesAndCssForContext(
+                (string)($gItem['html'] ?? ''),
+                $gCtx
+            );
+            $chunkCnt = max(1, (int)($built['pageCount'] ?? 1));
+            $docRunningPage[$dKey] = ($docRunningPage[$dKey] ?? 0) + $chunkCnt;
+
+            $cssStr = (string)($built['css'] ?? '');
+            if ($cssStr !== '' && !isset($seenCss[$cssStr])) {
+                $seenCss[$cssStr] = true;
+                $cssBlocks[]      = $cssStr;
+            }
+            $secType = strtolower(trim((string)($gCtx['typeProcess'] ?? 'production')));
+            if (!in_array($secType, ['startup', 'foregoing', 'production', 'startup_horizontal'], true)) {
+                $secType = 'production';
+            }
+            $builtItems[] = [
+                'dKey'      => $dKey,
+                'secType'   => $secType,
+                'pagesHtml' => (string)($built['pagesHtml'] ?? ''),
+            ];
+        }
+
+        foreach ($builtItems as $gIdx => $bItem) {
+            $dKey      = $bItem['dKey'];
+            $pHtml     = $bItem['pagesHtml'];
+            $tok       = '__PDF_DOCTOT_' . md5($dKey) . '__';
+            $docTotPg  = max(1, (int)($docRunningPage[$dKey] ?? 1));
+            if (strpos($pHtml, $tok) !== false) {
+                $pHtml = str_replace($tok, (string)$docTotPg, $pHtml);
+            }
+            $breakCls = ($gIdx < $totalGroups - 1) ? ' page-break' : '';
+            $allPagesHtml .= '<div class="machine-section section-type-' . $bItem['secType'] . $breakCls . '">' . $pHtml . '</div>';
+        }
+
+        // Tambahkan override tipis per-tipe section agar PDF campuran (misal Hal 1 Production + Hal 2 Foregoing) sama-sama presisi
+        $cssBlocks[] = '<style>'
+            . '.section-type-startup table.table-cs th { font-size: 7.5pt; }'
+            . '.section-type-startup table.table-cs td { font-size: 7.0pt; padding: 1pt 1pt; white-space: normal; }'
+            . '.section-type-foregoing table.table-cs th { font-size: 6.5pt; }'
+            . '.section-type-foregoing table.table-cs td { font-size: 6.8pt; padding: 2.2pt 1pt; white-space: nowrap; }'
+            . '.section-type-production table.table-cs th, .section-type-startup_horizontal table.table-cs th { font-size: 6.8pt; }'
+            . '.section-type-production table.table-cs td, .section-type-startup_horizontal table.table-cs td { font-size: 7.6pt; padding: 2.5pt 1.2pt; white-space: nowrap; }'
+            . '</style>';
+
+        $this->renderDompdfHtml(implode("\n", $cssBlocks), $allPagesHtml, $baseContext, $outputFilePath);
     }
 
     private function renderDompdfHtml(string $css, string $pagesHtml, array $context, ?string $outputFilePath = null): void
@@ -104,8 +169,9 @@ class PdfGenerator
             $typeProcess = 'startup';
         }
 
-        // 1. Pastikan format judul Foregoing sesuai standar "{Nama Proses} Foregoing Check Sheet"
-        if ($typeProcess === 'foregoing' && !empty($judulProses)) {
+        // 1. Pastikan format judul Foregoing sesuai standar "{Nama Proses} Foregoing Check Sheet" (kecuali ada override judul halaman)
+        $hasTitleOverride = (trim((string)($kopTitleOverride ?? '')) !== '');
+        if (!$hasTitleOverride && $typeProcess === 'foregoing' && !empty($judulProses)) {
             $cleanFg = trim((string) preg_replace('/^(Foregoing\s+Check\s+Sheet\s+of|Foregoing\s+Check\s+Sheet|Foregoing)\s+/i', '', (string) $judulProses));
             $cleanFg = trim((string) preg_replace('/\s*Foregoing\s*Check\s*Sheet.*$/i', '', $cleanFg));
             $judulProses = $cleanFg . ' Foregoing Check Sheet';
@@ -136,22 +202,64 @@ class PdfGenerator
         $grid           = $this->buildGrid($tableElement);
         $headerRowCount = $this->countHeaderRows($grid);
 
-        // 4. Siapkan HTML Kop Surat yang ringkas & proporsional
-        $kopSuratHtml = $this->buildKopSuratHtml(
-            (string) ($namaProduk ?? ''),
-            (string) ($judulProses ?? ''),
-            (string) ($noDok ?? ''),
-            (string) ($machNo ?? ''),
-            (string) ($tglBerlaku ?? ''),
-            (string) ($namaApprover ?? ''),
-            (string) ($revisi ?? ''),
-            $typeProcess,
-            $weeklyInfo ?? null,
-            $kopData
-        );
+        // 4. Siapkan helper Kop Surat per halaman (mendukung kotak Halaman : X dari Y otomatis bila > 1 halaman)
+        $pdfTotalToken   = (string)($context['_pdfTotalToken'] ?? '');
+        $pdfRunningStart = max(1, (int)($context['_pdfRunningStart'] ?? 1));
+        $extPageNum      = (int)($context['pageNumber'] ?? 0);
+        $extPageTot      = (int)($context['pageTotal'] ?? 0);
+        $kopNamaProduk   = (string)($namaProduk ?? '');
+        $kopJudulProses  = (string)($judulProses ?? '');
+        $kopNoDok        = (string)($noDok ?? '');
+        $kopMachNo       = (string)($machNo ?? '');
+        $kopTglBerlaku   = (string)($tglBerlaku ?? '');
+        $kopNamaApprover = (string)($namaApprover ?? '');
+        $kopRevisi       = (string)($revisi ?? '');
+        $kopWeeklyInfo   = $weeklyInfo ?? null;
+
+        $makeKopHtml = function (int $chunkIdx, int $chunkTotal) use (
+            $kopNamaProduk, $kopJudulProses, $kopNoDok, $kopMachNo, $kopTglBerlaku,
+            $kopNamaApprover, $kopRevisi, $typeProcess, $kopWeeklyInfo, $kopData,
+            $pdfTotalToken, $pdfRunningStart, $extPageNum, $extPageTot
+        ): string {
+            $pageMeta = null;
+            if ($pdfTotalToken !== '') {
+                $pageMeta = [
+                    'pageNumber' => (string)($pdfRunningStart + $chunkIdx),
+                    'pageTotal'  => $pdfTotalToken,
+                    'forceShow'  => true,
+                ];
+            } elseif ($extPageTot > 1 && $extPageNum >= 1 && $chunkTotal === 1) {
+                $pageMeta = [
+                    'pageNumber' => (string)$extPageNum,
+                    'pageTotal'  => (string)$extPageTot,
+                    'forceShow'  => true,
+                ];
+            } elseif ($chunkTotal > 1) {
+                $pageMeta = [
+                    'pageNumber' => (string)($chunkIdx + 1),
+                    'pageTotal'  => (string)$chunkTotal,
+                    'forceShow'  => true,
+                ];
+            }
+
+            return $this->buildKopSuratHtml(
+                $kopNamaProduk,
+                $kopJudulProses,
+                $kopNoDok,
+                $kopMachNo,
+                $kopTglBerlaku,
+                $kopNamaApprover,
+                $kopRevisi,
+                $typeProcess,
+                $kopWeeklyInfo,
+                $kopData,
+                $pageMeta
+            );
+        };
 
         // 5. Bangun halaman per bagian (Startup = 7 kolom/halaman, Production & Foregoing = 20 baris/halaman)
-        $pagesHtml = '';
+        $pagesHtml  = '';
+        $totalPages = 1;
 
         if ($typeProcess === 'startup') {
             $perPageCols   = 7;
@@ -179,7 +287,7 @@ class PdfGenerator
                     $headerRowCount,
                     $validEndRow
                 );
-                $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
+                $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $makeKopHtml($p, $totalPages) . $tableHtml . '</div>';
             }
         } else {
             $rowsPerEntry    = max(1, (int)($tableElement->getAttribute('data-rows-per-entry') ?: 1));
@@ -212,7 +320,7 @@ class PdfGenerator
                     $gridRowsCycle,
                     $blockTemplate
                 );
-                $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
+                $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $makeKopHtml($p, $totalPages) . $tableHtml . '</div>';
             }
 
             // Jika show_contents_box aktif, sisipkan kotak legenda / catatan SOP di bawah halaman terakhir
@@ -254,6 +362,7 @@ class PdfGenerator
         return [
             'css'       => $this->buildStylesheet($typeProcess),
             'pagesHtml' => $pagesHtml,
+            'pageCount' => max(1, (int)$totalPages),
         ];
     }
 
@@ -960,12 +1069,20 @@ class PdfGenerator
 
         $colWeights = [];
         for ($col = 1; $col <= $totalCols; $col++) {
-            $headerLabel = '';
+            $headerLabel  = '';
+            $maxHeaderLen = 0;
             for ($hr = 1; $hr <= $headerRowCount; $hr++) {
                 if (isset($grid['origins'][$hr][$col])) {
                     $hCell = $grid['origins'][$hr][$col];
                     if (((int) ($hCell['colspan'] ?? 1)) === 1) {
-                        $headerLabel .= ' ' . strtolower(trim((string) ($hCell['value'] ?? '')));
+                        $rawV = trim((string)($hCell['value'] ?? ''));
+                        if ($rawV !== '') {
+                            $headerLabel .= ' ' . strtolower($rawV);
+                            $flatLen = mb_strlen(preg_replace('/\s+/', ' ', $rawV));
+                            if ($flatLen > $maxHeaderLen) {
+                                $maxHeaderLen = $flatLen;
+                            }
+                        }
                     }
                 }
             }
@@ -991,12 +1108,16 @@ class PdfGenerator
                     $w = 5.5;
                 } elseif (strpos($headerLabel, 'checked') !== false || strpos($headerLabel, 'status') !== false) {
                     $w = 9.0;
-                } elseif (strpos($headerLabel, 'note') !== false) {
+                } elseif (strpos($headerLabel, 'note') !== false || strpos($headerLabel, 'remark') !== false) {
                     $w = 11.0;
+                } elseif (strpos($headerLabel, 'sample') !== false) {
+                    $w = 6.2;
                 } elseif (strpos($headerLabel, 'pos') !== false) {
                     $w = 4.2;
                 } elseif (strpos($headerLabel, 'judge') !== false || strpos($headerLabel, 'ok/ng') !== false) {
                     $w = 4.6;
+                } elseif ($totalCols <= 15 && $maxHeaderLen > 14) {
+                    $w = min(22.0, max(7.0, ceil($maxHeaderLen * 0.34)));
                 }
             } else {
                 // Production
@@ -1018,8 +1139,10 @@ class PdfGenerator
                     $w = 6.0;
                 } elseif (strpos($headerLabel, 'checked') !== false || strpos($headerLabel, 'status') !== false) {
                     $w = 9.5;
-                } elseif (strpos($headerLabel, 'note') !== false) {
+                } elseif (strpos($headerLabel, 'note') !== false || strpos($headerLabel, 'remark') !== false) {
                     $w = 11.5;
+                } elseif (strpos($headerLabel, 'sample') !== false) {
+                    $w = 7.0;
                 } elseif (
                     strpos($headerLabel, 'in') !== false ||
                     strpos($headerLabel, 'out') !== false ||
@@ -1031,8 +1154,10 @@ class PdfGenerator
                     strpos($headerLabel, 'time') !== false
                 ) {
                     $w = 6.0;
+                } elseif ($totalCols <= 15) {
+                    $w = min(26.0, max(6.8, ceil($maxHeaderLen * 0.38)));
                 } else {
-                    $w = 5.2;
+                    $w = min(12.0, max(5.2, ceil($maxHeaderLen * 0.20)));
                 }
             }
             $colWeights[$col] = $w;
@@ -1236,7 +1361,8 @@ class PdfGenerator
         string $revisi,
         string $typeProcess,
         $weeklyInfo = null,
-        array $kopData = []
+        array $kopData = [],
+        ?array $pageMeta = null
     ): string {
         $docNoClean  = $noDok;
         $revisiClean = ($revisi !== '' && $revisi !== null) ? str_pad((string)$revisi, 2, '0', STR_PAD_LEFT) : '00';
@@ -1283,7 +1409,16 @@ class PdfGenerator
                 . '<td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars((string)($reIt['value'] ?? '-'), ENT_QUOTES, 'UTF-8') . '</td>'
                 . '</tr>';
         }
-        $topRowspan = 4 + count($rightExtras);
+
+        $hasPageRow = is_array($pageMeta) && (
+            !empty($pageMeta['forceShow']) ||
+            ((int)($pageMeta['pageTotal'] ?? 0) > 1 && (int)($pageMeta['pageNumber'] ?? 0) >= 1)
+        );
+        $pageValStr = $hasPageRow
+            ? (htmlspecialchars((string)($pageMeta['pageNumber'] ?? '1'), ENT_QUOTES, 'UTF-8') . ' dari ' . htmlspecialchars((string)($pageMeta['pageTotal'] ?? '2'), ENT_QUOTES, 'UTF-8'))
+            : '';
+
+        $topRowspan = 4 + count($rightExtras) + ($hasPageRow ? 1 : 0);
 
         if ($typeProcess === 'startup') {
             $qcBox = '';
@@ -1300,13 +1435,17 @@ class PdfGenerator
                 $prodBox      = 'Approved by:<br>' . $approverProd . '<br>(Prod)<br>' . $dateProd;
             }
 
+            $firstRightHtml = $hasPageRow
+                ? '<td class="kop-info-lbl" style="width: 6.5%;">Halaman</td><td class="kop-info-val" style="width: 10.5%;">: ' . $pageValStr . '</td></tr>'
+                  . '<tr style="height: 7.5pt;"><td class="kop-info-lbl" style="width: 6.5%;">Doc No.</td><td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>'
+                : '<td class="kop-info-lbl" style="width: 6.5%;">Doc No.</td><td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>';
+
             return '
             <table class="kop-table">
                 <tr style="height: 7.5pt;">
                     <td rowspan="' . $topRowspan . '" class="kop-left" style="width: 23%;">' . $ptBlockHtml . '</td>
                     <td rowspan="' . $topRowspan . '" class="kop-center" style="width: 60%;">' . $titleHtml . '</td>
-                    <td class="kop-info-lbl" style="width: 6.5%;">Doc No.</td>
-                    <td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>
+                    ' . $firstRightHtml . '
                 </tr>
                 <tr style="height: 7.5pt;">
                     <td class="kop-info-lbl" style="width: 6.5%;">Revisi</td>
@@ -1335,13 +1474,17 @@ class PdfGenerator
             $ttdHtml = 'Approved by:<br>' . nl2br(htmlspecialchars(trim($namaApprover), ENT_QUOTES, 'UTF-8'));
         }
 
+        $firstRightProdHtml = $hasPageRow
+            ? '<td class="kop-info-lbl" style="width: 6.5%;">Halaman</td><td class="kop-info-val" style="width: 10.5%;">: ' . $pageValStr . '</td></tr>'
+              . '<tr style="height: 7.5pt;"><td class="kop-info-lbl" style="width: 6.5%;">No. Dok / No.</td><td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>'
+            : '<td class="kop-info-lbl" style="width: 6.5%;">No. Dok / No.</td><td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>';
+
         return '
         <table class="kop-table">
             <tr style="height: 7.5pt;">
                 <td rowspan="' . $topRowspan . '" class="kop-left" style="width: 23%;">' . $ptBlockHtml . '</td>
                 <td rowspan="' . $topRowspan . '" class="kop-center" style="width: 60%;">' . $titleHtml . '</td>
-                <td class="kop-info-lbl" style="width: 6.5%;">No. Dok / No.</td>
-                <td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>
+                ' . $firstRightProdHtml . '
             </tr>
             <tr style="height: 7.5pt;">
                 <td class="kop-info-lbl" style="width: 6.5%;">Revisi</td>
@@ -1393,24 +1536,37 @@ class PdfGenerator
         $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
         $monthPairs = $twoMonths ? array_chunk($monthsData, 2) : array_chunk($monthsData, 1);
 
-        $kopDataMonthly = StartupHistoryConfig::resolveKopData($histCfg, $context);
-        $kopHtml = $this->buildKopSuratHtml(
-            (string)($context['namaProduk'] ?? ''),
-            (string)($context['judulProses'] ?? ''),
-            (string)($context['noDok'] ?? ''),
-            (string)($context['machNo'] ?? ''),
-            (string)($context['tglBerlaku'] ?? ''),
-            (string)($context['namaApprover'] ?? ''),
-            (string)($context['revisi'] ?? ''),
-            'startup',
-            $context['weeklyInfo'] ?? null,
-            $kopDataMonthly
-        );
+        $kopDataMonthly  = StartupHistoryConfig::resolveKopData($histCfg, $context);
+        $pdfTotalToken   = (string)($context['_pdfTotalToken'] ?? '');
+        $pdfRunningStart = max(1, (int)($context['_pdfRunningStart'] ?? 1));
+        $extPageNum      = (int)($context['pageNumber'] ?? 0);
+        $extPageTot      = (int)($context['pageTotal'] ?? 0);
 
         $pagesHtml  = '';
         $totalPairs = count($monthPairs);
 
         foreach ($monthPairs as $pIdx => $pair) {
+            $mPageMeta = null;
+            if ($pdfTotalToken !== '') {
+                $mPageMeta = ['pageNumber' => (string)($pdfRunningStart + $pIdx), 'pageTotal' => $pdfTotalToken, 'forceShow' => true];
+            } elseif ($extPageTot > 1 && $extPageNum >= 1 && $totalPairs === 1) {
+                $mPageMeta = ['pageNumber' => (string)$extPageNum, 'pageTotal' => (string)$extPageTot, 'forceShow' => true];
+            } elseif ($totalPairs > 1) {
+                $mPageMeta = ['pageNumber' => (string)($pIdx + 1), 'pageTotal' => (string)$totalPairs, 'forceShow' => true];
+            }
+            $kopHtml = $this->buildKopSuratHtml(
+                (string)($context['namaProduk'] ?? ''),
+                (string)($context['judulProses'] ?? ''),
+                (string)($context['noDok'] ?? ''),
+                (string)($context['machNo'] ?? ''),
+                (string)($context['tglBerlaku'] ?? ''),
+                (string)($context['namaApprover'] ?? ''),
+                (string)($context['revisi'] ?? ''),
+                'startup',
+                $context['weeklyInfo'] ?? null,
+                $kopDataMonthly,
+                $mPageMeta
+            );
             $pairNotes = [];
             foreach ($pair as $mObj) {
                 foreach (($mObj['notes'] ?? []) as $nt) $pairNotes[] = $nt;
@@ -1565,6 +1721,7 @@ class PdfGenerator
         return [
             'css'       => $css,
             'pagesHtml' => $pagesHtml,
+            'pageCount' => max(1, (int)$totalPairs),
         ];
     }
 
@@ -1600,19 +1757,11 @@ class PdfGenerator
 
         $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
 
-        $kopDataMonthly = StartupHistoryConfig::resolveKopData($histCfg, $context);
-        $kopHtml = $this->buildKopSuratHtml(
-            (string)($context['namaProduk'] ?? ''),
-            (string)($context['judulProses'] ?? ''),
-            (string)($context['noDok'] ?? ''),
-            (string)($context['machNo'] ?? ''),
-            (string)($context['tglBerlaku'] ?? ''),
-            (string)($context['namaApprover'] ?? ''),
-            (string)($context['revisi'] ?? ''),
-            'startup',
-            $context['weeklyInfo'] ?? null,
-            $kopDataMonthly
-        );
+        $kopDataMonthly  = StartupHistoryConfig::resolveKopData($histCfg, $context);
+        $pdfTotalToken   = (string)($context['_pdfTotalToken'] ?? '');
+        $pdfRunningStart = max(1, (int)($context['_pdfRunningStart'] ?? 1));
+        $extPageNum      = (int)($context['pageNumber'] ?? 0);
+        $extPageTot      = (int)($context['pageTotal'] ?? 0);
 
         $pagesHtml   = '';
         $totalMonths = count($monthsData);
@@ -1635,6 +1784,27 @@ class PdfGenerator
         };
 
         foreach ($monthsData as $mIdx => $mData) {
+            $mPageMeta = null;
+            if ($pdfTotalToken !== '') {
+                $mPageMeta = ['pageNumber' => (string)($pdfRunningStart + $mIdx), 'pageTotal' => $pdfTotalToken, 'forceShow' => true];
+            } elseif ($extPageTot > 1 && $extPageNum >= 1 && $totalMonths === 1) {
+                $mPageMeta = ['pageNumber' => (string)$extPageNum, 'pageTotal' => (string)$extPageTot, 'forceShow' => true];
+            } elseif ($totalMonths > 1) {
+                $mPageMeta = ['pageNumber' => (string)($mIdx + 1), 'pageTotal' => (string)$totalMonths, 'forceShow' => true];
+            }
+            $kopHtml = $this->buildKopSuratHtml(
+                (string)($context['namaProduk'] ?? ''),
+                (string)($context['judulProses'] ?? ''),
+                (string)($context['noDok'] ?? ''),
+                (string)($context['machNo'] ?? ''),
+                (string)($context['tglBerlaku'] ?? ''),
+                (string)($context['namaApprover'] ?? ''),
+                (string)($context['revisi'] ?? ''),
+                'startup',
+                $context['weeklyInfo'] ?? null,
+                $kopDataMonthly,
+                $mPageMeta
+            );
             $breakCls = ($mIdx < $totalMonths - 1) ? ' page-break' : '';
 
             $ranges = [
@@ -1809,6 +1979,7 @@ class PdfGenerator
         return [
             'css'       => $css,
             'pagesHtml' => $pagesHtml,
+            'pageCount' => max(1, (int)$totalMonths),
         ];
     }
 }

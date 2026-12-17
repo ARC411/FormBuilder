@@ -331,6 +331,63 @@ class FormBuilder extends BaseController
 
         $slotStats = $this->computeSlotStats($revisionId, $detectedKategori, $rawParams);
 
+        // Ambil daftar proses lain pada device yang sama untuk dropdown "Lampirkan Proses Pasangan" (Multi-Halaman)
+        $deviceProcesses = [];
+        try {
+            $curProcRow = $this->processModel->where('process_code', $processCode)->first();
+            $curDevCode = trim((string)($curProcRow['device'] ?? (explode('-', $processCode)[0] ?? '')));
+            $curDocNo   = trim((string)($curProcRow['docno'] ?? ''));
+            $normalizeDocBase = static function (string $d): string {
+                $parts = explode('-', strtoupper(trim($d)));
+                if (count($parts) >= 4 && ctype_digit(end($parts))) {
+                    array_pop($parts);
+                }
+                return implode('-', $parts);
+            };
+            $curDocBase = $curDocNo !== '' ? $normalizeDocBase($curDocNo) : '';
+
+            if ($curDevCode !== '') {
+                $sibRows = \Config\Database::connect()->table('proses')
+                    ->select('process_code, name, docno, type')
+                    ->where('device', $curDevCode)
+                    ->orderBy('process_code', 'ASC')
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($sibRows as $sr) {
+                    $sCode = trim((string)($sr['process_code'] ?? ''));
+                    if ($sCode === '' || strcasecmp($sCode, $processCode) === 0) {
+                        continue;
+                    }
+                    $sType = strtolower(trim((string)($sr['type'] ?? '')));
+                    if (!in_array($sType, ['production', 'foregoing', 'startup'], true)) {
+                        $sType = \App\Libraries\StartupHistoryConfig::inferDocTypeFromProcessCode($sCode);
+                    }
+                    $sDocNo   = trim((string)($sr['docno'] ?? ''));
+                    $sameDoc  = ($curDocBase !== '' && $sDocNo !== '' && $normalizeDocBase($sDocNo) === $curDocBase);
+                    $deviceProcesses[] = [
+                        'process_code' => $sCode,
+                        'name'         => trim((string)($sr['name'] ?? $sCode)),
+                        'docno'        => $sDocNo,
+                        'doc_type'     => $sType,
+                        'same_docno'   => $sameDoc,
+                    ];
+                }
+                usort($deviceProcesses, static function (array $a, array $b): int {
+                    if ($a['same_docno'] !== $b['same_docno']) {
+                        return $a['same_docno'] ? -1 : 1;
+                    }
+                    $ord = ['production' => 1, 'foregoing' => 2, 'startup' => 3];
+                    $oa  = $ord[$a['doc_type']] ?? 9;
+                    $ob  = $ord[$b['doc_type']] ?? 9;
+                    if ($oa !== $ob) return $oa <=> $ob;
+                    return strcmp($a['process_code'], $b['process_code']);
+                });
+            }
+        } catch (\Throwable $e) {
+            $deviceProcesses = [];
+        }
+
         $data = [
             'process_code'     => $processCode,
             'revision'         => $revision,
@@ -352,7 +409,8 @@ class FormBuilder extends BaseController
             'is_latest_revision' => $isLatestRevision,
             'slot_stats'         => $slotStats,
             'params_list'        => $rawParams,
-            'tree_params'        => $treeParams
+            'tree_params'        => $treeParams,
+            'device_processes'   => $deviceProcesses,
         ]);
     }
 
@@ -1331,7 +1389,8 @@ class FormBuilder extends BaseController
             $stdMarker = \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER;
         } else {
             $hdrLbl    = trim((string)($colConfig['multi_row_header_label'] ?? ''));
-            $stdMarker = $hdrLbl !== '' ? $hdrLbl : 'Sample / Label';
+            $hdrLvl    = max(0, min(5, (int)($colConfig['multi_row_header_level'] ?? 0)));
+            $stdMarker = \App\Libraries\GridBlockHelper::encodeHeaderMeta($hdrLbl !== '' ? $hdrLbl : 'Sample / Label', $hdrLvl);
         }
 
         $cells = is_array($colConfig['multi_row_cells'] ?? null) ? array_values($colConfig['multi_row_cells']) : [];
@@ -1712,9 +1771,19 @@ class FormBuilder extends BaseController
         if (!isset($decoded['stacked_tables']) && is_array($existingHc) && !empty($existingHc['stacked_tables'])) {
             $decoded['stacked_tables'] = $existingHc['stacked_tables'];
         }
+        if (isset($decoded['multi_page_config'])) {
+            $decoded['multi_page_config'] = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig(
+                $decoded['multi_page_config'],
+                (string)($revRow['process_code'] ?? '')
+            );
+        }
 
         $katForm    = (string)($revRow['kategori_form'] ?? '');
         $normalized = \App\Libraries\StartupHistoryConfig::normalize($decoded, $katForm);
+        $normalized['multi_page_config'] = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig(
+            $normalized['multi_page_config'] ?? null,
+            (string)($revRow['process_code'] ?? '')
+        );
         $mode       = $normalized['template_mode'] ?? 'default';
         $hasCustom  = \App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($normalized);
         $saveJson   = !$hasCustom ? null : json_encode($normalized, JSON_UNESCAPED_UNICODE);
@@ -1746,8 +1815,12 @@ class FormBuilder extends BaseController
         $layoutType = trim((string)$this->request->getPost('layout_type')) ?: 'horizontal';
         $matrixRowsRaw = $this->request->getPost('matrix_rows');
         $firstColName  = trim((string)$this->request->getPost('first_col_name'));
-        $initialParam  = trim((string)$this->request->getPost('initial_param_name'));
-        $initialTipe   = trim((string)$this->request->getPost('initial_tipe_input')) ?: 'number';
+        $initialParam   = trim((string)$this->request->getPost('initial_param_name'));
+        $initialTipe    = trim((string)$this->request->getPost('initial_tipe_input')) ?: 'number';
+        $pagePlacement  = strtolower(trim((string)($this->request->getPost('page_placement') ?? 'page_1')));
+        $pageNumberReq  = (int)($this->request->getPost('page_number') ?? 2);
+        $pageLabelReq   = trim((string)($this->request->getPost('page_label') ?? ''));
+        $pageTitleReq   = trim((string)($this->request->getPost('page_title') ?? ''));
 
         if (!$revisionId || $tableName === '') {
             return $this->response->setJSON(['status' => 'error', 'message' => 'Nama tabel dan ID revisi wajib diisi!']);
@@ -1885,16 +1958,74 @@ class FormBuilder extends BaseController
             return $this->response->setJSON(['status' => 'error', 'message' => $e->getMessage()]);
         }
 
+        // Terapkan pilihan penempatan halaman (Halaman 1 vs Halaman 2, 3, dst.) ke history_config revisi
+        $pageInfoMsg   = '';
+        $savedHcJson   = $revRow['history_config'] ?? null;
+        if ($newTableIdx >= 2 && $layoutType !== 'vertical') {
+            $hcCur = !empty($revRow['history_config'])
+                ? (is_string($revRow['history_config']) ? json_decode($revRow['history_config'], true) : $revRow['history_config'])
+                : [];
+            if (!is_array($hcCur)) {
+                $hcCur = [];
+            }
+            $mpCur = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig(
+                $hcCur['multi_page_config'] ?? null,
+                (string)($revRow['process_code'] ?? '')
+            );
+
+            $needSaveHc = false;
+            if (in_array($pagePlacement, ['new_page_same', 'new_page_sep', 'join_page'], true)) {
+                $targetPage = max(2, min(20, $pageNumberReq ?: 2));
+                $mpCur['enabled'] = true;
+                if ($pagePlacement === 'new_page_same') {
+                    $mpCur['excel_mode'] = 'same_sheet';
+                } elseif ($pagePlacement === 'new_page_sep') {
+                    $mpCur['excel_mode'] = 'separate_sheet';
+                }
+                $mpCur['table_pages'][(string)$newTableIdx] = [
+                    'page'         => $targetPage,
+                    'label'        => mb_substr($pageLabelReq, 0, 31),
+                    'custom_title' => mb_substr($pageTitleReq, 0, 200),
+                ];
+                $hcCur['multi_page_config'] = $mpCur;
+                $needSaveHc = true;
+
+                $modeDesc = ($mpCur['excel_mode'] === 'separate_sheet')
+                    ? 'Sheet/Tab Excel Berbeda'
+                    : 'Sheet Excel Sama — Atas-Bawah (Bolak-Balik)';
+                $pageInfoMsg = " & ditempatkan ke Halaman {$targetPage} ({$modeDesc})";
+            } elseif (!empty($mpCur['enabled']) && !empty($mpCur['split_tables_as_pages'])) {
+                // Jika mode auto-split lama sedang aktif tetapi user memilih "Tetap di Halaman 1", kunci eksplisit ke page=1
+                $mpCur['table_pages'][(string)$newTableIdx] = [
+                    'page'         => 1,
+                    'label'        => '',
+                    'custom_title' => '',
+                ];
+                $hcCur['multi_page_config'] = $mpCur;
+                $needSaveHc = true;
+            }
+
+            if ($needSaveHc) {
+                $savedHcJson = !\App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($hcCur)
+                    ? null
+                    : json_encode($hcCur, JSON_UNESCAPED_UNICODE);
+                $this->formRevModel->protect(false)->update($revisionId, [
+                    'history_config' => $savedHcJson,
+                ]);
+            }
+        }
+
         $this->catatLog(
             'TAMBAH TABEL BARU',
-            "Menambahkan Tabel {$newTableIdx} ('{$tableName}') dengan bentuk " . strtoupper($layoutType) . " pada Revisi " . ($revRow['revisi'] ?? '-'),
+            "Menambahkan Tabel {$newTableIdx} ('{$tableName}') dengan bentuk " . strtoupper($layoutType) . "{$pageInfoMsg} pada Revisi " . ($revRow['revisi'] ?? '-'),
             $revRow['process_code'] ?? ''
         );
 
         return $this->response->setJSON([
-            'status'      => 'success',
-            'table_index' => $newTableIdx,
-            'message'     => "Tabel {$newTableIdx} ('{$tableName}') berhasil ditambahkan!"
+            'status'         => 'success',
+            'table_index'    => $newTableIdx,
+            'history_config' => $savedHcJson,
+            'message'        => "Tabel {$newTableIdx} ('{$tableName}') berhasil ditambahkan{$pageInfoMsg}!"
         ]);
     }
 
@@ -1926,16 +2057,24 @@ class FormBuilder extends BaseController
             ->where('table_index', $tableIndex)
             ->delete();
 
-        // Bersihkan konfigurasi lipat tabel (stacked_tables) untuk table_index yang baru dihapus
+        // Bersihkan konfigurasi lipat tabel (stacked_tables) & multi_page_config.table_pages untuk table_index yang baru dihapus
         if (!empty($revRow['history_config'])) {
             $hcCur = is_string($revRow['history_config'])
                 ? json_decode($revRow['history_config'], true)
                 : $revRow['history_config'];
+            $hcModified = false;
             if (is_array($hcCur) && isset($hcCur['stacked_tables'][(string)$tableIndex])) {
                 unset($hcCur['stacked_tables'][(string)$tableIndex]);
                 if (empty($hcCur['stacked_tables'])) {
                     unset($hcCur['stacked_tables']);
                 }
+                $hcModified = true;
+            }
+            if (is_array($hcCur) && isset($hcCur['multi_page_config']['table_pages'][(string)$tableIndex])) {
+                unset($hcCur['multi_page_config']['table_pages'][(string)$tableIndex]);
+                $hcModified = true;
+            }
+            if ($hcModified) {
                 $hcNew  = !\App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($hcCur)
                     ? null
                     : json_encode($hcCur, JSON_UNESCAPED_UNICODE);
@@ -1966,10 +2105,20 @@ class FormBuilder extends BaseController
         $targetType      = strtolower(trim((string)$this->request->getPost('target_type')));
         $matrixRowsRaw   = $this->request->getPost('matrix_rows');
         $gridHeaderLabel = trim((string)$this->request->getPost('grid_header_label'));
+        $gridHeaderLevel = max(0, min(5, (int)($this->request->getPost('grid_header_level') ?? 0)));
+        if ($gridHeaderLabel !== '' && $gridHeaderLabel !== \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER) {
+            $gridHeaderLabel = \App\Libraries\GridBlockHelper::encodeHeaderMeta($gridHeaderLabel, $gridHeaderLevel);
+        }
         $colCodeMode     = strtolower(trim((string)$this->request->getPost('col_code_mode'))) ?: 'suffix';
-        $rawStackGroup   = $this->request->getPost('stack_parent_group');
-        $hasStackParam   = ($rawStackGroup !== null);
-        $stackGroupClean = trim((string)$rawStackGroup);
+        $rawStackGroup    = $this->request->getPost('stack_parent_group');
+        $hasStackParam    = ($rawStackGroup !== null);
+        $stackGroupClean  = trim((string)$rawStackGroup);
+        $rawTablePageMode = $this->request->getPost('table_page_mode');
+        $hasPageModeParam = ($rawTablePageMode !== null);
+        $tablePageMode    = strtolower(trim((string)$rawTablePageMode));
+        $tablePageNum     = max(2, min(20, (int)($this->request->getPost('table_page_number') ?: 2)));
+        $tablePageLabel   = trim((string)($this->request->getPost('table_page_label') ?? ''));
+        $tablePageTitle   = trim((string)($this->request->getPost('table_page_title') ?? ''));
 
         if (!$revisionId || !in_array($targetType, ['horizontal', 'matrix', 'vertical'], true)) {
             return $this->response->setJSON([
@@ -2412,31 +2561,74 @@ class FormBuilder extends BaseController
                 ]);
             }
 
-            // Simpan / perbarui konfigurasi Lipat / Tumpuk Tabel (stacked_tables) di history_config JSON
-            $updatedHistCfg = $hcCurrent;
+            // Simpan / perbarui konfigurasi Lipat / Tumpuk Tabel (stacked_tables) & Multi-Halaman di history_config JSON
+            $updatedHistCfg = is_array($hcCurrent) ? $hcCurrent : [];
             $needSaveHc     = false;
             if ($targetType === 'vertical') {
                 if (!empty($updatedHistCfg['stacked_tables'])) {
                     unset($updatedHistCfg['stacked_tables']);
                     $needSaveHc = true;
                 }
-            } elseif ($tableIndex >= 2 && $hasStackParam) {
-                if (!isset($updatedHistCfg['stacked_tables']) || !is_array($updatedHistCfg['stacked_tables'])) {
-                    $updatedHistCfg['stacked_tables'] = [];
+                if (!empty($updatedHistCfg['multi_page_config']['split_tables_as_pages']) || !empty($updatedHistCfg['multi_page_config']['table_pages'])) {
+                    $updatedHistCfg['multi_page_config']['split_tables_as_pages'] = false;
+                    $updatedHistCfg['multi_page_config']['table_pages'] = [];
+                    if (empty($updatedHistCfg['multi_page_config']['linked_processes'])) {
+                        $updatedHistCfg['multi_page_config']['enabled'] = false;
+                    }
+                    $needSaveHc = true;
                 }
-                if ($stackGroupClean !== '') {
-                    $updatedHistCfg['stacked_tables'][(string)$tableIndex] = ['parent_group' => $stackGroupClean];
+            } elseif ($tableIndex >= 2 && ($hasStackParam || $hasPageModeParam)) {
+                $mpCur = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig(
+                    $updatedHistCfg['multi_page_config'] ?? null,
+                    (string)($revRow['process_code'] ?? '')
+                );
+                if (in_array($tablePageMode, ['same_sheet', 'separate_sheet'], true)) {
+                    // Mode Halaman Baru: keluarkan dari stacked_tables dan tetapkan nomor halaman eksplisit untuk tabel ini saja
+                    if (isset($updatedHistCfg['stacked_tables'][(string)$tableIndex])) {
+                        unset($updatedHistCfg['stacked_tables'][(string)$tableIndex]);
+                        if (empty($updatedHistCfg['stacked_tables'])) {
+                            unset($updatedHistCfg['stacked_tables']);
+                        }
+                    }
+                    $mpCur['enabled']    = true;
+                    $mpCur['excel_mode'] = $tablePageMode;
+                    $mpCur['table_pages'][(string)$tableIndex] = [
+                        'page'         => $tablePageNum,
+                        'label'        => mb_substr($tablePageLabel, 0, 31),
+                        'custom_title' => mb_substr($tablePageTitle, 0, 200),
+                    ];
+                    $updatedHistCfg['multi_page_config'] = $mpCur;
+                    $needSaveHc = true;
                 } else {
-                    unset($updatedHistCfg['stacked_tables'][(string)$tableIndex]);
+                    // Bukan Halaman Baru -> atur stacked_tables seperti biasa (dan kembalikan tabel ini ke Halaman 1 bila user memilih sejajar)
+                    if (!isset($updatedHistCfg['stacked_tables']) || !is_array($updatedHistCfg['stacked_tables'])) {
+                        $updatedHistCfg['stacked_tables'] = [];
+                    }
+                    if ($hasStackParam && $stackGroupClean !== '') {
+                        $updatedHistCfg['stacked_tables'][(string)$tableIndex] = ['parent_group' => $stackGroupClean];
+                    } elseif ($hasStackParam) {
+                        unset($updatedHistCfg['stacked_tables'][(string)$tableIndex]);
+                    }
+                    if (empty($updatedHistCfg['stacked_tables'])) {
+                        unset($updatedHistCfg['stacked_tables']);
+                    }
+                    if ($hasPageModeParam && $tablePageMode === 'inline') {
+                        if (!empty($mpCur['split_tables_as_pages'])) {
+                            $mpCur['table_pages'][(string)$tableIndex] = ['page' => 1, 'label' => '', 'custom_title' => ''];
+                        } else {
+                            unset($mpCur['table_pages'][(string)$tableIndex]);
+                        }
+                        $stillHasOtherPage2 = \App\Libraries\StartupHistoryConfig::hasExplicitTablePage2Plus($mpCur);
+                        if (!$stillHasOtherPage2 && empty($mpCur['split_tables_as_pages']) && empty($mpCur['linked_processes'])) {
+                            $mpCur['enabled'] = false;
+                        }
+                        $updatedHistCfg['multi_page_config'] = $mpCur;
+                    }
+                    $needSaveHc = true;
                 }
-                if (empty($updatedHistCfg['stacked_tables'])) {
-                    unset($updatedHistCfg['stacked_tables']);
-                }
-                $needSaveHc = true;
             }
             if ($needSaveHc) {
-                $hcMode = $updatedHistCfg['template_mode'] ?? 'default';
-                $hcJson = ($hcMode === 'default' && empty($updatedHistCfg['stacked_tables']))
+                $hcJson = !\App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($updatedHistCfg)
                     ? null
                     : json_encode($updatedHistCfg, JSON_UNESCAPED_UNICODE);
                 $this->formRevModel->protect(false)->update($revisionId, [
@@ -2469,10 +2661,16 @@ class FormBuilder extends BaseController
         $newLbl = $typeLabels[$targetType] ?? strtoupper($targetType);
 
         $stackMsgSuffix = '';
-        if ($tableIndex >= 2 && $targetType !== 'vertical' && $hasStackParam) {
-            $stackMsgSuffix = ($stackGroupClean !== '')
-                ? " & dilipat di bawah grup '{$stackGroupClean}' pada History/Excel/PDF"
-                : " (tampil sejajar normal pada History/Excel/PDF)";
+        if ($tableIndex >= 2 && $targetType !== 'vertical') {
+            if ($tablePageMode === 'same_sheet') {
+                $stackMsgSuffix = " & ditempatkan ke Halaman {$tablePageNum} (Sheet Excel Sama — Atas-Bawah)";
+            } elseif ($tablePageMode === 'separate_sheet') {
+                $stackMsgSuffix = " & ditempatkan ke Halaman {$tablePageNum} (Sheet/Tab Excel Berbeda)";
+            } elseif ($hasStackParam) {
+                $stackMsgSuffix = ($stackGroupClean !== '')
+                    ? " & dilipat di bawah grup '{$stackGroupClean}' pada History/Excel/PDF"
+                    : " (tampil sejajar di Halaman 1 pada History/Excel/PDF)";
+            }
         }
 
         $this->catatLog(
@@ -2533,20 +2731,26 @@ class FormBuilder extends BaseController
         $newLayoutMode = $stillHasMatrix ? 'matrix_grid' : 'standard';
         $updatePayload = ['layout_mode' => $newLayoutMode];
 
-        // Bersihkan stacked_tables apabila tabel asal >= 2 sudah tidak punya parameter tersisa
+        // Bersihkan stacked_tables & multi_page_config.table_pages apabila tabel asal >= 2 sudah tidak punya parameter tersisa
         $hcRaw = $revRow['history_config'] ?? null;
         $hcArr = is_string($hcRaw) ? json_decode($hcRaw, true) : (is_array($hcRaw) ? $hcRaw : null);
         $hcChanged = false;
-        if (is_array($hcArr) && !empty($hcArr['stacked_tables']) && is_array($hcArr['stacked_tables'])) {
+        if (is_array($hcArr)) {
             foreach ($sourceTableIndexes as $srcIdx) {
                 $srcKey = (string)((int)$srcIdx);
-                if ((int)$srcIdx >= 2 && empty($populatedTables[(int)$srcIdx]) && isset($hcArr['stacked_tables'][$srcKey])) {
-                    unset($hcArr['stacked_tables'][$srcKey]);
-                    $hcChanged = true;
+                if ((int)$srcIdx >= 2 && empty($populatedTables[(int)$srcIdx])) {
+                    if (isset($hcArr['stacked_tables'][$srcKey])) {
+                        unset($hcArr['stacked_tables'][$srcKey]);
+                        $hcChanged = true;
+                    }
+                    if (isset($hcArr['multi_page_config']['table_pages'][$srcKey])) {
+                        unset($hcArr['multi_page_config']['table_pages'][$srcKey]);
+                        $hcChanged = true;
+                    }
                 }
             }
             if ($hcChanged) {
-                if (empty($hcArr['stacked_tables'])) {
+                if (isset($hcArr['stacked_tables']) && empty($hcArr['stacked_tables'])) {
                     unset($hcArr['stacked_tables']);
                 }
                 $updatePayload['history_config'] = !\App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($hcArr)
@@ -3746,33 +3950,51 @@ class FormBuilder extends BaseController
             return $this->response->setJSON(['status' => 'error', 'message' => 'Nama tidak boleh kosong!']);
         }
 
-        // MODE EDIT HEADER: Ubah nama judul kolom "Sample / Label" (misal jadi "Pos")
+        // MODE EDIT HEADER: Ubah nama & tingkat header kolom "Sample / Label" (misal jadi "Pos" atau masuk ke Tingkat 2 di bawah Measuring)
         if ($mode === 'edit_header') {
-            $revRow   = $this->formRevModel->find($revisionId);
-            $procCode = $revRow['process_code'] ?? '';
+            $revRow       = $this->formRevModel->find($revisionId);
+            $procCode     = $revRow['process_code'] ?? '';
+            $headerLevel  = max(0, min(5, (int)($this->request->getPost('header_level') ?? 0)));
+            $tblIdxFilter = (int)($this->request->getPost('table_index') ?? 0);
+            $oldRawStd    = trim((string)($this->request->getPost('old_raw_std') ?? ''));
+            $isMultiGrp   = ((string)($this->request->getPost('is_multi_group') ?? '0') === '1');
+            $encodedStd   = \App\Libraries\GridBlockHelper::encodeHeaderMeta($rowLabel, $headerLevel);
 
-            // Ambil semua revision_id milik process_code ini agar di History (revisi berapa pun) namanya ikut berubah!
-            $allRevs = $procCode
+            // Jika multi-group (ada 2+ kolom label kiri berbeda di tabel), batasi hanya ke revisi & grup label tersebut agar tidak menimpa grup lain
+            $allRevs = (!$isMultiGrp && $procCode)
                 ? $this->formRevModel->where('process_code', $procCode)->findAll()
                 : [['id' => $revisionId]];
             $revIds = array_column($allRevs, 'id');
 
             $db = \Config\Database::connect();
-            $db->table('form_parameters')
+            $qb = $db->table('form_parameters')
                 ->whereIn('revision_id', !empty($revIds) ? $revIds : [$revisionId])
                 ->where('posisi_grid IS NOT NULL', null, false)
                 ->where('posisi_grid !=', '')
-                ->update(['standar_nilai' => $rowLabel]);
+                ->groupStart()
+                    ->where('standar_nilai IS NULL', null, false)
+                    ->orWhere('standar_nilai !=', \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER)
+                ->groupEnd();
 
+            if ($tblIdxFilter >= 1) {
+                $qb->where('table_index', $tblIdxFilter);
+            }
+            if ($isMultiGrp && $oldRawStd !== '') {
+                $qb->where('standar_nilai', $oldRawStd);
+            }
+
+            $qb->update(['standar_nilai' => $encodedStd]);
+
+            $lvlInfo = ($headerLevel > 0) ? (" (Tingkat " . ($headerLevel + 1) . ")") : " (Tingkat 1 / Luar)";
             $this->catatLog(
                 'EDIT HEADER FOREGOING',
-                "Mengubah nama kolom header matriks dari '{$oldLabel}' menjadi '{$rowLabel}' pada Revisi " . ($revRow['revisi'] ?? '-'),
+                "Mengubah header kolom matriks dari '{$oldLabel}' menjadi '{$rowLabel}'{$lvlInfo} pada Revisi " . ($revRow['revisi'] ?? '-'),
                 $procCode
             );
 
             return $this->response->setJSON([
                 'status'  => 'success',
-                'message' => "Nama kolom berhasil diubah menjadi '$rowLabel'."
+                'message' => "Kolom header berhasil diubah menjadi '{$rowLabel}'{$lvlInfo}."
             ]);
         }
 
@@ -4284,24 +4506,137 @@ class FormBuilder extends BaseController
             : (($kategoriForm === 'foregoing') ? 'FOREGOING CHECK SHEET ' : 'START UP CHECK SHEET ');
         $judulProses = (stripos($processName, 'SHEET') !== false) ? $processName : ($titlePrefix . $processName);
 
-        $historyHtml = view('history_table_dynamic', [
-            'process_code'     => $processCode,
-            'judul_proses'     => $judulProses,
-            'kategori_form'    => $kategoriForm,
-            'revisi_label'     => $revLabel,
-            'revision'         => $revision,
-            'treeParams'       => $treeParams,
-            'alldata'          => $sampleRows,
-            'is_export'        => false,
-            'is_preview'       => true,
-            'show_finish_cols' => false,
-            'machNo'           => 'MC-01',
-            'namaProduk'       => $namaProduk,
-            'noDok'            => $noDok,
-            'prosesInfo'       => $procInfo ?: [],
-            'dateStart'        => date('Y-m-01'),
-            'dateEnd'          => date('Y-m-t'),
-        ]);
+        $histCfgPrev  = \App\Libraries\StartupHistoryConfig::resolve($revision, $kategoriForm);
+        $mpPrev       = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig($histCfgPrev['multi_page_config'] ?? null, $processCode);
+        $tableGroups  = \App\Libraries\StartupHistoryConfig::resolveSplitTableGroups($treeParams, $histCfgPrev);
+        $hasMultiPrev = \App\Libraries\StartupHistoryConfig::isMultiPageActive($histCfgPrev)
+            && (count($tableGroups) > 1 || !empty($mpPrev['linked_processes']));
+
+        $excelModeBadge = ($mpPrev['excel_mode'] === 'separate_sheet')
+            ? '<span class="badge bg-info text-dark ms-2"><i class="fas fa-folder-open me-1"></i>Excel: Tab / Sheet Berbeda</span>'
+            : '<span class="badge bg-warning text-dark ms-2"><i class="fas fa-file-excel me-1"></i>Excel: 1 Sheet (Atas–Bawah + Page Break)</span>';
+
+        $validLinkedPrev = 0;
+        if (!empty($mpPrev['enabled']) && !empty($mpPrev['linked_processes'])) {
+            foreach ($mpPrev['linked_processes'] as $lpC) {
+                $codeC = trim((string)($lpC['process_code'] ?? ''));
+                if ($codeC !== '' && strcasecmp($codeC, $processCode) !== 0) {
+                    $validLinkedPrev++;
+                }
+            }
+        }
+        $totalPreviewPages = count($tableGroups) + $validLinkedPrev;
+
+        $historyPagesHtml = '';
+        $pageCounter      = 0;
+
+        foreach ($tableGroups as $tgIdx => $tg) {
+            $pageCounter++;
+            $domId = 'table' . $pageCounter;
+            $subTree = $tg['nodes'];
+            $pTitleOvr = trim((string)($tg['custom_title'] ?? ''));
+
+            if ($hasMultiPrev) {
+                $pLbl = trim((string)($tg['label'] ?? ('Hal ' . $pageCounter)));
+                $historyPagesHtml .= '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 mb-2 ' . ($pageCounter > 1 ? 'mt-4 ' : '') . 'bg-dark text-white rounded shadow-sm small">'
+                    . '<div><i class="fas fa-file-alt text-warning me-1"></i> <b>Halaman ' . $pageCounter . ' dari ' . $totalPreviewPages . '</b> &mdash; ' . esc($pLbl)
+                    . ' <span class="text-white-50">(Tabel ' . esc(implode('+', $tg['table_indices'])) . ' &bull; ' . esc(strtoupper($processCode)) . ')</span></div>'
+                    . '<div>' . $excelModeBadge . '</div>'
+                    . '</div>';
+            }
+
+            $historyPagesHtml .= view('history_table_dynamic', [
+                'process_code'       => $processCode,
+                'judul_proses'       => $pTitleOvr !== '' ? $pTitleOvr : $judulProses,
+                'kop_title_override' => $pTitleOvr,
+                'table_dom_id'       => $domId,
+                'kategori_form'      => $kategoriForm,
+                'revisi_label'       => $revLabel,
+                'revision'           => $revision,
+                'treeParams'         => $subTree,
+                'alldata'            => $sampleRows,
+                'is_export'          => false,
+                'is_preview'         => true,
+                'show_finish_cols'   => false,
+                'machNo'             => 'MC-01',
+                'namaProduk'         => $namaProduk,
+                'noDok'              => $noDok,
+                'prosesInfo'         => $procInfo ?: [],
+                'dateStart'          => date('Y-m-01'),
+                'dateEnd'            => date('Y-m-t'),
+                'page_number'        => $totalPreviewPages > 1 ? $pageCounter : 0,
+                'page_total'         => $totalPreviewPages > 1 ? $totalPreviewPages : 0,
+            ]);
+        }
+
+        // Lampirkan Live Preview dari proses pasangan (linked_processes) jika diaktifkan
+        if (!empty($mpPrev['enabled']) && !empty($mpPrev['linked_processes'])) {
+            foreach ($mpPrev['linked_processes'] as $lp) {
+                $lpCode = trim((string)($lp['process_code'] ?? ''));
+                if ($lpCode === '' || strcasecmp($lpCode, $processCode) === 0) continue;
+                $pageCounter++;
+                $domId   = 'table' . $pageCounter;
+                $lpType  = (string)($lp['doc_type'] ?? \App\Libraries\StartupHistoryConfig::inferDocTypeFromProcessCode($lpCode));
+                $lpLabel = trim((string)($lp['label'] ?? ('Hal ' . $pageCounter)));
+                $lpTitle = trim((string)($lp['custom_title'] ?? ''));
+
+                $lpRev = $this->formRevModel->where('process_code', $lpCode)->orderBy('id', 'DESC')->first();
+                $lpProcInfo = $this->processModel->where('process_code', $lpCode)->first() ?: [];
+                $lpProcName = (string)($lpProcInfo['name'] ?? strtoupper($lpCode));
+                $lpNoDok    = trim((string)($lpProcInfo['docno'] ?? $noDok));
+
+                $historyPagesHtml .= '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 mt-4 mb-2 bg-primary text-white rounded shadow-sm small">'
+                    . '<div><i class="fas fa-link text-warning me-1"></i> <b>Halaman ' . $pageCounter . ' dari ' . $totalPreviewPages . ' (Proses Pasangan)</b> &mdash; ' . esc($lpLabel)
+                    . ' <span class="text-white-50">(' . esc(strtoupper($lpCode)) . ' &bull; ' . esc(strtoupper($lpType)) . ')</span></div>'
+                    . '<div>' . $excelModeBadge . '</div>'
+                    . '</div>';
+
+                if ($lpRev) {
+                    $lpKat    = (string)($lpRev['kategori_form'] ?: $lpType);
+                    $lpParams = $this->formParamModel->where('revision_id', $lpRev['id'])->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
+                    if (!empty($lpParams)) {
+                        $lpTree    = $this->buildTree($lpParams);
+                        $lpSamples = $this->buildSampleHistoryRows($lpParams, $lpRev, $lpKat);
+                        $lpRevLbl  = str_pad((string)($lpRev['revisi'] ?? '0'), 2, '0', STR_PAD_LEFT);
+                        $lpPrefix  = ($lpKat === 'production')
+                            ? 'PRODUCTION PROCESS CONTROL SHEET '
+                            : (($lpKat === 'foregoing') ? 'FOREGOING CHECK SHEET ' : 'START UP CHECK SHEET ');
+                        $lpJudul   = $lpTitle !== ''
+                            ? $lpTitle
+                            : ((stripos($lpProcName, 'SHEET') !== false) ? $lpProcName : ($lpPrefix . $lpProcName));
+
+                        $historyPagesHtml .= view('history_table_dynamic', [
+                            'process_code'       => $lpCode,
+                            'judul_proses'       => $lpJudul,
+                            'kop_title_override' => $lpTitle,
+                            'table_dom_id'       => $domId,
+                            'kategori_form'      => $lpKat,
+                            'revisi_label'       => $lpRevLbl,
+                            'revision'           => $lpRev,
+                            'treeParams'         => $lpTree,
+                            'alldata'            => $lpSamples,
+                            'is_export'          => false,
+                            'is_preview'         => true,
+                            'show_finish_cols'   => false,
+                            'machNo'             => 'MC-01',
+                            'namaProduk'         => $namaProduk,
+                            'noDok'              => $lpNoDok,
+                            'prosesInfo'         => $lpProcInfo,
+                            'dateStart'          => date('Y-m-01'),
+                            'dateEnd'            => date('Y-m-t'),
+                            'page_number'        => $totalPreviewPages > 1 ? $pageCounter : 0,
+                            'page_total'         => $totalPreviewPages > 1 ? $totalPreviewPages : 0,
+                        ]);
+                    } else {
+                        $historyPagesHtml .= '<div class="alert alert-warning small">Proses pasangan <b>' . esc($lpCode) . '</b> belum memiliki parameter di Form Builder (saat History/Export asli akan otomatis menarik struktur form-nya).</div>';
+                    }
+                } else {
+                    $historyPagesHtml .= '<div class="alert alert-warning small">Proses pasangan <b>' . esc($lpCode) . '</b> belum dibuka di Form Builder (saat History/Export asli akan otomatis di-load/parse).</div>';
+                }
+            }
+        }
+
+        $historyHtml = $historyPagesHtml;
 
         return $this->response->setJSON([
             'status'        => 'success',

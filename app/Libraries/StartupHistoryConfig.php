@@ -92,6 +92,17 @@ class StartupHistoryConfig
         'fallback_col',
     ];
 
+    public const MULTI_PAGE_EXCEL_MODES = [
+        'same_sheet',
+        'separate_sheet',
+    ];
+
+    public const LINKED_DOC_TYPES = [
+        'production',
+        'foregoing',
+        'startup',
+    ];
+
     public const DEFAULT_COMPANY_LINES = "PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section";
 
     private static ?array $empNameCache = null;
@@ -641,6 +652,9 @@ class StartupHistoryConfig
         $cfg['kop_config'] = self::normalizeKopConfig($rawConfig['kop_config'] ?? null);
         $mmMode = strtolower(trim((string)($rawConfig['multi_machine_mode'] ?? 'auto')));
         $cfg['multi_machine_mode'] = in_array($mmMode, self::MULTI_MACHINE_MODES, true) ? $mmMode : 'auto';
+
+        // Sanitasi konfigurasi Multi-Halaman Checksheet (multi_page_config)
+        $cfg['multi_page_config'] = self::normalizeMultiPageConfig($rawConfig['multi_page_config'] ?? null);
 
         return $cfg;
     }
@@ -1797,7 +1811,7 @@ class StartupHistoryConfig
     }
 
     /**
-     * Cek apakah history_config punya setelan non-default (template, stacked, kop custom, multi-machine, atau legenda bawah).
+     * Cek apakah history_config punya setelan non-default (template, stacked, kop custom, multi-machine, multi-page, atau legenda bawah).
      */
     public static function hasAnyNonDefaultConfig(array $cfg): bool
     {
@@ -1806,6 +1820,7 @@ class StartupHistoryConfig
         if (self::hasCustomKop($cfg)) return true;
         if (($cfg['multi_machine_mode'] ?? 'auto') !== 'auto') return true;
         if (!empty($cfg['show_contents_box'])) return true;
+        if (self::hasAnyMultiPageSetting($cfg)) return true;
         return false;
     }
 
@@ -1822,8 +1837,11 @@ class StartupHistoryConfig
         $rawProcNm  = trim((string)($prosesInfo['name'] ?? ($context['rawProcessName'] ?? '')));
         $machNo     = trim((string)($context['machNo'] ?? 'ALL MACHINES'));
 
-        // 1. Judul dokumen utama
-        if ($kop['custom_title'] !== '') {
+        // 1. Judul dokumen utama (dukung override judul khusus per halaman multi-page)
+        $pageTitleOverride = trim((string)($context['kopTitleOverride'] ?? ''));
+        if ($pageTitleOverride !== '') {
+            $title = $pageTitleOverride;
+        } elseif ($kop['custom_title'] !== '') {
             $title = $kop['custom_title'];
         } elseif ($kop['preset'] === 'record_sheet' && $rawProcNm !== '') {
             $title = $rawProcNm;
@@ -1951,6 +1969,12 @@ class StartupHistoryConfig
         ];
         $presetBadge = $presetLabels[$kopData['preset']] ?? 'Kop Custom';
 
+        $pageNum  = (int)($context['pageNumber'] ?? 0);
+        $pageTot  = (int)($context['pageTotal'] ?? 0);
+        $pageHtml = ($pageTot > 1 && $pageNum >= 1)
+            ? '    <div><strong>Halaman:</strong> ' . $pageNum . ' dari ' . $pageTot . '</div>'
+            : '';
+
         return '<div class="kop-preview-banner border border-dark rounded bg-white mb-2 shadow-sm" style="font-size:0.82rem; overflow:hidden;">'
             . '<div class="row g-0">'
             . '  <div class="col-md-4 border-end border-dark d-flex flex-column justify-content-between">'
@@ -1963,6 +1987,7 @@ class StartupHistoryConfig
             . '  </div>'
             . '  <div class="col-md-3 p-2 bg-white" style="line-height:1.45;">'
             . '    <div class="d-flex justify-content-between align-items-center mb-1"><span class="badge bg-info text-dark" style="font-size:0.68rem;">' . htmlspecialchars($presetBadge, ENT_QUOTES, 'UTF-8') . '</span></div>'
+            . $pageHtml
             . '    <div><strong>Doc No:</strong> ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</div>'
             . '    <div><strong>Revisi:</strong> ' . htmlspecialchars($revisiClean, ENT_QUOTES, 'UTF-8') . '</div>'
             . $rightExtraHtml
@@ -2217,5 +2242,359 @@ class StartupHistoryConfig
         }
 
         return $filtered;
+    }
+
+    // =========================================================================
+    // MULTI-HALAMAN CHECKSHEET (2+ HALAMAN DI SHEET SAMA ATAU TAB BERBEDA)
+    // =========================================================================
+
+    public static function getDefaultMultiPageConfig(): array
+    {
+        return [
+            'enabled'               => false,
+            'excel_mode'            => 'same_sheet',
+            'page1_sheet_name'      => '',
+            'split_tables_as_pages' => false,
+            'table_pages'           => [],
+            'linked_processes'      => [],
+        ];
+    }
+
+    public static function inferDocTypeFromProcessCode(string $processCode): string
+    {
+        $parts = explode('-', strtolower(trim($processCode)));
+        $seg   = $parts[1] ?? 'p';
+        if ($seg === 'f') return 'foregoing';
+        if ($seg === 's') return 'startup';
+        return 'production';
+    }
+
+    /**
+     * Normalisasi konfigurasi multi_page_config agar aman, anti-loop, dan sesuai batas nama sheet Excel (31 karakter).
+     */
+    public static function normalizeMultiPageConfig($raw, string $selfProcessCode = ''): array
+    {
+        if (is_string($raw) && trim($raw) !== '') {
+            $dec = json_decode($raw, true);
+            $raw = is_array($dec) ? $dec : [];
+        } elseif (!is_array($raw)) {
+            $raw = [];
+        }
+
+        $excelMode = strtolower(trim((string)($raw['excel_mode'] ?? 'same_sheet')));
+        if (!in_array($excelMode, self::MULTI_PAGE_EXCEL_MODES, true)) {
+            $excelMode = 'same_sheet';
+        }
+
+        $page1Sheet = trim((string)($raw['page1_sheet_name'] ?? ''));
+        if (mb_strlen($page1Sheet) > 31) {
+            $page1Sheet = mb_substr($page1Sheet, 0, 31);
+        }
+
+        $splitTables = !empty($raw['split_tables_as_pages']);
+
+        $tablePages = [];
+        $hasAnyExplicitPage2 = false;
+        if (isset($raw['table_pages']) && is_array($raw['table_pages'])) {
+            foreach ($raw['table_pages'] as $tKey => $tp) {
+                $tNum = (int)$tKey;
+                if ($tNum < 2 || !is_array($tp)) {
+                    continue;
+                }
+                $pageVal = isset($tp['page']) && $tp['page'] !== '' && $tp['page'] !== null
+                    ? max(1, min(20, (int)$tp['page']))
+                    : 0;
+                $lbl   = trim((string)($tp['label'] ?? ''));
+                $title = trim((string)($tp['custom_title'] ?? ''));
+                if (mb_strlen($lbl) > 31) {
+                    $lbl = mb_substr($lbl, 0, 31);
+                }
+                if (mb_strlen($title) > 200) {
+                    $title = mb_substr($title, 0, 200);
+                }
+                if ($pageVal >= 2) {
+                    $hasAnyExplicitPage2 = true;
+                }
+                if ($pageVal >= 1 || $lbl !== '' || $title !== '') {
+                    $entry = [
+                        'label'        => $lbl,
+                        'custom_title' => $title,
+                    ];
+                    if ($pageVal >= 1) {
+                        $entry['page'] = $pageVal;
+                    }
+                    $tablePages[(string)$tNum] = $entry;
+                }
+            }
+        }
+
+        $selfLow    = strtolower(trim($selfProcessCode));
+        $linkedList = [];
+        $seenCodes  = [];
+        if (isset($raw['linked_processes']) && is_array($raw['linked_processes'])) {
+            foreach ($raw['linked_processes'] as $lp) {
+                if (!is_array($lp)) continue;
+                $pCode = trim((string)($lp['process_code'] ?? ''));
+                $pLow  = strtolower($pCode);
+                if ($pLow === '' || ($selfLow !== '' && $pLow === $selfLow) || isset($seenCodes[$pLow])) {
+                    continue;
+                }
+                $dType = strtolower(trim((string)($lp['doc_type'] ?? '')));
+                if (!in_array($dType, self::LINKED_DOC_TYPES, true)) {
+                    $dType = self::inferDocTypeFromProcessCode($pCode);
+                }
+                $lbl   = trim((string)($lp['label'] ?? ''));
+                $title = trim((string)($lp['custom_title'] ?? ''));
+                if (mb_strlen($lbl) > 31) {
+                    $lbl = mb_substr($lbl, 0, 31);
+                }
+                if (mb_strlen($title) > 200) {
+                    $title = mb_substr($title, 0, 200);
+                }
+                $seenCodes[$pLow] = true;
+                $linkedList[] = [
+                    'process_code' => $pCode,
+                    'doc_type'     => $dType,
+                    'label'        => $lbl,
+                    'custom_title' => $title,
+                ];
+                if (count($linkedList) >= 6) {
+                    break;
+                }
+            }
+        }
+
+        $enabled = array_key_exists('enabled', $raw)
+            ? !empty($raw['enabled'])
+            : ($splitTables || $hasAnyExplicitPage2 || !empty($linkedList));
+
+        return [
+            'enabled'               => $enabled,
+            'excel_mode'            => $excelMode,
+            'page1_sheet_name'      => $page1Sheet,
+            'split_tables_as_pages' => $splitTables,
+            'table_pages'           => $tablePages,
+            'linked_processes'      => $linkedList,
+        ];
+    }
+
+    /**
+     * Cek apakah ada minimal 1 tabel (table_index >= 2) yang secara eksplisit ditetapkan ke halaman >= 2.
+     */
+    public static function hasExplicitTablePage2Plus(array $mp): bool
+    {
+        if (!empty($mp['table_pages']) && is_array($mp['table_pages'])) {
+            foreach ($mp['table_pages'] as $tp) {
+                if (is_array($tp) && isset($tp['page']) && (int)$tp['page'] >= 2) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Dapatkan nomor halaman (1, 2, 3, ...) yang berlaku untuk sebuah table_index pada revisi ini.
+     */
+    public static function getTablePageNumber(array $cfg, int $tableIndex, array $stackedMap = []): int
+    {
+        if ($tableIndex <= 1) {
+            return 1;
+        }
+        if (!empty($stackedMap[(string)$tableIndex]['parent_group'])) {
+            return 1;
+        }
+        $mp = self::normalizeMultiPageConfig($cfg['multi_page_config'] ?? null);
+        if (empty($mp['enabled'])) {
+            return 1;
+        }
+        $tpMeta = $mp['table_pages'][(string)$tableIndex] ?? null;
+        if (is_array($tpMeta) && isset($tpMeta['page']) && (int)$tpMeta['page'] >= 1) {
+            return (int)$tpMeta['page'];
+        }
+        if (!empty($mp['split_tables_as_pages'])) {
+            return $tableIndex;
+        }
+        return 1;
+    }
+
+    /**
+     * Cek apakah revisi memiliki konfigurasi multi_page_config yang sedang AKTIF menghasilkan 2+ halaman.
+     */
+    public static function isMultiPageActive(array $cfg): bool
+    {
+        $mp = self::normalizeMultiPageConfig($cfg['multi_page_config'] ?? null);
+        return !empty($mp['enabled']) && (
+            !empty($mp['split_tables_as_pages']) ||
+            self::hasExplicitTablePage2Plus($mp) ||
+            !empty($mp['linked_processes'])
+        );
+    }
+
+    /**
+     * Cek apakah ada pengaturan multi_page_config apa pun (aktif maupun tersimpan) agar tidak terhapus saat simpan.
+     */
+    public static function hasAnyMultiPageSetting(array $cfg): bool
+    {
+        $mp = self::normalizeMultiPageConfig($cfg['multi_page_config'] ?? null);
+        if (!empty($mp['enabled'])) return true;
+        if (!empty($mp['split_tables_as_pages'])) return true;
+        if (!empty($mp['linked_processes'])) return true;
+        if (!empty($mp['table_pages'])) return true;
+        if (($mp['page1_sheet_name'] ?? '') !== '') return true;
+        if (($mp['excel_mode'] ?? 'same_sheet') !== 'same_sheet') return true;
+        return false;
+    }
+
+    /**
+     * Kelompokkan root parameter treeParams menjadi 1 atau beberapa grup halaman berdasarkan table_index
+     * (menghormati stacked_tables agar tabel yang dilipat tetap bergabung dengan Tabel 1).
+     *
+     * @return array Daftar grup [ ['table_indices' => [1], 'primary_table_index' => 1, 'label' => 'Hal 1', 'custom_title' => '', 'nodes' => [...]], ... ]
+     */
+    public static function resolveSplitTableGroups(array $treeParams, array $cfg): array
+    {
+        $byTbl = [];
+        foreach ($treeParams as $node) {
+            $tIdx = !empty($node['table_index']) ? (int)$node['table_index'] : 1;
+            $byTbl[$tIdx][] = $node;
+        }
+        ksort($byTbl);
+
+        $mp          = self::normalizeMultiPageConfig($cfg['multi_page_config'] ?? null);
+        $page1Label  = ($mp['page1_sheet_name'] !== '') ? $mp['page1_sheet_name'] : 'Hal 1';
+        $allIndices  = array_keys($byTbl);
+        if (empty($allIndices)) {
+            $allIndices = [1];
+        }
+
+        $hasTablePaging = !empty($mp['enabled']) && (!empty($mp['split_tables_as_pages']) || self::hasExplicitTablePage2Plus($mp));
+
+        if (!$hasTablePaging || count($byTbl) <= 1) {
+            return [[
+                'page_num'            => 1,
+                'table_indices'       => $allIndices,
+                'primary_table_index' => (int)$allIndices[0],
+                'label'               => $page1Label,
+                'custom_title'        => '',
+                'nodes'               => $treeParams,
+            ]];
+        }
+
+        // Tabel yang aktif dilipat via stacked_tables tetap ikut di Grup Halaman 1
+        $stackedMap   = is_array($cfg['stacked_tables'] ?? null) ? $cfg['stacked_tables'] : [];
+        $stackedSet   = [];
+        $t1GroupNames = [];
+        foreach (($byTbl[1] ?? []) as $t1Node) {
+            $nm = strtolower(trim((string)($t1Node['nama_parameter'] ?? '')));
+            if ($nm !== '') $t1GroupNames[$nm] = true;
+        }
+        foreach ($stackedMap as $tKey => $stRule) {
+            $tNum = (int)$tKey;
+            $pGrp = strtolower(trim((string)($stRule['parent_group'] ?? '')));
+            if ($tNum >= 2 && $pGrp !== '' && isset($t1GroupNames[$pGrp]) && !empty($byTbl[$tNum])) {
+                $stackedSet[$tNum] = true;
+            }
+        }
+
+        // Kelompokkan setiap table_index ke nomor halaman tujuannya (1, 2, 3, ...)
+        $tablePagesMeta = is_array($mp['table_pages'] ?? null) ? $mp['table_pages'] : [];
+        $pageBuckets    = [];
+        $nextAutoPage   = 2;
+
+        // Pastikan nextAutoPage tidak menabrak nomor halaman eksplisit yang lebih kecil
+        foreach ($byTbl as $tIdx => $tNodes) {
+            if ($tIdx === 1 || !empty($stackedSet[$tIdx])) {
+                $targetPage = 1;
+            } else {
+                $tpMeta = $tablePagesMeta[(string)$tIdx] ?? [];
+                if (isset($tpMeta['page']) && (int)$tpMeta['page'] >= 1) {
+                    $targetPage = (int)$tpMeta['page'];
+                    if ($targetPage >= $nextAutoPage) {
+                        $nextAutoPage = $targetPage + 1;
+                    }
+                } elseif (!empty($mp['split_tables_as_pages'])) {
+                    $targetPage = $nextAutoPage++;
+                } else {
+                    $targetPage = 1;
+                }
+            }
+
+            if (!isset($pageBuckets[$targetPage])) {
+                $pageBuckets[$targetPage] = [
+                    'page_num'            => $targetPage,
+                    'table_indices'       => [],
+                    'primary_table_index' => $tIdx,
+                    'label'               => ($targetPage === 1) ? $page1Label : '',
+                    'custom_title'        => '',
+                    'nodes'               => [],
+                ];
+            }
+
+            $pageBuckets[$targetPage]['table_indices'][] = $tIdx;
+            foreach ($tNodes as $n) {
+                $pageBuckets[$targetPage]['nodes'][] = $n;
+            }
+            if ($targetPage >= 2) {
+                $tpMeta = $tablePagesMeta[(string)$tIdx] ?? [];
+                $lbl    = trim((string)($tpMeta['label'] ?? ''));
+                $title  = trim((string)($tpMeta['custom_title'] ?? ''));
+                if ($pageBuckets[$targetPage]['label'] === '' && $lbl !== '') {
+                    $pageBuckets[$targetPage]['label'] = $lbl;
+                }
+                if ($pageBuckets[$targetPage]['custom_title'] === '' && $title !== '') {
+                    $pageBuckets[$targetPage]['custom_title'] = $title;
+                }
+            }
+        }
+
+        ksort($pageBuckets);
+        $groups  = [];
+        $seqNum  = 0;
+        foreach ($pageBuckets as $pKey => $bucket) {
+            if (empty($bucket['nodes'])) {
+                continue;
+            }
+            $seqNum++;
+            if ($bucket['label'] === '') {
+                $bucket['label'] = ($pKey === 1) ? $page1Label : ('Hal ' . $pKey);
+            }
+            $groups[] = $bucket;
+        }
+
+        if (empty($groups)) {
+            return [[
+                'page_num'            => 1,
+                'table_indices'       => $allIndices,
+                'primary_table_index' => (int)$allIndices[0],
+                'label'               => $page1Label,
+                'custom_title'        => '',
+                'nodes'               => $treeParams,
+            ]];
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Saring root node treeParams agar hanya menyisakan table_index tertentu.
+     */
+    public static function filterTreeByTableIndices(array $treeParams, array $allowedIndices): array
+    {
+        if (empty($allowedIndices)) {
+            return $treeParams;
+        }
+        $set = [];
+        foreach ($allowedIndices as $idx) {
+            $set[(int)$idx] = true;
+        }
+        $out = [];
+        foreach ($treeParams as $node) {
+            $tIdx = !empty($node['table_index']) ? (int)$node['table_index'] : 1;
+            if (isset($set[$tIdx])) {
+                $out[] = $node;
+            }
+        }
+        return $out;
     }
 }

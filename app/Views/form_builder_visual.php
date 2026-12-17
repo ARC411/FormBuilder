@@ -54,10 +54,12 @@ if (!function_exists('prepareNodeForModal')) {
             $copy['is_grid_column'] = true;
 
             $firstStd = trim((string)($firstCell['standar_nilai'] ?? ''));
-            $isInline = ($firstStd === \App\Libraries\GridBlockHelper::INLINE_LABEL_MARKER);
+            $hdrMeta  = \App\Libraries\GridBlockHelper::parseHeaderMeta($firstStd, 'Sample / Label');
+            $isInline = $hdrMeta['is_inline'];
             $copy['row_mode']               = 'multi';
             $copy['multi_row_label_mode']   = $isInline ? 'inline' : 'left_col';
-            $copy['multi_row_header_label'] = $isInline ? '' : ($firstStd !== '' ? $firstStd : 'Sample / Label');
+            $copy['multi_row_header_label'] = $isInline ? '' : $hdrMeta['label'];
+            $copy['multi_row_header_level'] = $isInline ? 0 : (int)$hdrMeta['level'];
             $gridCells = [];
             foreach ($copy['children'] as $gc) {
                 if (!empty($gc['posisi_grid'])) {
@@ -708,12 +710,19 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
             ksort($tablesMap);
             $isMultiTable = (count($tablesMap) > 1);
 
-            // Baca konfigurasi Lipat / Tumpuk Tabel (stacked_tables) dari history_config JSON
+            // Baca konfigurasi Lipat / Tumpuk Tabel (stacked_tables) & Multi-Halaman dari history_config JSON
             $vbHistCfgRaw = $revision['history_config'] ?? null;
             $vbHistCfgArr = is_string($vbHistCfgRaw) ? json_decode($vbHistCfgRaw, true) : (is_array($vbHistCfgRaw) ? $vbHistCfgRaw : []);
             $vbStackedMap = (is_array($vbHistCfgArr) && isset($vbHistCfgArr['stacked_tables']) && is_array($vbHistCfgArr['stacked_tables']))
                 ? $vbHistCfgArr['stacked_tables']
                 : [];
+            $vbMpCfg      = \App\Libraries\StartupHistoryConfig::normalizeMultiPageConfig(
+                is_array($vbHistCfgArr) ? ($vbHistCfgArr['multi_page_config'] ?? null) : null,
+                (string)($process_code ?? '')
+            );
+            $vbMpSplitOn  = !empty($vbMpCfg['enabled']) && !empty($vbMpCfg['split_tables_as_pages']);
+            $vbMpMode     = (string)($vbMpCfg['excel_mode'] ?? 'same_sheet');
+            $vbMpTblMeta  = is_array($vbMpCfg['table_pages'] ?? null) ? $vbMpCfg['table_pages'] : [];
 
             // Daftar grup induk pada Tabel 1 yang dapat menjadi target lipatan untuk Tabel 2, 3, dst.
             $vbTable1Groups = [];
@@ -745,6 +754,9 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
 
                 $defaultGridHdr    = ($kategori_form === 'foregoing') ? 'Pos' : 'Sample / Label';
                 $gridAnalysis      = \App\Libraries\GridBlockHelper::analyzeTable($headerLeaves, $defaultGridHdr);
+                $labelEmitPlan     = \App\Libraries\GridBlockHelper::resolveLabelEmitPlan($gridAnalysis, $headerRows);
+                $labelEmitLevels   = $labelEmitPlan['emit_levels'] ?? [];
+                $labelLevelChoices = $labelEmitPlan['level_choices'] ?? [];
                 $hasAnyGrid        = !empty($gridAnalysis['has_any_grid']);
                 $gridTotalRows     = max(1, (int)($gridAnalysis['total_rows'] ?? 1));
                 $colSpecs          = $gridAnalysis['col_specs'] ?? [];
@@ -752,6 +764,7 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
                 $gridRowNames      = $gridAnalysis['legacy_grid_rows'] ?? [];
                 $firstGridLeafIdx  = $gridAnalysis['legacy_first_grid_idx'];
                 $gridHeaderLabel   = $gridAnalysis['legacy_grid_header'] ?: $defaultGridHdr;
+                $gridHeaderLevel   = (int)($gridAnalysis['legacy_grid_level'] ?? 0);
                 $hasSuffixGridCol  = !empty($gridAnalysis['has_suffix_cols']);
 
                 $detectedTableType = $hasAnyGrid ? 'matrix' : 'horizontal';
@@ -759,6 +772,16 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
                 $gridRowsAttrJson  = htmlspecialchars(json_encode($gridRowNames), ENT_QUOTES, 'UTF-8');
                 $tblDisplayName    = $currentTree[0]['nama_parameter'] ?? ('Bagian ' . $tIdx);
                 $stackParentGroup  = trim((string)($vbStackedMap[(string)$tIdx]['parent_group'] ?? ''));
+                $tblPageNum        = \App\Libraries\StartupHistoryConfig::getTablePageNumber(
+                    is_array($vbHistCfgArr) ? $vbHistCfgArr : [],
+                    $tIdx,
+                    $vbStackedMap
+                );
+                $isSplitPageTbl    = ($tIdx >= 2 && $stackParentGroup === '' && $tblPageNum >= 2);
+                $tblPageMeta       = $vbMpTblMeta[(string)$tIdx] ?? [];
+                $tblPageLabel      = trim((string)($tblPageMeta['label'] ?? ''));
+                $tblPageTitle      = trim((string)($tblPageMeta['custom_title'] ?? ''));
+                $tblPageModeAttr   = $isSplitPageTbl ? $vbMpMode : '';
                 ?>
 
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 <?= ($isMultiTable && $tIdx > 1) ? 'mt-4 pt-3 border-top' : '' ?>">
@@ -779,6 +802,10 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
                             <span class="badge bg-warning text-dark border border-warning" title="Di History Web, Export Excel, dan Export PDF, tabel ini dilipat menumpuk tepat di bawah grup <?= esc($stackParentGroup) ?> (Tabel 1)">
                                 <i class="fas fa-layer-group"></i> Dilipat di bawah: <?= esc($stackParentGroup) ?> (History/Excel)
                             </span>
+                        <?php elseif ($isSplitPageTbl): ?>
+                            <span class="badge bg-primary text-white" title="Di History Web tampil di bawah Halaman 1; di Export Excel & PDF dipisah ke Halaman <?= $tblPageNum ?>">
+                                <i class="fas fa-copy"></i> Halaman <?= $tblPageNum ?><?= $tblPageLabel !== '' ? (': ' . esc($tblPageLabel)) : '' ?> (<?= $vbMpMode === 'separate_sheet' ? 'Tab Excel Berbeda' : 'Sheet Sama — Bolak-Balik' ?>)
+                            </span>
                         <?php endif; ?>
                     </div>
                     <div class="d-flex gap-2 flex-wrap">
@@ -789,11 +816,16 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
                                 data-current-type="<?= $detectedTableType ?>"
                                 data-kategori="<?= esc($kategori_form) ?>"
                                 data-grid-header="<?= esc($gridHeaderLabel) ?>"
+                                data-grid-level="<?= $gridHeaderLevel ?>"
                                 data-grid-rows="<?= $gridRowsAttrJson ?>"
                                 data-col-mode="<?= $detectedColMode ?>"
                                 data-stack-group="<?= esc($stackParentGroup) ?>"
                                 data-table1-groups="<?= $vbTable1GroupsJson ?>"
-                                title="Ubah tipe layout atau atur lipat/tumpuk Tabel <?= $tIdx ?> di History/Excel">
+                                data-page-mode="<?= esc($tblPageModeAttr) ?>"
+                                data-page-num="<?= $tblPageNum ?>"
+                                data-page-label="<?= esc($tblPageLabel) ?>"
+                                data-page-title="<?= esc($tblPageTitle) ?>"
+                                title="Ubah tipe layout, atur lipat/tumpuk, atau atur Halaman untuk Tabel <?= $tIdx ?>">
                             <i class="fas fa-exchange-alt"></i> Edit Tipe Tabel
                         </button>
                         <button type="button"
@@ -833,20 +865,30 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
                                     foreach ($row as $col):
                                         $sLeaf    = (int)($col['start_leaf'] ?? 0);
                                         $origSpan = (int)$col['colspan'];
-                                        if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf])):
+                                        $targetEmitLvl = (int)($labelEmitLevels[$sLeaf] ?? 0);
+                                        if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf]) && (int)$level === $targetEmitLvl):
                                             $emittedLabelCols[$sLeaf] = true;
-                                            $lblMeta   = $labelColsBefore[$sLeaf];
-                                            $isPrimary = ($sLeaf === $firstGridLeafIdx && count($labelColsBefore) === 1);
-                                            $rowsJson  = htmlspecialchars(json_encode($lblMeta['labels'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                            $lblMeta     = $labelColsBefore[$sLeaf];
+                                            $isPrimary   = ($sLeaf === $firstGridLeafIdx && count($labelColsBefore) === 1);
+                                            $rowsJson    = htmlspecialchars(json_encode($lblMeta['labels'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                            $choicesJson = htmlspecialchars(json_encode($labelLevelChoices[$sLeaf] ?? [], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                            $curLvlAttr  = (int)($lblMeta['header_level'] ?? 0);
+                                            $rawStdAttr  = (string)($lblMeta['raw_standar_nilai'] ?? '');
                                     ?>
                                             <th rowspan="<?= max(1, $headerMaxDepth - $level) ?>" class="align-middle bg-secondary p-2">
                                                 <div class="d-flex justify-content-center align-items-center gap-1">
                                                     <span><?= esc($lblMeta['header_label']) ?></span>
-                                                    <?php if ($isPrimary): ?>
-                                                        <button type="button" class="btn btn-sm btn-warning text-dark py-0 px-1 btn-edit-matrix-header" data-label="<?= esc($lblMeta['header_label']) ?>" title="Ubah Nama Kolom Ini (Misal: Pos)">
-                                                            <i class="fas fa-edit" style="font-size:10px;"></i>
-                                                        </button>
-                                                    <?php endif; ?>
+                                                    <button type="button"
+                                                            class="btn btn-sm btn-warning text-dark py-0 px-1 btn-edit-matrix-header"
+                                                            data-label="<?= esc($lblMeta['header_label']) ?>"
+                                                            data-level="<?= $curLvlAttr ?>"
+                                                            data-raw-std="<?= esc($rawStdAttr) ?>"
+                                                            data-table-index="<?= $tIdx ?>"
+                                                            data-is-multi-group="<?= count($labelColsBefore) > 1 ? '1' : '0' ?>"
+                                                            data-level-choices="<?= $choicesJson ?>"
+                                                            title="Ubah Nama &amp; Tingkat Header Kolom Ini (Misal: masukkan Sample ke Tingkat 2 di bawah Measuring)">
+                                                        <i class="fas fa-edit" style="font-size:10px;"></i>
+                                                    </button>
                                                 </div>
                                                 <?php if ($isPrimary): ?>
                                                     <button type="button" class="btn btn-xs btn-success mt-2 py-0 px-2 btn-add-matrix-row" data-rows='<?= $rowsJson ?>' data-table-index="<?= $tIdx ?>" title="Tambah Baris Baru (Misal: Y)">
@@ -856,7 +898,7 @@ $vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBound
                                             </th>
                                     <?php
                                         endif;
-                                        $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan);
+                                        $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan, (int)$level, $labelEmitLevels);
                                     ?>
                                         <?php if (!empty($col['is_paired_group'])): ?>
                                             <?php

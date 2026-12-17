@@ -600,21 +600,29 @@ if (!empty($kopBoundCols)) {
 }
 $lenData = count($alldata ?? []);
 
+$tableDomId       = trim((string)($table_dom_id ?? '')) ?: 'table1';
+$kopTitleOverride = trim((string)($kop_title_override ?? ''));
+
 $kopRenderCtx = [
-    'namaProduk'  => (string)($namaProduk ?? ''),
-    'judulProses' => (string)($judul_proses ?? $process_code),
-    'prosesInfo'  => is_array($prosesInfo ?? null) ? $prosesInfo : [],
-    'machNo'      => (string)($machNo ?? 'ALL MACHINES'),
-    'noDok'       => (string)($noDok ?? '-'),
-    'revisi'      => (string)($revisi_label ?? '00'),
-    'process'     => (string)$process_code,
-    'alldata'     => $alldata ?? [],
+    'namaProduk'       => (string)($namaProduk ?? ''),
+    'judulProses'      => (string)($judul_proses ?? $process_code),
+    'kopTitleOverride' => $kopTitleOverride,
+    'prosesInfo'       => is_array($prosesInfo ?? null) ? $prosesInfo : [],
+    'machNo'           => (string)($machNo ?? 'ALL MACHINES'),
+    'noDok'            => (string)($noDok ?? '-'),
+    'revisi'           => (string)($revisi_label ?? '00'),
+    'process'          => (string)$process_code,
+    'alldata'          => $alldata ?? [],
+    'pageNumber'       => (int)($page_number ?? 0),
+    'pageTotal'        => (int)($page_total ?? 0),
 ];
 $kopResolvedData  = \App\Libraries\StartupHistoryConfig::resolveKopData($histCfg, $kopRenderCtx);
 $kopPreviewBanner = !$isExportMode
     ? \App\Libraries\StartupHistoryConfig::renderKopPreviewBannerHtml($histCfg, $kopRenderCtx, !empty($is_preview))
     : '';
-if (!empty($kopResolvedData['is_custom']) && !empty($kopResolvedData['title'])) {
+if ($kopTitleOverride !== '') {
+    $judul_proses = $kopTitleOverride;
+} elseif (!empty($kopResolvedData['is_custom']) && !empty($kopResolvedData['title'])) {
     $judul_proses = $kopResolvedData['title'];
 }
 
@@ -759,7 +767,7 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
                                     <span>Month : <?= esc($mData['month_name']) ?></span>
                                     <span>Year : <?= esc($mData['year']) ?></span>
                                 </div>
-                                <table class="table table-bordered table-hover hc-monthly-tbl" <?= ($pairIdx === 0 && $mIdx === 0) ? 'id="table1"' : '' ?>>
+                                <table class="table table-bordered table-hover hc-monthly-tbl" <?= ($pairIdx === 0 && $mIdx === 0) ? 'id="' . esc($tableDomId) . '"' : '' ?>>
                                     <thead class="text-center">
                                         <tr>
                                             <?php foreach ($hcLeftCols as $lk): ?>
@@ -885,7 +893,7 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
                     <div class="row g-2 align-items-start">
                         <?php foreach ($ranges as $rIdx => $rng): ?>
                             <div class="col-xl-6 col-12">
-                                <table class="table table-bordered table-hover hc-shift-tbl" <?= ($mIdx === 0 && $rIdx === 0) ? 'id="table1"' : '' ?>>
+                                <table class="table table-bordered table-hover hc-shift-tbl" <?= ($mIdx === 0 && $rIdx === 0) ? 'id="' . esc($tableDomId) . '"' : '' ?>>
                                     <thead class="text-center">
                                         <tr>
                                             <?php foreach ($hcLeftCols as $lk): ?>
@@ -979,11 +987,11 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
             <?php
             $customNotes = [];
             ?>
-            <table class="table table-bordered table-hover" id="table1">
+            <table class="table table-bordered table-hover" id="<?= esc($tableDomId) ?>">
                 <thead align="center">
                     <tr>
                         <th colspan="<?= $hcTotalCols ?>" scope="col">
-                            <?= strtoupper(esc($judul_proses ?? $process_code)) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
+                            <?= esc(mb_strtoupper((string)($judul_proses ?? $process_code), 'UTF-8')) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
                         </th>
                     </tr>
                     <tr>
@@ -1204,11 +1212,11 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
             : [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
         $histPrevRowSplit = false;
         ?>
-        <table class="table table-bordered table-hover" id="table1" data-cols-per-day="<?= $histColsPerDay ?>"<?= $histHasSubMat ? ' data-has-submatrix="1"' : '' ?><?= $useVertCustom ? ' data-custom-vertical-footer="1"' : '' ?>>
+        <table class="table table-bordered table-hover" id="<?= esc($tableDomId) ?>" data-cols-per-day="<?= $histColsPerDay ?>"<?= $histHasSubMat ? ' data-has-submatrix="1"' : '' ?><?= $useVertCustom ? ' data-custom-vertical-footer="1"' : '' ?>>
             <thead align="center">
                 <tr>
                     <th colspan="<?= $identityCols + $dataColsSpan ?>" scope="col">
-                        <?= strtoupper(esc($judul_proses ?? $process_code)) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
+                        <?= esc(mb_strtoupper((string)($judul_proses ?? $process_code), 'UTF-8')) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
                     </th>
                 </tr>
                 <tr>
@@ -1914,11 +1922,11 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
             }
             $dataStep = $isLegacySplitDb ? $maxTiers : 1;
             ?>
-            <table class="table table-bordered table-hover" id="table1" data-rows-per-entry="<?= $maxTiers ?>">
+            <table class="table table-bordered table-hover" id="<?= esc($tableDomId) ?>" data-rows-per-entry="<?= $maxTiers ?>">
                 <thead align="center">
                     <tr>
                         <th colspan="<?= $totalTableCols ?>" scope="col">
-                            <?= strtoupper(esc($judul_proses ?? $process_code)) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
+                            <?= esc(mb_strtoupper((string)($judul_proses ?? $process_code), 'UTF-8')) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
                         </th>
                     </tr>
                     <?php for ($lvl = 0; $lvl < $headerMaxDepth; $lvl++): ?>
@@ -2197,6 +2205,8 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
         // Analisa kolom Multi-Baris / Matriks (campuran 1-baris, label inline 1./2. & X./Y./r./s., dan kolom label kiri terpisah)
         $defaultGridHdr   = ($kategori_form === 'foregoing' || str_contains($process_code ?? '', '-f-')) ? 'Measure Die Bond Pos' : 'Sample / Label';
         $gridAnalysis     = \App\Libraries\GridBlockHelper::analyzeTable($headerLeaves, $defaultGridHdr);
+        $labelEmitPlan    = \App\Libraries\GridBlockHelper::resolveLabelEmitPlan($gridAnalysis, $headerRows);
+        $labelEmitLevels  = $labelEmitPlan['emit_levels'] ?? [];
         $hasAnyGrid       = !empty($gridAnalysis['has_any_grid']);
         $gridTotalRows    = max(1, (int)($gridAnalysis['total_rows'] ?? 1));
         $colSpecs         = $gridAnalysis['col_specs'] ?? [];
@@ -2229,11 +2239,11 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
             $tableDataAttrs .= ' data-grid-rows="' . htmlspecialchars(json_encode($gridRowNames, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') . '" data-pos-col-idx="' . $posColIdx1Based . '"';
         }
         ?>
-        <table class="table table-bordered table-hover" id="table1"<?= $tableDataAttrs ?>>
+        <table class="table table-bordered table-hover" id="<?= esc($tableDomId) ?>"<?= $tableDataAttrs ?>>
             <thead align="center">
                 <tr>
                     <th colspan="<?= $totalTableCols ?>" scope="col">
-                        <?= strtoupper(esc($judul_proses ?? $process_code)) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
+                        <?= esc(mb_strtoupper((string)($judul_proses ?? $process_code), 'UTF-8')) ?> (REVISI <?= esc($revisi_label ?? '00') ?>)
                     </th>
                 </tr>
                 <?php $emittedLabelCols = []; ?>
@@ -2291,14 +2301,15 @@ $machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol
                         foreach ($row as $col):
                             $sLeaf    = (int)($col['start_leaf'] ?? 0);
                             $origSpan = (int)$col['colspan'];
-                            if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf])):
+                            $targetEmitLvl = (int)($labelEmitLevels[$sLeaf] ?? 0);
+                            if (isset($labelColsBefore[$sLeaf]) && empty($emittedLabelCols[$sLeaf]) && (int)$level === $targetEmitLvl):
                                 $emittedLabelCols[$sLeaf] = true;
                                 $lblMeta = $labelColsBefore[$sLeaf];
                         ?>
                                 <th rowspan="<?= max(1, $headerMaxDepth - $level) ?>"><?= esc($lblMeta['header_label']) ?></th>
                         <?php
                             endif;
-                            $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan);
+                            $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan, (int)$level, $labelEmitLevels);
                         ?>
                             <th colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>">
                                 <?= nl2br(esc($col['name'])) ?>

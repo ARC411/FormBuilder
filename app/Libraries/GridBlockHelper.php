@@ -16,6 +16,51 @@ namespace App\Libraries;
 class GridBlockHelper
 {
     public const INLINE_LABEL_MARKER = '__INLINE__';
+    public const LEVEL_SEPARATOR     = '__LVL__';
+
+    /**
+     * Parsing standar_nilai sel posisi_grid menjadi metadata label & tingkat header (0 = Tingkat 1 / Luar, 1 = Tingkat 2 / Di dalam Induk 1, dst.).
+     *
+     * @return array{is_inline: bool, label: string, level: int}
+     */
+    public static function parseHeaderMeta(string $rawStd, string $defaultLabel = 'Sample / Label'): array
+    {
+        $raw = trim($rawStd);
+        if ($raw === self::INLINE_LABEL_MARKER) {
+            return ['is_inline' => true, 'label' => '', 'level' => 0];
+        }
+
+        $level = 0;
+        $label = $raw;
+        if (str_contains($raw, self::LEVEL_SEPARATOR)) {
+            $parts = explode(self::LEVEL_SEPARATOR, $raw, 2);
+            $label = trim((string)($parts[0] ?? ''));
+            $lvlN  = (int)trim((string)($parts[1] ?? '0'));
+            $level = max(0, min(5, $lvlN));
+        }
+
+        return [
+            'is_inline' => false,
+            'label'     => ($label !== '') ? $label : $defaultLabel,
+            'level'     => $level,
+        ];
+    }
+
+    /**
+     * Encode nama judul kolom label & tingkat header ke string standar_nilai yang 100% kompatibel mundur (level 0 = teks polos).
+     */
+    public static function encodeHeaderMeta(string $label, int $level = 0): string
+    {
+        $clean = trim($label);
+        if (str_contains($clean, self::LEVEL_SEPARATOR)) {
+            $clean = trim((string)explode(self::LEVEL_SEPARATOR, $clean, 2)[0]);
+        }
+        if ($clean === '') {
+            $clean = 'Sample / Label';
+        }
+        $lvl = max(0, min(5, $level));
+        return ($lvl > 0) ? ($clean . self::LEVEL_SEPARATOR . $lvl) : $clean;
+    }
 
     /**
      * Analisa seluruh $headerLeaves pada 1 tabel mendatar.
@@ -43,6 +88,7 @@ class GridBlockHelper
         $legacyGridRows  = [];
         $legacyFirstIdx  = null;
         $legacyGridHdr   = $defaultGridHeaderLbl;
+        $legacyGridLvl   = 0;
 
         foreach ($headerLeaves as $hIdx => $hLeaf) {
             $gridKids = [];
@@ -70,8 +116,10 @@ class GridBlockHelper
 
             $hasAnyGrid = true;
             $firstStd   = trim((string)($gridKids[0]['standar_nilai'] ?? ''));
-            $isInline   = ($firstStd === self::INLINE_LABEL_MARKER);
-            $hdrLabel   = $isInline ? '' : ($firstStd !== '' ? $firstStd : $defaultGridHeaderLbl);
+            $hdrMeta    = self::parseHeaderMeta($firstStd, $defaultGridHeaderLbl);
+            $isInline   = $hdrMeta['is_inline'];
+            $hdrLabel   = $hdrMeta['label'];
+            $hdrLevel   = $hdrMeta['level'];
 
             $rows = [];
             $labels = [];
@@ -100,17 +148,20 @@ class GridBlockHelper
                 $legacyFirstIdx = $hIdx;
                 $legacyGridRows = $labels;
                 $legacyGridHdr  = $hdrLabel;
+                $legacyGridLvl  = $hdrLevel;
             }
 
             $colSpecs[$hIdx] = [
-                'is_grid'      => true,
-                'row_count'    => $rCnt,
-                'label_mode'   => $isInline ? 'inline' : 'left_col',
-                'header_label' => $hdrLabel,
-                'signature'    => implode("\x1F", $labels),
-                'labels'       => $labels,
-                'rows'         => $rows,
-                'slot_map'     => [],
+                'is_grid'           => true,
+                'row_count'         => $rCnt,
+                'label_mode'        => $isInline ? 'inline' : 'left_col',
+                'header_label'      => $hdrLabel,
+                'header_level'      => $hdrLevel,
+                'raw_standar_nilai' => $firstStd,
+                'signature'         => implode("\x1F", $labels),
+                'labels'            => $labels,
+                'rows'              => $rows,
+                'slot_map'          => [],
             ];
         }
 
@@ -162,10 +213,12 @@ class GridBlockHelper
             }
             if ($lastLeftSig === null || $spec['signature'] !== $lastLeftSig) {
                 $labelColsBefore[$hIdx] = [
-                    'header_label' => $spec['header_label'] ?: $defaultGridHeaderLbl,
-                    'labels'       => $spec['labels'],
-                    'slot_map'     => $spec['slot_map'],
-                    'row_count'    => $spec['row_count'],
+                    'header_label'      => $spec['header_label'] ?: $defaultGridHeaderLbl,
+                    'header_level'      => (int)($spec['header_level'] ?? 0),
+                    'raw_standar_nilai' => (string)($spec['raw_standar_nilai'] ?? ''),
+                    'labels'            => $spec['labels'],
+                    'slot_map'          => $spec['slot_map'],
+                    'row_count'         => $spec['row_count'],
                 ];
                 $lastLeftSig = $spec['signature'];
             }
@@ -181,6 +234,7 @@ class GridBlockHelper
             'legacy_grid_rows'      => $legacyGridRows,
             'legacy_first_grid_idx' => $legacyFirstIdx,
             'legacy_grid_header'    => $legacyGridHdr,
+            'legacy_grid_level'     => $legacyGridLvl,
         ];
     }
 
@@ -253,15 +307,120 @@ class GridBlockHelper
     }
 
     /**
-     * Hitung jumlah kolom label kiri yang jatuh DI DALAM rentang daun ($startIdx < k < $startIdx + $colspan),
-     * sehingga header induk di atasnya otomatis menambah colspan agar jumlah kolom thead selalu pas dengan tbody.
+     * Tentukan baris <thead> efektif ($emitLevels[$k]) tempat masing-masing kolom label kiri dicetak,
+     * serta daftar pilihan tingkat header (beserta nama grup induknya) untuk UI Form Builder.
+     *
+     * @return array{emit_levels: array<int, int>, level_choices: array<int, array>}
      */
-    public static function countExtraLabelColsInside(array $analysis, int $startIdx, int $colspan): int
+    public static function resolveLabelEmitPlan(array $analysis, array $headerRows): array
     {
+        $labelColsBefore = $analysis['label_cols_before'] ?? [];
+        $emitLevels      = [];
+        $levelChoices    = [];
+
+        if (empty($labelColsBefore) || empty($headerRows)) {
+            return ['emit_levels' => $emitLevels, 'level_choices' => $levelChoices];
+        }
+
+        ksort($headerRows);
+
+        foreach ($labelColsBefore as $k => $lblMeta) {
+            $kInt            = (int)$k;
+            $reqLevel        = max(0, (int)($lblMeta['header_level'] ?? 0));
+            $availableLevels = [];
+            $coveringByLevel = [];
+
+            foreach ($headerRows as $lvl => $rowCells) {
+                $lvlInt = (int)$lvl;
+                foreach ($rowCells as $cell) {
+                    $sLeaf = (int)($cell['start_leaf'] ?? -1);
+                    $span  = max(1, (int)($cell['colspan'] ?? 1));
+                    if ($sLeaf === $kInt) {
+                        $availableLevels[] = $lvlInt;
+                    }
+                    if ($sLeaf <= $kInt && $kInt < ($sLeaf + $span)) {
+                        $coveringByLevel[$lvlInt] = $cell;
+                    }
+                }
+            }
+
+            $availableLevels = array_values(array_unique($availableLevels));
+            sort($availableLevels);
+
+            if (empty($availableLevels)) {
+                $emitLevels[$kInt]   = 0;
+                $levelChoices[$kInt] = [
+                    ['level' => 0, 'text' => 'Tingkat 1 — Di Luar Grup Induk (Paling Atas)'],
+                ];
+                continue;
+            }
+
+            // Pilih tingkat tertinggi yang tersedia <= permintaan user (aman meski kedalaman header berkurang)
+            $chosen = $availableLevels[0];
+            foreach ($availableLevels as $al) {
+                if ($al <= $reqLevel) {
+                    $chosen = $al;
+                }
+            }
+            $emitLevels[$kInt] = $chosen;
+
+            $choices = [];
+            foreach ($availableLevels as $al) {
+                if ($al === 0) {
+                    $choices[] = [
+                        'level' => 0,
+                        'text'  => 'Tingkat 1 — Di Luar Grup Induk (Paling Atas / Sejajar)',
+                    ];
+                } else {
+                    // Cari nama grup induk langsung di atas $al
+                    $parentName = '';
+                    for ($pLvl = $al - 1; $pLvl >= 0; $pLvl--) {
+                        if (isset($coveringByLevel[$pLvl])) {
+                            $rawNm = trim(preg_replace('/\s+/', ' ', (string)($coveringByLevel[$pLvl]['name'] ?? '')));
+                            if ($rawNm !== '') {
+                                $parentName = (mb_strlen($rawNm) > 48) ? (mb_substr($rawNm, 0, 47) . '…') : $rawNm;
+                                break;
+                            }
+                        }
+                    }
+                    $desc = ($parentName !== '')
+                        ? ('Tingkat ' . ($al + 1) . ' — Di Bawah "' . $parentName . '"')
+                        : ('Tingkat ' . ($al + 1) . ' — Di Dalam Sub-Grup');
+                    $choices[] = [
+                        'level' => $al,
+                        'text'  => $desc,
+                    ];
+                }
+            }
+            $levelChoices[$kInt] = $choices;
+        }
+
+        return [
+            'emit_levels'   => $emitLevels,
+            'level_choices' => $levelChoices,
+        ];
+    }
+
+    /**
+     * Hitung jumlah kolom label kiri yang jatuh DI DALAM rentang header ($startIdx..$startIdx+$colspan-1):
+     * - Secara ketat di dalam ($startIdx < $k < $end), ATAU
+     * - Tepat di tepi kiri ($k === $startIdx) tetapi label tersebut ditunda ke tingkat di bawah ($level < $emitLevels[$k]),
+     *   sehingga header induk di atasnya otomatis memperlebar colspan untuk memayungi kolom label (cth: "Sample" di bawah "Measuring...").
+     */
+    public static function countExtraLabelColsInside(
+        array $analysis,
+        int $startIdx,
+        int $colspan,
+        int $level = 0,
+        array $emitLevels = []
+    ): int {
         $cnt = 0;
         $end = $startIdx + $colspan;
         foreach (($analysis['label_cols_before'] ?? []) as $k => $info) {
-            if ($k > $startIdx && $k < $end) {
+            $kInt = (int)$k;
+            if ($kInt > $startIdx && $kInt < $end) {
+                $cnt++;
+            } elseif ($kInt === $startIdx && isset($emitLevels[$kInt]) && $level < (int)$emitLevels[$kInt]) {
                 $cnt++;
             }
         }

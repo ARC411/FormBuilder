@@ -279,14 +279,29 @@
                     <div class="modal-body">
                         <input type="hidden" id="matrixRowMode" name="mode" value="add">
                         <input type="hidden" id="matrixOldLabel" name="old_label" value="">
+                        <input type="hidden" id="matrixHeaderTableIdx" name="table_index" value="">
+                        <input type="hidden" id="matrixHeaderRawStd" name="old_raw_std" value="">
+                        <input type="hidden" id="matrixHeaderIsMulti" name="is_multi_group" value="0">
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold">Nama <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" id="matrixRowLabel" name="row_label" placeholder="Contoh: Pos atau Y" required>
+                            <label for="matrixRowLabel" class="form-label fw-bold">Nama:</label>
+                            <input type="text" class="form-control" id="matrixRowLabel" name="row_label" placeholder="Contoh: Sample, Pos, Axis, atau Y" required>
+                        </div>
+
+                        <div class="mb-3 d-none" id="boxMatrixHeaderLevel">
+                            <label for="matrixHeaderLevel" class="form-label fw-bold">Posisi Tingkat Header Kolom Ini:</label>
+                            <select class="form-select" id="matrixHeaderLevel" name="header_level">
+                                <option value="0">Tingkat 1 &mdash; Di Luar Grup Induk (Paling Atas / Sejajar)</option>
+                                <option value="1">Tingkat 2 &mdash; Di Bawah Grup Induk Pertama</option>
+                                <option value="2">Tingkat 3 &mdash; Di Bawah Sub-Grup Tingkat 2</option>
+                            </select>
+                            <small class="text-muted d-block mt-1">
+                                Pilih <b>Tingkat 2</b> jika kolom <code>Sample</code> ingin masuk ke dalam naungan grup induk (contoh: di bawah <i>Measuring of 2x Bonding...</i>), bukan berdiri di luar sebagai kolom terpisah.
+                            </small>
                         </div>
 
                         <div class="mb-3" id="boxMatrixAfterRow">
-                            <label class="form-label fw-bold">Letakkan Posisi Baris:</label>
+                            <label for="matrixAfterRow" class="form-label fw-bold">Letakkan Posisi Baris:</label>
                             <select class="form-select" id="matrixAfterRow" name="after_row"></select>
                         </div>
                     </div>
@@ -948,6 +963,128 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- 5. PENGATURAN MULTI-HALAMAN CHECKSHEET (2+ HALAMAN DI 1 SHEET ATAU TAB BERBEDA) -->
+                        <div class="card border-primary mt-3" id="hcMultiPageCard">
+                            <div class="card-header py-2 bg-primary text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <div class="fw-bold small">
+                                    <i class="fas fa-copy me-1"></i> 5. Pengaturan Multi-Halaman Checksheet (2+ Halaman di Sheet Sama / Tab Berbeda)
+                                </div>
+                                <span id="hcMpStatusBadge" class="badge bg-light text-dark">1 Halaman (Normal)</span>
+                            </div>
+                            <div class="card-body bg-white py-3 small">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-2 border rounded bg-light mb-3">
+                                    <div class="form-check form-switch m-0">
+                                        <input class="form-check-input" type="checkbox" id="hcMpEnabled">
+                                        <label class="form-check-label fw-bold text-dark" for="hcMpEnabled">
+                                            Aktifkan Output Multi-Halaman (Web History berurutan ke bawah + Excel &amp; PDF)
+                                        </label>
+                                    </div>
+                                    <small class="text-muted">Mendukung 2+ tabel dalam 1 form maupun melampirkan proses pasangan (misal Production Hal 1 + Foregoing Hal 2).</small>
+                                </div>
+
+                                <div id="hcMpOptionsWrap" class="d-none">
+                                    <!-- 5A. MODE EXCEL & NAMA TAB HALAMAN 1 -->
+                                    <div class="fw-bold mb-2 text-dark">5A. Mode Output Excel (Export PDF otomatis Page Break per Halaman):</div>
+                                    <div class="row g-2 mb-3">
+                                        <div class="col-md-6">
+                                            <div class="card h-100 p-2 border hc-mp-mode-card" data-mp-mode="same_sheet" style="cursor:pointer;">
+                                                <div class="form-check mb-1">
+                                                    <input class="form-check-input hc-mp-mode-radio" type="radio" name="hc_mp_excel_mode" id="hcMpMode_same" value="same_sheet" checked>
+                                                    <label class="form-check-label fw-bold text-primary" for="hcMpMode_same" style="cursor:pointer;">
+                                                        2+ Halaman di Sheet Excel yang Sama (Atas&ndash;Bawah + Page Break)
+                                                    </label>
+                                                </div>
+                                                <small class="text-muted">Ala <code>SM-LM-001</code> (<code>Prod LD1</code>): 1 tab Excel berisi Kop + Tabel Hal 1, lalu Page Break, lalu Kop + Tabel Hal 2 di bawahnya.</small>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="card h-100 p-2 border hc-mp-mode-card" data-mp-mode="separate_sheet" style="cursor:pointer;">
+                                                <div class="form-check mb-1">
+                                                    <input class="form-check-input hc-mp-mode-radio" type="radio" name="hc_mp_excel_mode" id="hcMpMode_sep" value="separate_sheet">
+                                                    <label class="form-check-label fw-bold text-success" for="hcMpMode_sep" style="cursor:pointer;">
+                                                        2+ Halaman di Sheet / Tab Excel Berbeda
+                                                    </label>
+                                                </div>
+                                                <small class="text-muted">Ala <code>SM-CS-001</code>: Tab 1 (<code>Hal 1</code>), Tab 2 (<code>Hal 2</code>), masing-masing dengan lebar kolom &amp; Kop Surat independen.</small>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="row g-2 align-items-center mb-3">
+                                        <div class="col-md-5">
+                                            <label for="hcMpPage1SheetName" class="form-label fw-bold mb-0">Nama Sheet / Label Halaman 1 (Opsional):</label>
+                                        </div>
+                                        <div class="col-md-7">
+                                            <input type="text" class="form-control form-control-sm" id="hcMpPage1SheetName" maxlength="31" placeholder="Kosong = otomatis (Cth: Hal 1 atau Prod LD1)">
+                                        </div>
+                                    </div>
+
+                                    <!-- 5B. SUMBER 1: PISAH TABEL 2, 3, DST. DALAM FORM INI -->
+                                    <div class="p-2 border rounded bg-light mb-3">
+                                        <div class="form-check form-switch mb-1">
+                                            <input class="form-check-input" type="checkbox" id="hcMpSplitTables">
+                                            <label class="form-check-label fw-bold text-dark" for="hcMpSplitTables">
+                                                5B. Pisahkan Tabel 2, 3, dst. di Form Ini sebagai Halaman Tersendiri
+                                            </label>
+                                        </div>
+                                        <div id="hcMpTablePagesInfo" class="text-muted mb-2" style="font-size:0.75rem;"></div>
+                                        <div id="hcMpTablePagesWrap" class="d-none">
+                                            <div class="table-responsive">
+                                                <table class="table table-sm table-bordered bg-white align-middle mb-0">
+                                                    <thead class="table-light text-center" style="font-size:0.75rem;">
+                                                        <tr>
+                                                            <th style="width:22%;">Tabel Sumber</th>
+                                                            <th style="width:18%;">Masuk Halaman</th>
+                                                            <th style="width:24%;">Nama Tab / Label</th>
+                                                            <th style="width:36%;">Judul Dokumen Kop Khusus (Opsional)</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody id="hcMpTablePagesTbody"></tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 5C. SUMBER 2: LAMPIRKAN PROSES PASANGAN (PRODUCTION + FOREGOING, DLL.) -->
+                                    <div class="p-2 border rounded bg-light mb-3">
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                                            <div class="fw-bold text-dark">
+                                                5C. Lampirkan Proses Pasangan sebagai Halaman Berikutnya (Opsional):
+                                            </div>
+                                            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="btnAddLinkedProcess">
+                                                <i class="fas fa-plus"></i> Tambah Proses Pasangan
+                                            </button>
+                                        </div>
+                                        <div class="text-muted mb-2" style="font-size:0.74rem;">
+                                            <i class="fas fa-info-circle text-primary"></i>
+                                            Cocok untuk checksheet 1 nomor dokumen yang terpisah proses inputnya (seperti <code>SM-LM-001</code>: <code>sl38-p-ldsm</code> + <code>sl38-f-fldsm</code>, atau <code>SM-CS-001</code>: <code>sl38-p-cs</code> + <code>sl38-f-fcs</code>). Filter tanggal, mesin, model, &amp; lot otomatis diselaraskan saat buka History / Export!
+                                        </div>
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered bg-white align-middle mb-0">
+                                                <thead class="table-light text-center" style="font-size:0.75rem;">
+                                                    <tr>
+                                                        <th style="width:38%;">Proses Pasangan (Device Ini)</th>
+                                                        <th style="width:22%;">Nama Tab / Label</th>
+                                                        <th style="width:28%;">Judul Kop Override (Opsional)</th>
+                                                        <th style="width:12%;">Aksi</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="hcMpLinkedTbody"></tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+
+                                    <!-- RINGKASAN PREVIEW MULTI-HALAMAN -->
+                                    <div class="p-2 border border-primary rounded bg-white">
+                                        <div class="fw-bold text-primary mb-1" style="font-size:0.76rem;">
+                                            <i class="fas fa-eye me-1"></i> Preview Susunan Halaman Output (Web / Excel / PDF):
+                                        </div>
+                                        <div id="hcMpLiveSummary" class="d-flex flex-wrap gap-1 align-items-center"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <div class="modal-footer bg-white d-flex justify-content-between">
                         <button type="button" class="btn btn-outline-secondary btn-sm" id="btnResetHistoryConfig">
@@ -1140,6 +1277,42 @@
                             </div>
                         </div>
 
+                        <!-- OPSI PENEMPATAN HALAMAN OUTPUT (HISTORY, EXCEL & PDF) -->
+                        <div id="boxNewTablePagePlacement" class="card p-3 border border-primary mb-2 bg-white">
+                            <h6 class="fw-bold text-primary mb-1">
+                                <i class="fas fa-copy me-1"></i> Penempatan Halaman Output (History Web, Excel &amp; PDF)
+                            </h6>
+                            <p class="small text-muted mb-2">
+                                Tentukan apakah tabel baru ini <b>tetap di Halaman 1</b> (digabung sejajar dengan Tabel 1) atau <b>masuk ke Halaman 2 / seterusnya</b>.
+                            </p>
+                            <div class="mb-2">
+                                <label for="newTablePagePlacement" class="form-label fw-bold small mb-1">Pilih Penempatan Halaman:</label>
+                                <select class="form-select form-select-sm" id="newTablePagePlacement">
+                                    <option value="page_1">Tetap di Halaman 1 (Gabung sejajar dengan Tabel 1)</option>
+                                    <option value="new_page_same">Masuk Halaman 2 (dst.) &mdash; 1 Sheet Excel (Atas-Bawah + Page Break, Rekomendasi Print Bolak-Balik)</option>
+                                    <option value="new_page_sep">Masuk Halaman 2 (dst.) &mdash; Sheet / Tab Excel Berbeda (PDF tetap 1 file multi-halaman)</option>
+                                </select>
+                            </div>
+                            <div id="boxNewTablePageMeta" class="row g-2 d-none">
+                                <div class="col-md-3">
+                                    <label for="newTablePageNumber" class="form-label fw-bold small mb-1">Masuk Halaman ke-:</label>
+                                    <input type="number" class="form-control form-control-sm" id="newTablePageNumber" min="2" max="20" value="2">
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="newTablePageLabel" class="form-label fw-bold small mb-1">Nama Tab / Label (Opsional):</label>
+                                    <input type="text" class="form-control form-control-sm" id="newTablePageLabel" maxlength="31" placeholder="Cth: Hal 2">
+                                </div>
+                                <div class="col-md-5">
+                                    <label for="newTablePageTitle" class="form-label fw-bold small mb-1">Judul Kop Khusus (Opsional):</label>
+                                    <input type="text" class="form-control form-control-sm" id="newTablePageTitle" maxlength="200" placeholder="Kosong = ikut judul Kop utama">
+                                </div>
+                            </div>
+                            <div id="newTablePageTip" class="text-muted mt-2" style="font-size:0.74rem;">
+                                <i class="fas fa-print text-primary me-1"></i>
+                                <b>Tips Print Bolak-Balik (Duplex):</b> Untuk cetak langsung dari Excel (<code>Ctrl+P</code> 1x klik), pilih <b>1 Sheet Excel (Atas-Bawah + Page Break)</b>. Untuk cetak dari <b>Export PDF</b>, kedua mode otomatis menghasilkan halaman 1 &amp; 2 berurutan siap cetak bolak-balik (<i>Flip on Short Edge</i>).
+                            </div>
+                        </div>
+
                     </div>
                     <div class="modal-footer bg-white">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
@@ -1191,7 +1364,7 @@
                     <div id="boxEditMatrixOptions" class="card p-3 border mb-3 bg-white d-none">
                         <h6 class="fw-bold text-primary mb-2"><i class="fas fa-th me-1"></i> Konfigurasi Baris Matriks Grid 2D</h6>
                         <div class="row g-2 mb-2">
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label for="selEditMatrixTemplate" class="form-label fw-bold small mb-1">Template Cepat Baris Sampel:</label>
                                 <select class="form-select form-select-sm" id="selEditMatrixTemplate">
                                     <option value="">-- Pilih Template Cepat (Opsional) --</option>
@@ -1202,9 +1375,17 @@
                                     <option value="shifts_abc">Shift A, Shift B, Shift C (3 Shift)</option>
                                 </select>
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label for="inpEditGridHeader" class="form-label fw-bold small mb-1">Judul Kolom Label Baris:</label>
                                 <input type="text" class="form-control form-control-sm" id="inpEditGridHeader" value="Sample / Label" placeholder="Contoh: Sample / Label atau Pos">
+                            </div>
+                            <div class="col-md-4">
+                                <label for="selEditGridHeaderLevel" class="form-label fw-bold small mb-1">Tingkat Header Kolom Label:</label>
+                                <select class="form-select form-select-sm" id="selEditGridHeaderLevel">
+                                    <option value="0">Tingkat 1 (Di Luar Grup Induk)</option>
+                                    <option value="1">Tingkat 2 (Di Bawah Induk 1)</option>
+                                    <option value="2">Tingkat 3 (Di Bawah Sub-Grup 2)</option>
+                                </select>
                             </div>
                         </div>
                         <div class="mb-2">
@@ -1221,20 +1402,32 @@
                         </div>
                     </div>
 
-                    <!-- OPSI LIPAT / TUMPUK TABEL DI HISTORY, EXCEL & PDF (KHUSUS TABEL 2, 3, DST.) -->
+                    <!-- OPSI PENEMPATAN TABEL 2, 3, DST. DI HISTORY, EXCEL & PDF (LIPAT ATAU HALAMAN BARU) -->
                     <div id="boxEditStackOptions" class="card p-3 border border-warning mb-3 bg-white d-none">
                         <h6 class="fw-bold text-dark mb-1">
-                            <i class="fas fa-layer-group text-warning me-1"></i> Lipat / Tumpuk di History, Excel &amp; PDF (Anti-Tabel Kepanjangan)
+                            <i class="fas fa-copy text-primary me-1"></i> Penempatan Tabel Ini di History Web, Export Excel &amp; Export PDF
                         </h6>
                         <p class="small text-muted mb-2">
-                            Cocok untuk form QC berkolom banyak (seperti <b>Reject Item 50 kolom</b> pada <code>WBQC</code> / <code>VI</code>):
-                            di Form Input tetap tampil <b>terpisah</b> agar mudah diisi operator, namun di <b>History Web, Export Excel, dan Export PDF</b>
-                            kolom Tabel ini akan <b>dilipat menumpuk tepat di bawah grup Tabel 1</b> (1 lot = 2 sub-baris) sehingga lebar kertas tetap ringkas.
+                            Atur apakah Tabel ini digabung sejajar ke samping, <b>dipisah menjadi Halaman Baru</b> (di sheet Excel yang sama ala <code>SM-LM-001</code> atau di tab/sheet berbeda ala <code>SM-CS-001</code>), atau <b>dilipat menumpuk</b> di bawah grup Tabel 1 (khusus Mendatar ala Reject Item).
                         </p>
                         <label for="selEditStackParentGroup" class="form-label fw-bold small mb-1">Posisi Tabel Ini pada Output History / Excel / PDF:</label>
                         <select class="form-select form-select-sm" id="selEditStackParentGroup">
-                            <option value="">-- Tidak Dilipat (Tampil Sejajar ke Samping Biasa) --</option>
+                            <option value="">-- Gabung Sejajar ke Samping Biasa --</option>
                         </select>
+                        <div id="boxEditTablePageMeta" class="row g-2 mt-2 d-none">
+                            <div class="col-md-3">
+                                <label for="inpEditTablePageNum" class="form-label fw-bold small mb-1">Halaman ke-:</label>
+                                <input type="number" class="form-control form-control-sm" id="inpEditTablePageNum" min="2" max="20" value="2">
+                            </div>
+                            <div class="col-md-4">
+                                <label for="inpEditTablePageLabel" class="form-label fw-bold small mb-1">Nama Tab / Label (Opsional):</label>
+                                <input type="text" class="form-control form-control-sm" id="inpEditTablePageLabel" maxlength="31" placeholder="Cth: Hal 2">
+                            </div>
+                            <div class="col-md-5">
+                                <label for="inpEditTablePageTitle" class="form-label fw-bold small mb-1">Judul Kop Khusus (Opsional):</label>
+                                <input type="text" class="form-control form-control-sm" id="inpEditTablePageTitle" maxlength="200" placeholder="Kosong = ikut judul Kop utama">
+                            </div>
+                        </div>
                     </div>
 
                     <div id="boxEditTableImpactInfo" class="alert alert-info py-2 px-3 small mb-0">
@@ -1622,135 +1815,6 @@
                                 </div>
                             </div>
                         </div>
-
-                        <!-- 4. PENGATURAN KOP SURAT CUSTOM & MODE MULTI-MESIN (BERLAKU UNTUK SEMUA KATEGORI) -->
-                        <div class="card border-dark mt-3" id="hcKopConfigCard">
-                            <div class="card-header py-2 bg-dark text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <div class="fw-bold small">
-                                    <i class="fas fa-file-invoice me-1"></i> 4. Pengaturan Kop Surat (Header Dokumen Excel/PDF) &amp; Mode Multi-Mesin
-                                </div>
-                                <span id="hcKopPresetBadge" class="badge bg-info text-dark">Standar FTI</span>
-                            </div>
-                            <div class="card-body bg-white py-3 small">
-                                <div class="alert alert-light border py-2 px-3 mb-3 text-muted" style="font-size: 0.78rem;">
-                                    <i class="fas fa-lightbulb text-warning me-1"></i>
-                                    Cocok untuk dokumen yang menaruh <b>Product</b>, <b>Process</b>, atau <b>Equipment No</b> di <b>Kop Surat</b> (seperti <code>EG-LS-008 Capillary Change Record Sheet</code>), bukan sebagai kolom tabel.
-                                    Pilih salah satu <b>Template Kop</b> lalu ubah label, sumber nilai, atau posisinya secara bebas.
-                                </div>
-
-                                <!-- 4A. PILIH TEMPLATE KOP SURAT -->
-                                <div class="fw-bold mb-2 text-dark">4A. Pilih Template Kop Surat:</div>
-                                <div class="row g-2 mb-3" id="hcKopPresetCards">
-                                    <div class="col-md-3">
-                                        <div class="card h-100 p-2 border hc-kop-preset-card" data-kop-preset="standard" style="cursor:pointer;">
-                                            <div class="form-check mb-1">
-                                                <input class="form-check-input hc-kop-preset-radio" type="radio" name="hc_kop_preset" id="hcKopP_standard" value="standard" checked>
-                                                <label class="form-check-label fw-bold text-dark" for="hcKopP_standard" style="cursor:pointer;">Standar FTI (Default)</label>
-                                            </div>
-                                            <small class="text-muted">Kiri: PT + Produk + <code>MACHINE No</code> | Tengah: Judul + <code>(Produk)</code> | Kanan: Doc Info.</small>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <div class="card h-100 p-2 border hc-kop-preset-card" data-kop-preset="record_sheet" style="cursor:pointer;">
-                                            <div class="form-check mb-1">
-                                                <input class="form-check-input hc-kop-preset-radio" type="radio" name="hc_kop_preset" id="hcKopP_record_sheet" value="record_sheet">
-                                                <label class="form-check-label fw-bold text-primary" for="hcKopP_record_sheet" style="cursor:pointer;">Record Sheet (ala EG-LS)</label>
-                                            </div>
-                                            <small class="text-muted">Kiri: PT + <code>Product</code> + <code>Process</code> | Tengah: Judul + <code>Equipment No</code> | Kanan: Doc Info.</small>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <div class="card h-100 p-2 border hc-kop-preset-card" data-kop-preset="compact_center" style="cursor:pointer;">
-                                            <div class="form-check mb-1">
-                                                <input class="form-check-input hc-kop-preset-radio" type="radio" name="hc_kop_preset" id="hcKopP_compact_center" value="compact_center">
-                                                <label class="form-check-label fw-bold text-success" for="hcKopP_compact_center" style="cursor:pointer;">Info Tengah Ringkas</label>
-                                            </div>
-                                            <small class="text-muted">Kiri: PT + <code>Machine No</code> | Tengah: Judul + <code>Product</code> &amp; <code>Process</code> | Kanan: Doc Info.</small>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <div class="card h-100 p-2 border hc-kop-preset-card" data-kop-preset="custom" style="cursor:pointer;">
-                                            <div class="form-check mb-1">
-                                                <input class="form-check-input hc-kop-preset-radio" type="radio" name="hc_kop_preset" id="hcKopP_custom" value="custom">
-                                                <label class="form-check-label fw-bold text-warning" for="hcKopP_custom" style="cursor:pointer;">Custom Bebas</label>
-                                            </div>
-                                            <small class="text-muted">Bebas tambah/hapus baris identitas, ubah nama label &amp; atur lokasi Kiri / Tengah / Kanan.</small>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- MINI PREVIEW KOP SURAT -->
-                                <div class="mb-3">
-                                    <div class="fw-bold text-muted mb-1" style="font-size:0.78rem;"><i class="fas fa-eye text-primary me-1"></i> Preview Tata Letak Kop Surat:</div>
-                                    <div id="hcKopLivePreview" class="border border-dark rounded overflow-hidden bg-white"></div>
-                                </div>
-
-                                <!-- 4B. JUDUL & HEADER PERUSAHAAN -->
-                                <div class="row g-2 mb-3">
-                                    <div class="col-md-6">
-                                        <label for="hcKopCustomTitle" class="form-label fw-bold mb-1">Judul Dokumen Custom (Opsional):</label>
-                                        <input type="text" class="form-control form-control-sm" id="hcKopCustomTitle" placeholder="Kosong = otomatis sistem (Cth: CAPILLARY CHANGE RECORD SHEET)">
-                                        <div class="form-check mt-1">
-                                            <input class="form-check-input" type="checkbox" id="hcKopShowSubtitle" checked>
-                                            <label class="form-check-label text-muted" for="hcKopShowSubtitle">Tampilkan subjudul <code>(Nama Produk)</code> di bawah judul dokumen</label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label for="hcKopCompanyLines" class="form-label fw-bold mb-1">Teks Perusahaan / Section Kiri Atas (Opsional):</label>
-                                        <textarea class="form-control form-control-sm" id="hcKopCompanyLines" rows="2" placeholder="Kosong = default PT. FOXCONN TECHNOLOGIES INDONESIA / Production Engineering Department / Process Engineering Section"></textarea>
-                                    </div>
-                                </div>
-
-                                <!-- 4C. FIELD IDENTITAS KOP DINAMIS -->
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <div class="fw-bold text-dark">4B. Daftar Field Identitas di Kop Surat (Bebas Ubah Label &amp; Lokasi):</div>
-                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="btnAddKopField">
-                                        <i class="fas fa-plus"></i> Tambah Field Kop
-                                    </button>
-                                </div>
-                                <div class="text-muted mb-2" style="font-size:0.74rem;">
-                                    <i class="fas fa-info-circle text-primary"></i>
-                                    <b>Teks Manual (Tetap):</b> isi teks statis di kolom Nilai (misal <code>Wire Bonding</code>) dan hapus kolomnya dari tabel.
-                                    <b>Dari Input Operator:</b> pilih parameter form (misal <code>Process [par004]</code>) agar operator tetap mengisi di form input, lalu nilainya <b>otomatis pindah ke Kop Surat</b> &amp; <b>disembunyikan dari kolom tabel History/Excel/PDF</b>.
-                                </div>
-                                <div class="table-responsive mb-3">
-                                    <table class="table table-sm table-bordered align-middle mb-0">
-                                        <thead class="table-light text-center" style="font-size:0.76rem;">
-                                            <tr>
-                                                <th style="width:22%;">Label (Cth: Equipment No, Product)</th>
-                                                <th style="width:25%;">Sumber Nilai</th>
-                                                <th style="width:24%;">Nilai Tetap / Parameter Form</th>
-                                                <th style="width:19%;">Lokasi di Kop</th>
-                                                <th style="width:10%;">Aksi</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody id="hcKopFieldsTbody"></tbody>
-                                    </table>
-                                </div>
-
-                                <!-- 4D. MODE MULTI-MESIN SAAT FILTER "SEMUA MESIN" -->
-                                <div class="p-2 border rounded bg-light">
-                                    <div class="row g-2 align-items-center">
-                                        <div class="col-md-5">
-                                            <label for="hcMultiMachineMode" class="form-label fw-bold mb-0">
-                                                <i class="fas fa-layer-group text-primary me-1"></i> Saat Filter History = "Semua Mesin":
-                                            </label>
-                                        </div>
-                                        <div class="col-md-7">
-                                            <select class="form-select form-select-sm" id="hcMultiMachineMode">
-                                                <option value="auto">Otomatis (Rekomendasi: Split per Sheet/Halaman bila kolom Mch. No. disembunyikan)</option>
-                                                <option value="split_sheet">Selalu Split per Mesin saat Export (1 Tab Excel / Halaman PDF per Mesin)</option>
-                                                <option value="fallback_col">Gabung 1 Tabel + Auto-Fallback Munculkan Kolom Mch. No.</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <div class="text-muted mt-1" style="font-size:0.74rem;">
-                                        <i class="fas fa-info-circle text-info"></i>
-                                        Pada tampilan <b>History Web</b>, jika kolom <code>Mch. No.</code> dimatikan dan data berisi lebih dari 1 mesin, kolom <code>Mch. No.</code> otomatis tampil sementara agar tidak membingungkan; saat <b>Export Excel/PDF</b> mengikuti pilihan di atas.
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
                     </div>
                 </div>
                 <div class="modal-footer bg-white">
@@ -1995,6 +2059,7 @@ $(document).ready(function() {
                     window.currentParamsList = response.params_list || [];
                     window.currentTreeParams = response.tree_params || [];
                     window.currentRevision   = response.revision || null;
+                    window.fbDeviceProcesses = response.device_processes || [];
                     currentRevisionId = response.revision.id;
 
                     let isLatest = (response.is_latest_revision !== false);
@@ -2073,6 +2138,7 @@ $(document).ready(function() {
                 if (response.status === 'success') {
                     window.currentParamsList = response.params_list || [];
                     window.currentTreeParams = response.tree_params || [];
+                    window.fbDeviceProcesses = response.device_processes || window.fbDeviceProcesses || [];
                     $('#visualBuilderContainer').html(response.html);
                 }
             }
@@ -2660,6 +2726,13 @@ $(document).ready(function() {
                 if (Array.isArray(n.children) && n.children.length > 0 && n.children[0].posisi_grid) {
                     let firstStd = String(n.children[0].standar_nilai || '').trim();
                     let isInline = (firstStd === '__INLINE__');
+                    let parsedHdr = firstStd;
+                    let parsedLvl = 0;
+                    if (!isInline && firstStd.indexOf('__LVL__') !== -1) {
+                        let pts = firstStd.split('__LVL__');
+                        parsedHdr = String(pts[0] || '').trim();
+                        parsedLvl = Math.max(0, Math.min(5, parseInt(pts[1], 10) || 0));
+                    }
                     let rows = [];
                     n.children.forEach(function(ch) {
                         if (ch.posisi_grid) rows.push(String(ch.posisi_grid));
@@ -2667,7 +2740,8 @@ $(document).ready(function() {
                     if (rows.length > 0) {
                         found = {
                             label_mode: isInline ? 'inline' : 'left_col',
-                            header_label: isInline ? '' : (firstStd || 'Pos'),
+                            header_label: isInline ? '' : (parsedHdr || 'Pos'),
+                            header_level: isInline ? 0 : parsedLvl,
                             rows: rows
                         };
                         return;
@@ -2706,6 +2780,7 @@ $(document).ready(function() {
         mrBox.find('.wrap-mr-header-label').toggleClass('d-none', lblMode === 'inline');
         if (lblMode !== 'inline') {
             mrBox.find('.inp-mr-header-label').val(preset.header_label || 'Pos');
+            mrBox.find('.sel-mr-header-level').val(String(parseInt(preset.header_level, 10) || 0));
         }
         let cont = mrBox.find('.mr-rows-container').empty();
         preset.rows.forEach(function(lbl) {
@@ -2756,6 +2831,7 @@ $(document).ready(function() {
         let rowMode        = (nodeData.row_mode === 'multi' || nodeData.is_grid_column || mrCellsInit.length > 0) ? 'multi' : 'single';
         let mrLabelMode    = nodeData.multi_row_label_mode || 'left_col';
         let mrHeaderLabel  = (nodeData.multi_row_header_label !== undefined && nodeData.multi_row_header_label !== null) ? nodeData.multi_row_header_label : 'Pos';
+        let mrHeaderLevel  = parseInt(nodeData.multi_row_header_level, 10) || 0;
         let tableGridPreset = showMultiRowOpt ? detectTableGridPreset(tableIndex) : null;
 
         let badgeColors = ['primary', 'success', 'warning text-dark', 'info text-dark', 'danger', 'dark'];
@@ -2958,16 +3034,24 @@ $(document).ready(function() {
                             </div>
 
                             <div class="row g-2 mb-2">
-                                <div class="col-md-7">
+                                <div class="col-md-5">
                                     <label class="form-label fw-bold small mb-1">Posisi Label Baris</label>
                                     <select class="form-select form-select-sm sel-mr-label-mode">
-                                        <option value="inline" ${mrLabelMode === 'inline' ? 'selected' : ''}>Di Dalam Sel / Inline (Cth: 1. [input] / 2. [input], X. / Y. / r. / s.) — Tanpa kolom ekstra</option>
-                                        <option value="left_col" ${mrLabelMode !== 'inline' ? 'selected' : ''}>Kolom Label Kiri Terpisah (Cth: Visual Insp / Peel Test atau Pos: X, Y, Z, θ)</option>
+                                        <option value="inline" ${mrLabelMode === 'inline' ? 'selected' : ''}>Di Dalam Sel / Inline (Cth: 1. / 2., X. / Y. / r. / s.) — Tanpa kolom ekstra</option>
+                                        <option value="left_col" ${mrLabelMode !== 'inline' ? 'selected' : ''}>Kolom Label Kiri Terpisah (Cth: Sample, Pos, Axis)</option>
                                     </select>
                                 </div>
-                                <div class="col-md-5 wrap-mr-header-label ${mrLabelMode === 'inline' ? 'd-none' : ''}">
+                                <div class="col-md-4 wrap-mr-header-label ${mrLabelMode === 'inline' ? 'd-none' : ''}">
                                     <label class="form-label fw-bold small mb-1">Judul Kolom Label Kiri</label>
                                     <input type="text" class="form-control form-control-sm inp-mr-header-label" placeholder="Cth: Pos, Sample, Check" value="${smEscAttr(mrHeaderLabel)}">
+                                </div>
+                                <div class="col-md-3 wrap-mr-header-label ${mrLabelMode === 'inline' ? 'd-none' : ''}">
+                                    <label class="form-label fw-bold small mb-1">Tingkat Header Label</label>
+                                    <select class="form-select form-select-sm sel-mr-header-level">
+                                        <option value="0" ${mrHeaderLevel === 0 ? 'selected' : ''}>Tingkat 1 (Luar)</option>
+                                        <option value="1" ${mrHeaderLevel === 1 ? 'selected' : ''}>Tingkat 2 (Dalam Induk 1)</option>
+                                        <option value="2" ${mrHeaderLevel === 2 ? 'selected' : ''}>Tingkat 3 (Dalam Sub-Grup)</option>
+                                    </select>
                                 </div>
                             </div>
 
@@ -3678,6 +3762,7 @@ $(document).ready(function() {
                     newCfg.row_mode = 'multi';
                     newCfg.multi_row_label_mode = prevLeaf.find('.sel-mr-label-mode').first().val() || 'left_col';
                     newCfg.multi_row_header_label = (prevLeaf.find('.inp-mr-header-label').first().val() || '').trim();
+                    newCfg.multi_row_header_level = parseInt(prevLeaf.find('.sel-mr-header-level').first().val(), 10) || 0;
                     let copiedRows = [];
                     prevLeaf.find('.mr-rows-container .mr-row-item').each(function() {
                         let rLbl = ($(this).find('.inp-mr-label').val() || '').trim();
@@ -3818,6 +3903,7 @@ $(document).ready(function() {
         let rowMode       = null;
         let mrLabelMode   = null;
         let mrHeaderLabel = null;
+        let mrHeaderLevel = 0;
         let mrCells       = null;
 
         if (!hasChildren && jenisElemen === 'input' && rowModeSel.length > 0) {
@@ -3825,6 +3911,7 @@ $(document).ready(function() {
             if (rowMode === 'multi') {
                 mrLabelMode   = leafSettings.find('.sel-mr-label-mode').first().val() === 'inline' ? 'inline' : 'left_col';
                 mrHeaderLabel = (leafSettings.find('.inp-mr-header-label').first().val() || '').trim();
+                mrHeaderLevel = parseInt(leafSettings.find('.sel-mr-header-level').first().val(), 10) || 0;
                 mrCells = [];
                 leafSettings.find('.mr-rows-container .mr-row-item').each(function(idx) {
                     let rLbl = ($(this).find('.inp-mr-label').val() || '').trim();
@@ -3923,6 +4010,7 @@ $(document).ready(function() {
             row_mode: rowMode,
             multi_row_label_mode: mrLabelMode,
             multi_row_header_label: mrHeaderLabel,
+            multi_row_header_level: mrHeaderLevel,
             multi_row_cells: mrCells,
             children: childrenData
         };
@@ -4444,27 +4532,59 @@ $(document).ready(function() {
         });
 
         $('#boxMatrixAfterRow').removeClass('d-none');
+        $('#boxMatrixHeaderLevel').addClass('d-none');
         $('#modalMatrixRowTitle').text('Tambah Baris Posisi Baru');
         $('#modalMatrixRow').modal('show');
     });
 
     $(document).on('click', '.btn-edit-matrix-row', function() {
-        let lbl = $(this).data('label');$('#matrixRowMode').val('edit');
+        let lbl = $(this).data('label');
+        $('#matrixRowMode').val('edit');
         $('#matrixOldLabel').val(lbl);
         $('#matrixRowLabel').val(lbl);
         $('#boxMatrixAfterRow').addClass('d-none');
+        $('#boxMatrixHeaderLevel').addClass('d-none');
 
         $('#modalMatrixRowTitle').text('Ubah Nama Baris: ' + lbl);
         $('#modalMatrixRow').modal('show');
     });
 
     $(document).on('click', '.btn-edit-matrix-header', function() {
-        let lbl = $(this).data('label') || 'Sample / Label';$('#matrixRowMode').val('edit_header');
+        let btn       = $(this);
+        let lbl       = btn.attr('data-label') || 'Sample / Label';
+        let curLvl    = parseInt(btn.attr('data-level') || '0', 10) || 0;
+        let rawStd    = btn.attr('data-raw-std') || '';
+        let tIdx      = btn.attr('data-table-index') || '';
+        let isMulti   = btn.attr('data-is-multi-group') || '0';
+        let choicesRaw = btn.attr('data-level-choices') || '[]';
+        let choices   = [];
+        try { choices = JSON.parse(choicesRaw); } catch (e) { choices = []; }
+
+        $('#matrixRowMode').val('edit_header');
         $('#matrixOldLabel').val(lbl);
         $('#matrixRowLabel').val(lbl);
+        $('#matrixHeaderTableIdx').val(tIdx);
+        $('#matrixHeaderRawStd').val(rawStd);
+        $('#matrixHeaderIsMulti').val(isMulti);
         $('#boxMatrixAfterRow').addClass('d-none');
 
-        $('#modalMatrixRowTitle').text('Ubah Nama Kolom Header: ' + lbl);
+        let selLvl = $('#matrixHeaderLevel');
+        selLvl.empty();
+        if (Array.isArray(choices) && choices.length > 0) {
+            choices.forEach(function(ch) {
+                selLvl.append($('<option>').val(String(ch.level)).text(ch.text));
+            });
+        } else {
+            selLvl
+                .append('<option value="0">Tingkat 1 — Di Luar Grup Induk (Paling Atas / Sejajar)</option>')
+                .append('<option value="1">Tingkat 2 — Di Bawah Grup Induk Pertama</option>')
+                .append('<option value="2">Tingkat 3 — Di Bawah Sub-Grup Tingkat 2</option>');
+        }
+        selLvl.val(String(curLvl));
+        if (selLvl.val() === null) selLvl.val('0');
+        $('#boxMatrixHeaderLevel').removeClass('d-none');
+
+        $('#modalMatrixRowTitle').text('Ubah Nama & Tingkat Header: ' + lbl);
         $('#modalMatrixRow').modal('show');
     });
 
@@ -4481,7 +4601,11 @@ $(document).ready(function() {
                 mode: $('#matrixRowMode').val(),
                 old_label: $('#matrixOldLabel').val(),
                 row_label: $('#matrixRowLabel').val(),
-                after_row: $('#matrixAfterRow').val()
+                after_row: $('#matrixAfterRow').val(),
+                header_level: $('#matrixHeaderLevel').val() || 0,
+                table_index: $('#matrixHeaderTableIdx').val() || '',
+                old_raw_std: $('#matrixHeaderRawStd').val() || '',
+                is_multi_group: $('#matrixHeaderIsMulti').val() || '0'
             },
             dataType: "json",
             success: function(res) {
@@ -5127,10 +5251,280 @@ $(document).ready(function() {
         $('#hcKopLivePreview').html(html);
     }
 
+    // ==========================================================
+    // HELPER KONFIGURASI MULTI-HALAMAN CHECKSHEET (SECTION 5)
+    // ==========================================================
+    function getDefaultMultiPageConfigJs() {
+        return {
+            enabled: false,
+            excel_mode: 'same_sheet',
+            page1_sheet_name: '',
+            split_tables_as_pages: false,
+            table_pages: {},
+            linked_processes: []
+        };
+    }
+
+    function hasExplicitTablePage2PlusJs(mpCfg) {
+        if (!mpCfg || !mpCfg.table_pages || typeof mpCfg.table_pages !== 'object') return false;
+        let keys = Object.keys(mpCfg.table_pages);
+        for (let i = 0; i < keys.length; i++) {
+            let tp = mpCfg.table_pages[keys[i]];
+            if (tp && parseInt(tp.page, 10) >= 2) return true;
+        }
+        return false;
+    }
+
+    function hasActiveMultiPageJs(mpCfg) {
+        if (!mpCfg || typeof mpCfg !== 'object') return false;
+        return !!mpCfg.enabled && (
+            !!mpCfg.split_tables_as_pages ||
+            hasExplicitTablePage2PlusJs(mpCfg) ||
+            (Array.isArray(mpCfg.linked_processes) && mpCfg.linked_processes.length > 0)
+        );
+    }
+
+    function getNonStackedExtraTablesJs() {
+        let tree = Array.isArray(window.currentTreeParams) ? window.currentTreeParams : [];
+        let rev  = window.currentRevision || {};
+        let hc   = parseHistoryConfigSafe(rev.history_config) || {};
+        let stacked = (hc && hc.stacked_tables && typeof hc.stacked_tables === 'object') ? hc.stacked_tables : {};
+        let byIdx = {};
+        tree.forEach(function(n) {
+            let ti = parseInt(n.table_index, 10) || 1;
+            if (!byIdx[ti]) byIdx[ti] = [];
+            byIdx[ti].push(n);
+        });
+        let extras = [];
+        Object.keys(byIdx).map(function(k) { return parseInt(k, 10); }).sort(function(a, b) { return a - b; }).forEach(function(ti) {
+            if (ti < 2) return;
+            if (stacked[String(ti)] && stacked[String(ti)].parent_group) return;
+            let firstNm = (byIdx[ti][0] && byIdx[ti][0].nama_parameter) ? String(byIdx[ti][0].nama_parameter) : ('Bagian ' + ti);
+            extras.push({ table_index: ti, name: firstNm });
+        });
+        return extras;
+    }
+
+    function renderMpTablePagesRows(tablePagesMap) {
+        tablePagesMap = (tablePagesMap && typeof tablePagesMap === 'object') ? tablePagesMap : {};
+        let extras = getNonStackedExtraTablesJs();
+        let splitOn = $('#hcMpSplitTables').is(':checked');
+        let infoEl = $('#hcMpTablePagesInfo');
+        let wrapEl = $('#hcMpTablePagesWrap');
+        let tbody  = $('#hcMpTablePagesTbody');
+        tbody.empty();
+
+        if (extras.length === 0) {
+            infoEl.html('<i class="fas fa-info-circle text-muted"></i> Form ini saat ini baru memiliki <b>Tabel 1</b> (atau Tabel 2+ sedang dilipat). Jika ingin memisah parameter form ini jadi 2 halaman, klik tombol <b>+ Tambah Tabel Baru</b> di Visual Builder dan langsung pilih halaman tujuannya.');
+            wrapEl.addClass('d-none');
+            return;
+        }
+
+        infoEl.html('<i class="fas fa-check-circle text-success"></i> Terdeteksi <b>' + extras.length + ' tabel tambahan</b> (' + extras.map(function(e) { return 'Tabel ' + e.table_index; }).join(', ') + '). Anda dapat mengatur nomor halaman masing-masing tabel di bawah ini (atau aktifkan saklar di atas untuk otomatis pisah semua).');
+        wrapEl.removeClass('d-none');
+
+        extras.forEach(function(ex, idx) {
+            let meta = tablePagesMap[String(ex.table_index)] || {};
+            let curPage = parseInt(meta.page, 10) || (splitOn ? (idx + 2) : 1);
+            if (curPage < 1) curPage = 1;
+            let defLbl = 'Hal ' + (curPage >= 2 ? curPage : (idx + 2));
+
+            let pageOpts = '<option value="1"' + (curPage === 1 ? ' selected' : '') + '>Hal 1 (Gabung)</option>';
+            for (let p = 2; p <= 10; p++) {
+                pageOpts += '<option value="' + p + '"' + (curPage === p ? ' selected' : '') + '>Halaman ' + p + '</option>';
+            }
+
+            let tr = '<tr class="hc-mp-tbl-row" data-table-index="' + ex.table_index + '">' +
+                '<td class="fw-bold small">Tabel ' + ex.table_index + ': ' + kopEscAttr(ex.name) + '</td>' +
+                '<td><select class="form-select form-select-sm hc-mp-tbl-page">' + pageOpts + '</select></td>' +
+                '<td><input type="text" class="form-control form-control-sm hc-mp-tbl-label" maxlength="31" value="' + kopEscAttr(meta.label || '') + '" placeholder="' + defLbl + '"' + (curPage === 1 ? ' disabled' : '') + '></td>' +
+                '<td><input type="text" class="form-control form-control-sm hc-mp-tbl-title" maxlength="200" value="' + kopEscAttr(meta.custom_title || '') + '" placeholder="Kosong = ikut Kop utama"' + (curPage === 1 ? ' disabled' : '') + '></td>' +
+                '</tr>';
+            tbody.append(tr);
+        });
+    }
+
+    function buildMpLinkedRowHtml(lp) {
+        lp = lp || {};
+        let curCode = String(lp.process_code || '').trim();
+        let procs   = Array.isArray(window.fbDeviceProcesses) ? window.fbDeviceProcesses : [];
+        let optsHtml = '<option value="">-- Pilih Proses Pasangan --</option>';
+        let foundCur = false;
+        procs.forEach(function(p) {
+            let pc = String(p.process_code || '');
+            let isSel = (curCode !== '' && pc.toLowerCase() === curCode.toLowerCase());
+            if (isSel) foundCur = true;
+            let star  = p.same_docno ? '★ [No. Dok Sama] ' : '';
+            let tag   = String(p.doc_type || 'production').toUpperCase();
+            let docT  = p.docno ? (' [' + p.docno + ']') : '';
+            let text  = star + pc.toUpperCase() + ' (' + tag + ') — ' + (p.name || pc) + docT;
+            optsHtml += '<option value="' + kopEscAttr(pc) + '" data-doc-type="' + kopEscAttr(p.doc_type || 'production') + '"' + (isSel ? ' selected' : '') + '>' + kopEscAttr(text) + '</option>';
+        });
+        if (curCode !== '' && !foundCur) {
+            let infType = lp.doc_type || 'foregoing';
+            optsHtml += '<option value="' + kopEscAttr(curCode) + '" data-doc-type="' + kopEscAttr(infType) + '" selected>' + kopEscAttr(curCode.toUpperCase() + ' (' + infType.toUpperCase() + ')') + '</option>';
+        }
+
+        return '<tr class="hc-mp-linked-row">' +
+            '<td><select class="form-select form-select-sm hc-mp-lp-proc">' + optsHtml + '</select></td>' +
+            '<td><input type="text" class="form-control form-control-sm hc-mp-lp-label" maxlength="31" value="' + kopEscAttr(lp.label || '') + '" placeholder="Cth: Hal 2"></td>' +
+            '<td><input type="text" class="form-control form-control-sm hc-mp-lp-title" maxlength="200" value="' + kopEscAttr(lp.custom_title || '') + '" placeholder="Kosong = ikut Kop proses"></td>' +
+            '<td class="text-center text-nowrap">' +
+                '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 btn-mp-up" title="Naikkan">&uarr;</button> ' +
+                '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 btn-mp-down" title="Turunkan">&darr;</button> ' +
+                '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-mp-del" title="Hapus"><i class="fas fa-times"></i></button>' +
+            '</td>' +
+        '</tr>';
+    }
+
+    function renderMpLinkedRows(linkedArr) {
+        let tbody = $('#hcMpLinkedTbody');
+        tbody.empty();
+        if (!Array.isArray(linkedArr) || linkedArr.length === 0) {
+            tbody.append('<tr class="hc-mp-linked-empty"><td colspan="4" class="text-center text-muted small py-2">Belum ada proses pasangan dilampirkan. Klik <b>+ Tambah Proses Pasangan</b> untuk melampirkan Hal 2 dari proses lain.</td></tr>');
+            return;
+        }
+        linkedArr.forEach(function(lp) {
+            tbody.append(buildMpLinkedRowHtml(lp));
+        });
+    }
+
+    function collectMultiPageConfigFromModal() {
+        let enabled    = $('#hcMpEnabled').is(':checked');
+        let excelMode  = $('input.hc-mp-mode-radio:checked').val() || 'same_sheet';
+        let page1Name  = ($('#hcMpPage1SheetName').val() || '').trim().substring(0, 31);
+        let splitTbls  = $('#hcMpSplitTables').is(':checked');
+        let tablePages = {};
+        $('#hcMpTablePagesTbody tr.hc-mp-tbl-row').each(function() {
+            let ti    = String($(this).attr('data-table-index') || '');
+            let pNum  = parseInt($(this).find('.hc-mp-tbl-page').val(), 10) || 1;
+            let lbl   = ($(this).find('.hc-mp-tbl-label').val() || '').trim().substring(0, 31);
+            let title = ($(this).find('.hc-mp-tbl-title').val() || '').trim().substring(0, 200);
+            if (ti && (pNum >= 2 || splitTbls || lbl !== '' || title !== '')) {
+                tablePages[ti] = {
+                    page: pNum,
+                    label: (pNum >= 2) ? lbl : '',
+                    custom_title: (pNum >= 2) ? title : ''
+                };
+            }
+        });
+        let linked = [];
+        let seen   = {};
+        $('#hcMpLinkedTbody tr.hc-mp-linked-row').each(function() {
+            let sel   = $(this).find('.hc-mp-lp-proc');
+            let pCode = (sel.val() || '').trim();
+            if (!pCode || seen[pCode.toLowerCase()]) return;
+            seen[pCode.toLowerCase()] = true;
+            let dType = (sel.find('option:selected').attr('data-doc-type') || '').trim();
+            if (!dType) {
+                let seg = (pCode.toLowerCase().split('-')[1] || 'p');
+                dType = (seg === 'f') ? 'foregoing' : ((seg === 's') ? 'startup' : 'production');
+            }
+            linked.push({
+                process_code: pCode,
+                doc_type: dType,
+                label: ($(this).find('.hc-mp-lp-label').val() || '').trim().substring(0, 31),
+                custom_title: ($(this).find('.hc-mp-lp-title').val() || '').trim().substring(0, 200)
+            });
+        });
+        return {
+            enabled: enabled,
+            excel_mode: (excelMode === 'separate_sheet') ? 'separate_sheet' : 'same_sheet',
+            page1_sheet_name: page1Name,
+            split_tables_as_pages: splitTbls,
+            table_pages: tablePages,
+            linked_processes: linked
+        };
+    }
+
+    function renderMpLiveSummary() {
+        let mp = collectMultiPageConfigFromModal();
+        let statusBadge = $('#hcMpStatusBadge');
+        let wrap = $('#hcMpLiveSummary');
+        wrap.empty();
+
+        $('#hcMpOptionsWrap').toggleClass('d-none', !mp.enabled);
+        $('.hc-mp-mode-card').removeClass('border-primary border-success border-2 shadow-sm');
+        if (mp.excel_mode === 'separate_sheet') {
+            $('.hc-mp-mode-card[data-mp-mode="separate_sheet"]').addClass('border-success border-2 shadow-sm');
+        } else {
+            $('.hc-mp-mode-card[data-mp-mode="same_sheet"]').addClass('border-primary border-2 shadow-sm');
+        }
+
+        let pageBuckets = { 1: { label: mp.page1_sheet_name || 'Hal 1', srcs: ['Tabel 1'] } };
+        getNonStackedExtraTablesJs().forEach(function(ex, idx) {
+            let meta = (mp.table_pages && mp.table_pages[String(ex.table_index)]) || {};
+            let pNum = parseInt(meta.page, 10) || (mp.split_tables_as_pages ? (idx + 2) : 1);
+            if (pNum < 1) pNum = 1;
+            if (!pageBuckets[pNum]) {
+                pageBuckets[pNum] = { label: meta.label || ('Hal ' + pNum), srcs: [] };
+            } else if (pNum >= 2 && meta.label && pageBuckets[pNum].label === ('Hal ' + pNum)) {
+                pageBuckets[pNum].label = meta.label;
+            }
+            pageBuckets[pNum].srcs.push('Tabel ' + ex.table_index);
+        });
+
+        let pages = [];
+        Object.keys(pageBuckets).map(function(k) { return parseInt(k, 10); }).sort(function(a, b) { return a - b; }).forEach(function(pNum) {
+            pages.push({
+                label: pageBuckets[pNum].label,
+                src: pageBuckets[pNum].srcs.join(' + ')
+            });
+        });
+        (mp.linked_processes || []).forEach(function(lp) {
+            pages.push({
+                label: lp.label || ('Hal ' + (pages.length + 1)),
+                src: lp.process_code.toUpperCase()
+            });
+        });
+
+        if (!mp.enabled) {
+            statusBadge.attr('class', 'badge bg-light text-dark').text('1 Halaman (Normal)');
+            return;
+        }
+
+        if (pages.length <= 1) {
+            statusBadge.attr('class', 'badge bg-warning text-dark').text('Aktif (Pilih Hal 2)');
+            wrap.append('<span class="text-muted small">Aktifkan <b>5B (Pisah Tabel 2+)</b> atau tambahkan minimal 1 <b>Proses Pasangan (5C)</b> untuk membentuk Halaman 2.</span>');
+            return;
+        }
+
+        let modeLbl = (mp.excel_mode === 'separate_sheet') ? (pages.length + ' Tab Excel') : ('1 Sheet (' + pages.length + ' Hal)');
+        statusBadge.attr('class', 'badge bg-warning text-dark').text(modeLbl);
+
+        if (mp.excel_mode === 'separate_sheet') {
+            wrap.append('<span class="badge bg-success">Excel: ' + pages.length + ' Tab Terpisah</span>');
+            pages.forEach(function(pg, i) {
+                wrap.append('<span class="badge bg-light text-dark border">Tab ' + (i + 1) + ': ' + kopEscAttr(pg.label) + ' (' + kopEscAttr(pg.src) + ')</span>');
+            });
+        } else {
+            let shNm = mp.page1_sheet_name || 'Sheet Utama';
+            wrap.append('<span class="badge bg-primary">Excel: 1 Sheet "' + kopEscAttr(shNm) + '"</span>');
+            pages.forEach(function(pg, i) {
+                if (i > 0) wrap.append('<span class="text-muted small">&darr; Page Break &darr;</span>');
+                wrap.append('<span class="badge bg-light text-dark border">' + kopEscAttr(pg.label) + ' (' + kopEscAttr(pg.src) + ')</span>');
+            });
+        }
+        wrap.append('<span class="badge bg-danger ms-1">PDF: ' + pages.length + ' Halaman</span>');
+    }
+
+    function applyMultiPageConfigToModal(rawMp) {
+        let mp = Object.assign({}, getDefaultMultiPageConfigJs(), (rawMp && typeof rawMp === 'object') ? rawMp : {});
+        $('#hcMpEnabled').prop('checked', !!mp.enabled);
+        let em = (mp.excel_mode === 'separate_sheet') ? 'separate_sheet' : 'same_sheet';
+        $('input.hc-mp-mode-radio[value="' + em + '"]').prop('checked', true);
+        $('#hcMpPage1SheetName').val(mp.page1_sheet_name || '');
+        $('#hcMpSplitTables').prop('checked', !!mp.split_tables_as_pages);
+        renderMpTablePagesRows(mp.table_pages || {});
+        renderMpLinkedRows(mp.linked_processes || []);
+        renderMpLiveSummary();
+    }
+
     function updateHistoryConfigBadge(rawCfg, rawKat) {
         let cfg  = parseHistoryConfigSafe(rawCfg);
         let mode = (cfg && cfg.template_mode) ? cfg.template_mode : 'default';
         let kopCustom = cfg && hasCustomKopJs(cfg.kop_config);
+        let mpActive  = cfg && hasActiveMultiPageJs(cfg.multi_page_config);
         let badge = $('#badgeHistoryConfigMode');
         badge.removeClass('bg-secondary bg-warning bg-light bg-success bg-info text-dark text-primary text-white');
 
@@ -5158,11 +5552,16 @@ $(document).ready(function() {
             badge.text('Custom Kolom').addClass('bg-warning text-dark');
         } else if (kopCustom) {
             badge.text('Kop Custom').addClass('bg-info text-dark');
+        } else if (mpActive) {
+            badge.text('Multi-Hal').addClass('bg-info text-dark');
         } else {
             badge.text('Default').addClass('bg-warning text-dark');
         }
         if (mode !== 'default' && kopCustom) {
             badge.text(badge.text() + ' + Kop');
+        }
+        if (mpActive && badge.text().indexOf('Multi-Hal') === -1) {
+            badge.text(badge.text() + ' + Multi-Hal');
         }
     }
 
@@ -5326,6 +5725,7 @@ $(document).ready(function() {
         let mode   = $('input.hc-mode-radio:checked').val() || 'default';
         let kopCfg = collectKopConfigFromModal();
         let mmMode = $('#hcMultiMachineMode').val() || 'auto';
+        let mpCfg  = collectMultiPageConfigFromModal();
 
         if (catGrp === 'startup_vertical') {
             if (mode === 'default') {
@@ -5333,10 +5733,11 @@ $(document).ready(function() {
                 if (rawKat === 'startup_horizontal') {
                     return Object.assign({}, HC_CATEGORY_META.startup_vertical.presets.vertical_standard, {
                         kop_config: kopCfg,
-                        multi_machine_mode: mmMode
+                        multi_machine_mode: mmMode,
+                        multi_page_config: mpCfg
                     });
                 }
-                return { template_mode: 'default', kop_config: kopCfg, multi_machine_mode: mmMode };
+                return { template_mode: 'default', kop_config: kopCfg, multi_machine_mode: mmMode, multi_page_config: mpCfg };
             }
             let vHdr = ['date'];
             $('.hc-vhdr-row:checked').each(function() {
@@ -5359,7 +5760,8 @@ $(document).ready(function() {
                 show_contents_box: false,
                 show_empty_calendar_days: false,
                 kop_config: kopCfg,
-                multi_machine_mode: mmMode
+                multi_machine_mode: mmMode,
+                multi_page_config: mpCfg
             };
         }
 
@@ -5376,10 +5778,11 @@ $(document).ready(function() {
                     day_lang: 'id',
                     show_empty_calendar_days: false,
                     kop_config: kopCfg,
-                    multi_machine_mode: mmMode
+                    multi_machine_mode: mmMode,
+                    multi_page_config: mpCfg
                 };
             }
-            return { template_mode: 'default', kop_config: kopCfg, multi_machine_mode: mmMode };
+            return { template_mode: 'default', kop_config: kopCfg, multi_machine_mode: mmMode, multi_page_config: mpCfg };
         }
 
         let leftCols = [];
@@ -5407,7 +5810,8 @@ $(document).ready(function() {
                 day_lang: $('#hcDayLangNonStartup').val() || 'id',
                 show_empty_calendar_days: false,
                 kop_config: kopCfg,
-                multi_machine_mode: mmMode
+                multi_machine_mode: mmMode,
+                multi_page_config: mpCfg
             };
         }
 
@@ -5427,7 +5831,8 @@ $(document).ready(function() {
             show_empty_calendar_days: (mode === 'monthly_1x' || mode === 'monthly_shift'),
             shifts: ['A', 'B', 'C'],
             kop_config: kopCfg,
-            multi_machine_mode: mmMode
+            multi_machine_mode: mmMode,
+            multi_page_config: mpCfg
         };
     }
 
@@ -5542,8 +5947,87 @@ $(document).ready(function() {
         renderHcCategoryChrome(initCat);
         let initCfg = Object.assign({}, HC_CATEGORY_META[initCat].presets.default, existing || {});
         applyKopConfigToModal(initCfg.kop_config || null, initCfg.multi_machine_mode || 'auto');
+        applyMultiPageConfigToModal(initCfg.multi_page_config || null);
         applyHistoryConfigToModal(initCfg, initCat);
         $('#modalHistoryConfig').modal('show');
+    });
+
+    // Event handlers untuk Section 5: Multi-Halaman Checksheet
+    $('#hcMpEnabled').on('change', function() {
+        renderMpLiveSummary();
+    });
+
+    $(document).on('click', '.hc-mp-mode-card', function(e) {
+        if ($(e.target).is('input, label')) return;
+        let radio = $(this).find('input.hc-mp-mode-radio');
+        if (radio.length && !radio.is(':checked')) {
+            radio.prop('checked', true).trigger('change');
+        }
+    });
+
+    $(document).on('change', 'input.hc-mp-mode-radio', function() {
+        renderMpLiveSummary();
+    });
+
+    $('#hcMpSplitTables').on('change', function() {
+        let isOn = $(this).is(':checked');
+        $('#hcMpTablePagesTbody tr.hc-mp-tbl-row').each(function(idx) {
+            let targetP = isOn ? (idx + 2) : 1;
+            $(this).find('.hc-mp-tbl-page').val(String(targetP));
+            $(this).find('.hc-mp-tbl-label, .hc-mp-tbl-title').prop('disabled', targetP === 1);
+        });
+        renderMpLiveSummary();
+    });
+
+    $(document).on('change', '.hc-mp-tbl-page', function() {
+        let tr = $(this).closest('tr');
+        let pVal = parseInt($(this).val(), 10) || 1;
+        tr.find('.hc-mp-tbl-label, .hc-mp-tbl-title').prop('disabled', pVal === 1);
+        if (pVal >= 2) {
+            tr.find('.hc-mp-tbl-label').attr('placeholder', 'Hal ' + pVal);
+        }
+        renderMpLiveSummary();
+    });
+
+    $('#btnAddLinkedProcess').on('click', function() {
+        $('#hcMpLinkedTbody tr.hc-mp-linked-empty').remove();
+        if ($('#hcMpLinkedTbody tr.hc-mp-linked-row').length >= 6) {
+            alert('Maksimal 6 proses pasangan yang dapat dilampirkan.');
+            return;
+        }
+        let nextNum = $('#hcMpLinkedTbody tr.hc-mp-linked-row').length + 2;
+        $('#hcMpLinkedTbody').append(buildMpLinkedRowHtml({ process_code: '', doc_type: 'foregoing', label: 'Hal ' + nextNum, custom_title: '' }));
+        renderMpLiveSummary();
+    });
+
+    $(document).on('click', '.btn-mp-del', function() {
+        $(this).closest('tr').remove();
+        if ($('#hcMpLinkedTbody tr.hc-mp-linked-row').length === 0) {
+            renderMpLinkedRows([]);
+        }
+        renderMpLiveSummary();
+    });
+
+    $(document).on('click', '.btn-mp-up', function() {
+        let tr = $(this).closest('tr');
+        let prev = tr.prev('tr.hc-mp-linked-row');
+        if (prev.length) {
+            tr.insertBefore(prev);
+            renderMpLiveSummary();
+        }
+    });
+
+    $(document).on('click', '.btn-mp-down', function() {
+        let tr = $(this).closest('tr');
+        let next = tr.next('tr.hc-mp-linked-row');
+        if (next.length) {
+            tr.insertAfter(next);
+            renderMpLiveSummary();
+        }
+    });
+
+    $(document).on('change input', '#hcMpPage1SheetName, .hc-mp-tbl-label, .hc-mp-tbl-title, .hc-mp-lp-proc, .hc-mp-lp-label, .hc-mp-lp-title', function() {
+        renderMpLiveSummary();
     });
 
     $(document).on('click', '.hc-kop-preset-card', function(e) {
@@ -5665,6 +6149,7 @@ $(document).ready(function() {
         let resetCat = getHcCategoryGroup(rawKat);
         renderHcCategoryChrome(resetCat);
         applyKopConfigToModal(cloneKopPreset('standard'), 'auto');
+        applyMultiPageConfigToModal(getDefaultMultiPageConfigJs());
         applyHistoryConfigToModal(HC_CATEGORY_META[resetCat].presets.default, resetCat);
     });
 
@@ -6330,8 +6815,55 @@ $(document).ready(function() {
         }
         $('#formNewTable')[0].reset();
         $('#newTableLayoutType').val('horizontal').trigger('change');
+
+        // Hitung halaman yang sudah ada pada form ini untuk menyusun dropdown penempatan halaman secara cerdas
+        let revCur  = window.currentRevision || {};
+        let hcCur   = parseHistoryConfigSafe(revCur.history_config) || {};
+        let mpCur   = (hcCur && hcCur.multi_page_config && typeof hcCur.multi_page_config === 'object') ? hcCur.multi_page_config : {};
+        let existingPages = {};
+        let maxPage = 1;
+        getNonStackedExtraTablesJs().forEach(function(ex, idx) {
+            let tp = (mpCur.table_pages && mpCur.table_pages[String(ex.table_index)]) || {};
+            let pNum = parseInt(tp.page, 10) || ((mpCur.enabled && mpCur.split_tables_as_pages) ? (idx + 2) : 1);
+            if (pNum >= 2) {
+                existingPages[pNum] = tp.label || ('Hal ' + pNum);
+                if (pNum > maxPage) maxPage = pNum;
+            }
+        });
+        let nextPageNum = maxPage + 1;
+
+        let selPlace = $('#newTablePagePlacement');
+        selPlace.empty()
+            .append('<option value="page_1">Tetap di Halaman 1 (Gabung sejajar dengan Tabel 1)</option>')
+            .append('<option value="new_page_same">Masuk Halaman Baru (Hal ' + nextPageNum + ') — 1 Sheet Excel (Atas-Bawah + Page Break, Rekomendasi Print Bolak-Balik)</option>')
+            .append('<option value="new_page_sep">Masuk Halaman Baru (Hal ' + nextPageNum + ') — Sheet / Tab Excel Berbeda (PDF tetap 1 file multi-halaman)</option>');
+
+        Object.keys(existingPages).map(function(k) { return parseInt(k, 10); }).sort(function(a, b) { return a - b; }).forEach(function(pNum) {
+            selPlace.append($('<option>').val('join_page:' + pNum).text('Gabung ke Halaman ' + pNum + ' (' + existingPages[pNum] + ' — sejajar di Hal ' + pNum + ')'));
+        });
+
+        selPlace.val('page_1');
+        $('#newTablePageNumber').val(nextPageNum);
+        $('#newTablePageLabel').val('').attr('placeholder', 'Cth: Hal ' + nextPageNum);
+        $('#newTablePageTitle').val('');
+        $('#boxNewTablePageMeta').addClass('d-none');
+
         $('#modalNewTable').modal('show');
     });
+
+    function updateNewTablePagePlacementUI() {
+        let lay = $('#newTableLayoutType').val() || 'horizontal';
+        if (lay === 'vertical') {
+            $('#boxNewTablePagePlacement').addClass('d-none');
+            return;
+        }
+        $('#boxNewTablePagePlacement').removeClass('d-none');
+        let pv = ($('#newTablePagePlacement').val() || 'page_1');
+        let isNewPage = (pv === 'new_page_same' || pv === 'new_page_sep');
+        $('#boxNewTablePageMeta').toggleClass('d-none', !isNewPage);
+    }
+
+    $('#newTablePagePlacement').on('change', updateNewTablePagePlacementUI);
 
     $('#newTableLayoutType').change(function() {
         let val = $(this).val();
@@ -6342,6 +6874,7 @@ $(document).ready(function() {
             $('#boxMatrixOptions').addClass('d-none');
             $('#boxSimpleOptions').removeClass('d-none');
         }
+        updateNewTablePagePlacementUI();
     });
 
     $('#selMatrixTemplate').change(function() {
@@ -6378,6 +6911,21 @@ $(document).ready(function() {
             payload.initial_tipe_input = $('#selSimpleTipeInput').val();
         }
 
+        if (layoutType !== 'vertical') {
+            let placeRaw = ($('#newTablePagePlacement').val() || 'page_1');
+            if (placeRaw.indexOf('join_page:') === 0) {
+                payload.page_placement = 'join_page';
+                payload.page_number    = parseInt(placeRaw.split(':')[1], 10) || 2;
+                payload.page_label     = '';
+                payload.page_title     = '';
+            } else {
+                payload.page_placement = placeRaw;
+                payload.page_number    = parseInt($('#newTablePageNumber').val(), 10) || 2;
+                payload.page_label     = ($('#newTablePageLabel').val() || '').trim();
+                payload.page_title     = ($('#newTablePageTitle').val() || '').trim();
+            }
+        }
+
         let btn = $('#btnSubmitNewTable');
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Membuat Tabel...');
 
@@ -6390,6 +6938,9 @@ $(document).ready(function() {
                 btn.prop('disabled', false).html('<i class="fas fa-plus"></i> Buat Tabel Baru');
                 if (res.status === 'success') {
                     $('#modalNewTable').modal('hide');
+                    if (window.currentRevision && res.history_config !== undefined) {
+                        window.currentRevision.history_config = res.history_config;
+                    }
                     alert(res.message);
                     loadTableData(false);
                 } else {
@@ -6453,33 +7004,49 @@ $(document).ready(function() {
             $('#boxEditMatrixOptions').addClass('d-none');
         }
 
-        // Opsi Lipat Tabel hanya relevan untuk Tabel 2, 3, dst. pada mode Mendatar (non-Vertikal)
-        if (tIdx >= 2 && targetType === 'horizontal') {
+        // Opsi Penempatan Tabel 2+ (Halaman Baru / Lipat) relevan untuk Tabel 2, 3, dst. pada mode Mendatar maupun Matriks
+        if (tIdx >= 2 && targetType !== 'vertical') {
             $('#boxEditStackOptions').removeClass('d-none');
+            // Sembunyikan opsi Lipat jika targetType = matrix (karena lipat hanya untuk tabel mendatar)
+            $('#selEditStackParentGroup option.opt-stack-group').prop('disabled', targetType !== 'horizontal').toggleClass('d-none', targetType !== 'horizontal');
+            if (targetType !== 'horizontal' && stackGroup !== '' && stackGroup !== '__PAGE_SAME__' && stackGroup !== '__PAGE_SEP__') {
+                $('#selEditStackParentGroup').val('');
+                stackGroup = '';
+            }
+            let isPageOpt = (stackGroup === '__PAGE_SAME__' || stackGroup === '__PAGE_SEP__');
+            $('#boxEditTablePageMeta').toggleClass('d-none', !isPageOpt);
         } else {
             $('#boxEditStackOptions').addClass('d-none');
+            $('#boxEditTablePageMeta').addClass('d-none');
         }
 
         let infoBox = $('#boxEditTableImpactInfo');
         infoBox.removeClass('alert-info alert-warning alert-success');
+
+        let pageNote = '';
+        if (tIdx >= 2 && stackGroup === '__PAGE_SAME__') {
+            pageNote = ' Di <b>History Web</b> tampil di bawah Halaman 1, di <b>Excel</b> dicetak di <b>Sheet yang Sama (Atas–Bawah + Page Break)</b>, dan di <b>PDF</b> pindah ke halaman baru!';
+        } else if (tIdx >= 2 && stackGroup === '__PAGE_SEP__') {
+            pageNote = ' Di <b>History Web</b> tampil di bawah Halaman 1, di <b>Excel</b> dicetak di <b>Sheet / Tab Terpisah</b>, dan di <b>PDF</b> pindah ke halaman baru!';
+        }
 
         if (targetType === 'matrix') {
             if (curType === 'matrix') {
                 infoBox.addClass('alert-info').html(
                     '<i class="fas fa-sync-alt me-1"></i> <b>Perbarui Konfigurasi Matriks Tabel ' + tIdx + ':</b> ' +
                     'Baris sampel akan diselaraskan menjadi <b>' + rowCount + ' baris</b> (' + $('<div>').text(rowsText || '-').html() + '). ' +
-                    'Sel pada baris yang namanya tetap sama tidak akan hilang.'
+                    'Sel pada baris yang namanya tetap sama tidak akan hilang.' + pageNote
                 );
             } else {
                 infoBox.addClass('alert-success').html(
                     '<i class="fas fa-magic me-1"></i> <b>Konversi ke Matriks Grid 2D (Tabel ' + tIdx + '):</b> ' +
-                    'Seluruh kolom header, grup bertingkat, tipe input, dan batas Min/Max akan dipertahankan lalu otomatis digandakan menjadi <b>' + rowCount + ' baris sampel</b>.'
+                    'Seluruh kolom header, grup bertingkat, tipe input, dan batas Min/Max akan dipertahankan lalu otomatis digandakan menjadi <b>' + rowCount + ' baris sampel</b>.' + pageNote
                 );
             }
         } else if (targetType === 'horizontal') {
-            let stackNote = (tIdx >= 2 && stackGroup !== '')
+            let stackNote = (tIdx >= 2 && stackGroup !== '' && stackGroup !== '__PAGE_SAME__' && stackGroup !== '__PAGE_SEP__')
                 ? ' Di <b>History Web, Excel, &amp; PDF</b>, tabel ini akan <b>dilipat menumpuk di bawah grup "' + $('<div>').text(stackGroup).html() + '" (Tabel 1)</b> agar lebar halaman tetap ringkas!'
-                : '';
+                : pageNote;
             if (curType === 'matrix') {
                 infoBox.addClass('alert-warning').html(
                     '<i class="fas fa-compress-arrows-alt me-1"></i> <b>Konversi Matriks 2D &rarr; Mendatar 1 Baris (Tabel ' + tIdx + '):</b> ' +
@@ -6490,6 +7057,10 @@ $(document).ready(function() {
                     '<i class="fas fa-arrows-alt-h me-1"></i> <b>Ubah Arah Startup Menurun &rarr; Mendatar (1 Baris):</b> ' +
                     'Seluruh parameter akan tetap utuh dan langsung tampil sebagai tabel horizontal mendatar.'
                 );
+            } else if (tIdx >= 2 && (stackGroup === '__PAGE_SAME__' || stackGroup === '__PAGE_SEP__')) {
+                infoBox.addClass('alert-success').html(
+                    '<i class="fas fa-copy me-1"></i> <b>Mode Halaman Baru Aktif (Tabel ' + tIdx + '):</b>' + pageNote
+                );
             } else if (tIdx >= 2 && stackGroup !== '') {
                 infoBox.addClass('alert-success').html(
                     '<i class="fas fa-layer-group me-1"></i> <b>Mode Lipat / Tumpuk Aktif (Tabel ' + tIdx + '):</b>' + stackNote
@@ -6497,7 +7068,7 @@ $(document).ready(function() {
             } else {
                 infoBox.addClass('alert-info').html(
                     '<i class="fas fa-info-circle me-1"></i> Tabel ' + tIdx + ' bertipe <b>Mendatar (1 Baris)</b>' +
-                    (tIdx >= 2 ? ' (tampil sejajar biasa di History/Excel). Pilih grup target di atas jika ingin melipatnya ke bawah Tabel 1.' : '. Pilih <b>Matriks Grid 2D</b> jika ingin mengubahnya menjadi multi-baris sampel.')
+                    (tIdx >= 2 ? ' (tampil sejajar biasa di History/Excel). Pilih opsi di atas jika ingin memisahnya jadi <b>Halaman Baru</b> atau melipatnya ke bawah Tabel 1.' : '. Pilih <b>Matriks Grid 2D</b> jika ingin mengubahnya menjadi multi-baris sampel.')
                 );
             }
         } else if (targetType === 'vertical') {
@@ -6525,8 +7096,13 @@ $(document).ready(function() {
         let curType    = (btn.data('current-type') || 'horizontal').toString();
         let kategori   = (btn.data('kategori') || '').toString().toLowerCase();
         let gridHdr    = btn.data('grid-header') || (kategori === 'foregoing' ? 'Pos' : 'Sample / Label');
+        let gridLvl    = parseInt(btn.attr('data-grid-level') || '0', 10) || 0;
         let colMode    = btn.data('col-mode') || 'suffix';
         let stackGroup = (btn.attr('data-stack-group') || '').trim();
+        let pageMode   = (btn.attr('data-page-mode') || '').trim();
+        let pageNumVal = parseInt(btn.attr('data-page-num') || '1', 10) || 1;
+        let pageLabel  = (btn.attr('data-page-label') || '').trim();
+        let pageTitle  = (btn.attr('data-page-title') || '').trim();
         let gridRows   = btn.attr('data-grid-rows') || '[]';
         let t1GroupsRaw = btn.attr('data-table1-groups') || '[]';
         let parsedRows = [];
@@ -6557,17 +7133,27 @@ $(document).ready(function() {
             $('#optEditTableVertical').addClass('d-none').prop('disabled', true);
         }
 
-        // Isi dropdown grup target Tabel 1 untuk opsi Lipat / Tumpuk Tabel
+        // Isi dropdown penempatan Tabel 2+ (Sejajar / Halaman Baru Sheet Sama / Halaman Baru Tab Berbeda / Lipat di bawah Tabel 1)
         let selStack = $('#selEditStackParentGroup');
-        selStack.empty().append('<option value="">-- Tidak Dilipat (Tampil Sejajar ke Samping Biasa) --</option>');
+        selStack.empty()
+            .append('<option value="">-- Gabung Sejajar ke Samping Biasa --</option>')
+            .append('<option value="__PAGE_SAME__">📄 Halaman Baru — Di Sheet Excel yang Sama (Atas-Bawah + Page Break, ala SM-LM-001)</option>')
+            .append('<option value="__PAGE_SEP__">📑 Halaman Baru — Di Sheet / Tab Excel Berbeda (ala SM-CS-001)</option>');
         t1Groups.forEach(function(g) {
             let gName = (g && g.name) ? String(g.name) : '';
             let lCnt  = (g && g.leaf_cnt) ? parseInt(g.leaf_cnt, 10) : 1;
             if (!gName) return;
-            let optTxt = 'Lipat di bawah grup "' + gName + '" (Tabel 1 — ' + lCnt + ' kolom)';
-            selStack.append($('<option>').val(gName).text(optTxt));
+            let optTxt = '📚 Lipat di bawah grup "' + gName + '" (Tabel 1 — ' + lCnt + ' kolom)';
+            selStack.append($('<option class="opt-stack-group">').val(gName).text(optTxt));
         });
-        selStack.val(stackGroup);
+
+        let initPlacement = stackGroup;
+        if (initPlacement === '' && pageMode === 'same_sheet') initPlacement = '__PAGE_SAME__';
+        else if (initPlacement === '' && pageMode === 'separate_sheet') initPlacement = '__PAGE_SEP__';
+        selStack.val(initPlacement);
+        $('#inpEditTablePageNum').val(pageNumVal >= 2 ? pageNumVal : 2);
+        $('#inpEditTablePageLabel').val(pageLabel);
+        $('#inpEditTablePageTitle').val(pageTitle);
 
         // Pre-fill konfigurasi matriks yang paling masuk akal
         let defaultRows = parsedRows.length > 0
@@ -6576,11 +7162,12 @@ $(document).ready(function() {
         $('#selEditMatrixTemplate').val('');
         $('#inpEditMatrixRows').val(defaultRows);
         $('#inpEditGridHeader').val(gridHdr);
+        $('#selEditGridHeaderLevel').val(String(gridLvl));
         $('#selEditColCodeMode').val(colMode);
 
-        // Pada Tabel 2+ yang bertipe Mendatar, pertahankan 'horizontal' agar user bisa langsung atur lipat tanpa tak sengaja berubah ke Matriks
-        let suggestedTarget = (tIdx >= 2 && curType === 'horizontal')
-            ? 'horizontal'
+        // Pada Tabel 2+, pertahankan tipe saat ini agar user bisa langsung ubah posisi Halaman Baru / Lipat tanpa tak sengaja mengubah tipe
+        let suggestedTarget = (tIdx >= 2 && (curType === 'horizontal' || curType === 'matrix'))
+            ? curType
             : ((curType === 'matrix') ? 'horizontal' : (curType === 'vertical' ? 'horizontal' : 'matrix'));
         $('#editTableTargetType').val(suggestedTarget);
 
@@ -6636,15 +7223,30 @@ $(document).ready(function() {
             target_type: targetType
         };
 
-        if (parseInt(tIdx, 10) >= 2) {
-            payload.stack_parent_group = (targetType === 'horizontal')
-                ? ($('#selEditStackParentGroup').val() || '').trim()
-                : '';
+        if (parseInt(tIdx, 10) >= 2 && targetType !== 'vertical') {
+            let placementVal = ($('#selEditStackParentGroup').val() || '').trim();
+            if (placementVal === '__PAGE_SAME__') {
+                payload.stack_parent_group = '';
+                payload.table_page_mode    = 'same_sheet';
+                payload.table_page_number  = parseInt($('#inpEditTablePageNum').val(), 10) || 2;
+                payload.table_page_label   = ($('#inpEditTablePageLabel').val() || '').trim();
+                payload.table_page_title   = ($('#inpEditTablePageTitle').val() || '').trim();
+            } else if (placementVal === '__PAGE_SEP__') {
+                payload.stack_parent_group = '';
+                payload.table_page_mode    = 'separate_sheet';
+                payload.table_page_number  = parseInt($('#inpEditTablePageNum').val(), 10) || 2;
+                payload.table_page_label   = ($('#inpEditTablePageLabel').val() || '').trim();
+                payload.table_page_title   = ($('#inpEditTablePageTitle').val() || '').trim();
+            } else {
+                payload.stack_parent_group = (targetType === 'horizontal') ? placementVal : '';
+                payload.table_page_mode    = 'inline';
+            }
         }
 
         if (targetType === 'matrix') {
             payload.matrix_rows       = $('#inpEditMatrixRows').val().trim();
             payload.grid_header_label = $('#inpEditGridHeader').val().trim() || 'Sample / Label';
+            payload.grid_header_level = parseInt($('#selEditGridHeaderLevel').val(), 10) || 0;
             payload.col_code_mode     = $('#selEditColCodeMode').val() || 'suffix';
         }
 
