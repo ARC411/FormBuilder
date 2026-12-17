@@ -18,7 +18,9 @@
             return (string) ($form[$key] ?? $default);
         };
 
-        $selectedMethod = $val('method', 'Direct Training');
+        $selectedMethod      = $val('method', 'Direct Training');
+        $existingAttachments = is_array($existingAttachments ?? null) ? $existingAttachments : [];
+        $hasExistingMaterial = ($isEdit && (trim((string) ($form['socialization_note'] ?? '')) !== '' || !empty($existingAttachments)));
     ?>
 
     <div class="container pb-5" style="max-width: 980px;">
@@ -47,7 +49,7 @@
             </div>
         <?php endif; ?>
 
-        <form action="<?= $actionUrl ?>" method="POST">
+        <form action="<?= $actionUrl ?>" method="POST" enctype="multipart/form-data" id="formSegment1">
             <?= csrf_field() ?>
 
             <!-- BAGIAN I: INFORMATION ABOUT DOCUMENT -->
@@ -179,6 +181,72 @@
                 </div>
             </div>
 
+            <!-- BAGIAN TAMBAHAN: MATERI & DETAIL SOSIALISASI (NOTE & UPLOAD DOKUMEN) -->
+            <div class="card shadow-sm border-0 mb-4 border-start border-4 border-info">
+                <div class="card-header bg-info text-dark fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span><i class="fas fa-book-open me-2"></i>Materi &amp; Detail Sosialisasi (Untuk Dibaca Peserta Sosialisasi)</span>
+                    <span class="badge bg-dark text-white">Wajib isi minimal salah satu (Note / Upload Dokumen)</span>
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-light border small py-2 mb-3">
+                        <i class="fas fa-lock text-primary me-1"></i>
+                        Peserta sosialisasi <strong>wajib membuka/melihat</strong> Note atau Dokumen di bawah ini terlebih dahulu sebelum tombol <strong>Sign</strong> terbuka (bersifat opsional bagi Section Head).
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="socialization_note" class="form-label fw-semibold">
+                            <i class="fas fa-sticky-note text-warning me-1"></i> 1. Form Note / Ringkasan Materi Sosialisasi
+                        </label>
+                        <textarea name="socialization_note" id="socialization_note" rows="4" class="form-control" placeholder="Tuliskan poin-poin perubahan dokumen, alasan revisi, hal penting yang harus diperhatikan operator/Section Head, dll..."><?= esc($val('socialization_note')) ?></textarea>
+                    </div>
+
+                    <div class="mb-2">
+                        <label for="socialization_files" class="form-label fw-semibold">
+                            <i class="fas fa-file-upload text-primary me-1"></i> 2. Form Upload Dokumen Sosialisasi
+                        </label>
+                        <input type="file" name="socialization_files[]" id="socialization_files" class="form-control" multiple accept=".pdf,.xls,.xlsx,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png,.webp">
+                        <small class="text-muted d-block mt-1">
+                            Bisa memilih lebih dari 1 file (maksimal 10 file, ukuran maks 10 MB per file). Format: PDF, Excel (<code>.xlsx/.xls</code>), Word (<code>.docx/.doc</code>), PowerPoint (<code>.pptx/.ppt</code>), Gambar (<code>.jpg/.jpeg/.png/.webp</code>).
+                        </small>
+                        <div id="selectedFilesPreview" class="mt-2"></div>
+                    </div>
+
+                    <?php if ($isEdit && !empty($existingAttachments)): ?>
+                        <div class="mt-3 pt-3 border-top">
+                            <label class="form-label fw-semibold small text-dark mb-2">
+                                <i class="fas fa-paperclip me-1"></i> Dokumen Terupload Saat Ini (<?= count($existingAttachments) ?> file):
+                            </label>
+                            <div class="list-group list-group-flush border rounded">
+                                <?php foreach ($existingAttachments as $att): ?>
+                                    <?php
+                                        $attId   = (string) ($att['id'] ?? '');
+                                        $attName = (string) ($att['original_name'] ?? 'document');
+                                        $attExt  = strtoupper((string) ($att['ext'] ?? ''));
+                                        $attSize = (int) ($att['size'] ?? 0);
+                                        $sizeTxt = $attSize >= 1048576
+                                            ? number_format($attSize / 1048576, 2) . ' MB'
+                                            : number_format(max(1, (int) round($attSize / 1024))) . ' KB';
+                                    ?>
+                                    <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                                        <div class="small">
+                                            <span class="badge bg-secondary me-1"><?= esc($attExt ?: 'FILE') ?></span>
+                                            <a href="<?= base_url('sosialisasi/attachment/' . $form['id'] . '/' . $attId) ?>" target="_blank" class="fw-semibold text-decoration-none">
+                                                <?= esc($attName) ?>
+                                            </a>
+                                            <span class="text-muted ms-1">(<?= esc($sizeTxt) ?>)</span>
+                                        </div>
+                                        <div class="form-check mb-0">
+                                            <input class="form-check-input remove-existing-att-cb" type="checkbox" name="remove_attachment_ids[]" value="<?= esc($attId) ?>" id="remAtt_<?= esc($attId) ?>">
+                                            <label class="form-check-label small text-danger" for="remAtt_<?= esc($attId) ?>">Hapus file ini</label>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+
             <div class="d-flex justify-content-end gap-2">
                 <a href="<?= $isEdit ? base_url('sosialisasi/detail/' . $form['id']) : base_url('sosialisasi') ?>" class="btn btn-secondary">Batal</a>
                 <button type="submit" class="btn btn-primary px-4">
@@ -246,6 +314,92 @@
         });
 
         refreshDocPairs();
+
+        var isCreateMode        = <?= $isEdit ? 'false' : 'true' ?>;
+        var hasExistingMaterial = <?= $hasExistingMaterial ? 'true' : 'false' ?>;
+        var allowedExts         = ['pdf', 'xlsx', 'xls', 'docx', 'doc', 'pptx', 'ppt', 'jpg', 'jpeg', 'png', 'webp'];
+        var maxFileBytes        = 10 * 1024 * 1024;
+        var maxFilesTotal       = 10;
+
+        function formatBytes(bytes) {
+            if (bytes >= 1048576) {
+                return (bytes / 1048576).toFixed(2) + ' MB';
+            }
+            return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+        }
+
+        function validateSelectedFiles(files) {
+            var errors = [];
+            var existingKept = $('.remove-existing-att-cb').length - $('.remove-existing-att-cb:checked').length;
+            if ((existingKept + files.length) > maxFilesTotal) {
+                errors.push('Total file lampiran melebihi batas maksimal ' + maxFilesTotal + ' file.');
+            }
+            for (var i = 0; i < files.length; i++) {
+                var f   = files[i];
+                var ext = (f.name.split('.').pop() || '').toLowerCase();
+                if (allowedExts.indexOf(ext) === -1) {
+                    errors.push('Format file "' + f.name + '" tidak didukung.');
+                }
+                if (f.size > maxFileBytes) {
+                    errors.push('Ukuran file "' + f.name + '" melebihi 10 MB.');
+                }
+            }
+            return errors;
+        }
+
+        $('#socialization_files').on('change', function () {
+            var files   = this.files || [];
+            var $holder = $('#selectedFilesPreview').empty();
+            if (!files.length) return;
+
+            var errors = validateSelectedFiles(files);
+            var $list  = $('<div class="border rounded bg-light p-2 small"></div>');
+            $list.append('<div class="fw-semibold mb-1 text-primary">File dipilih (' + files.length + '):</div>');
+            for (var i = 0; i < files.length; i++) {
+                var f   = files[i];
+                var ext = (f.name.split('.').pop() || '').toLowerCase();
+                var bad = (allowedExts.indexOf(ext) === -1 || f.size > maxFileBytes);
+                var $row = $('<div class="d-flex justify-content-between py-1 border-bottom"></div>');
+                $row.append($('<span></span>').addClass(bad ? 'text-danger fw-semibold' : '').text((i + 1) + '. ' + f.name));
+                $row.append($('<span></span>').addClass(bad ? 'text-danger fw-semibold' : 'text-muted').text(formatBytes(f.size)));
+                $list.append($row);
+            }
+            $holder.append($list);
+
+            if (errors.length) {
+                $holder.append($('<div class="text-danger small fw-semibold mt-1"></div>').text(errors.join(' ')));
+            }
+        });
+
+        $('#formSegment1').on('submit', function (e) {
+            var noteText     = $.trim($('#socialization_note').val());
+            var inputEl      = document.getElementById('socialization_files');
+            var files        = inputEl && inputEl.files ? inputEl.files : [];
+            var existingKept = $('.remove-existing-att-cb').length - $('.remove-existing-att-cb:checked').length;
+
+            if (files.length > 0) {
+                var fileErrors = validateSelectedFiles(files);
+                if (fileErrors.length > 0) {
+                    e.preventDefault();
+                    alert(fileErrors.join('\n'));
+                    return false;
+                }
+            }
+
+            if (isCreateMode && noteText === '' && files.length === 0) {
+                e.preventDefault();
+                alert('Wajib mengisi minimal salah satu materi sosialisasi: Form Note atau Upload Dokumen Sosialisasi.');
+                $('#socialization_note').focus();
+                return false;
+            }
+
+            if (!isCreateMode && hasExistingMaterial && noteText === '' && existingKept === 0 && files.length === 0) {
+                e.preventDefault();
+                alert('Form yang sudah memiliki materi sosialisasi tidak boleh dikosongkan seluruhnya. Pertahankan minimal Note atau 1 Dokumen.');
+                $('#socialization_note').focus();
+                return false;
+            }
+        });
     });
 </script>
 <?= $this->endSection(); ?>

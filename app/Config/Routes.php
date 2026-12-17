@@ -202,6 +202,8 @@ $routes->get('/sosialisasi/lookup-emp', 'Socialization::lookupEmp');
 $routes->get('/sosialisasi/search-emp', 'Socialization::searchEmp');
 $routes->get('/sosialisasi/print/(:num)', 'Socialization::printView/$1');
 $routes->get('/sosialisasi/pdf/(:num)', 'Socialization::exportPdf/$1');
+$routes->get('/sosialisasi/attachment/(:num)/(:segment)', 'Socialization::attachment/$1/$2');
+$routes->post('/sosialisasi/mark-viewed/(:num)', 'Socialization::markMaterialViewed/$1');
 
 // ==========================================================
 // 15. LIBUR PANJANG (LONG HOLIDAY STARTUP)

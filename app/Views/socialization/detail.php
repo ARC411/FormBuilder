@@ -118,6 +118,39 @@
         transform: translateY(-1px);
         box-shadow: 0 0 0 5px rgba(25, 135, 84, 0.34), 0 8px 18px rgba(25, 135, 84, 0.35);
     }
+    .btn-sign-prominent:disabled,
+    .btn-sign-prominent.disabled {
+        background: #6c757d;
+        border-color: #495057;
+        box-shadow: none;
+        opacity: 0.65;
+        cursor: not-allowed;
+        transform: none;
+    }
+
+    /* Kartu Materi Sosialisasi & Kotak Konfirmasi */
+    .material-card {
+        border: 1.5px solid #bae6fd !important;
+        border-left: 5px solid #0284c7 !important;
+        background: linear-gradient(135deg, #f8fafc 0%, #f0f9ff 100%);
+        border-radius: 12px;
+    }
+    .material-file-item {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 8px 12px;
+    }
+    .material-ack-box {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-radius: 8px;
+        padding: 10px 12px;
+    }
+    .material-ack-box.ready {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+    }
 
     /* Autocomplete Suggestion Dropdown */
     .emp-ac-wrap {
@@ -201,6 +234,11 @@
 
         // Minimal 20 baris tampil di Segment 2 (bertambah otomatis jika peserta > 20)
         $displaySlotCount = max(20, count($recipients));
+
+        $socializationNote = trim((string) ($socializationNote ?? ($form['socialization_note'] ?? '')));
+        $attachments       = is_array($attachments ?? null) ? $attachments : [];
+        $hasMaterial       = !empty($hasMaterial);
+        $materialViewed    = !$hasMaterial || !empty($materialViewed);
     ?>
 
     <div class="container pb-5" style="max-width: 1140px;">
@@ -253,6 +291,108 @@
                 </a>
             </div>
         </div>
+
+        <!-- KARTU MATERI & DETAIL SOSIALISASI (TERLIHAT DI SEMUA TAB) -->
+        <?php if ($hasMaterial): ?>
+        <div class="card material-card shadow-sm mb-4" id="materialDetailCard">
+            <div class="card-header bg-transparent border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                <span class="fw-bold text-dark">
+                    <i class="fas fa-book-open text-primary me-2"></i>Materi &amp; Detail Sosialisasi Dokumen
+                </span>
+                <?php if ($materialViewed): ?>
+                    <span class="badge bg-success" id="materialViewBadge">
+                        <i class="fas fa-check-circle me-1"></i> Materi Sudah Dilihat
+                    </span>
+                <?php else: ?>
+                    <span class="badge bg-warning text-dark" id="materialViewBadge">
+                        <i class="fas fa-exclamation-circle me-1"></i> Belum Dilihat &mdash; Wajib Buka Note atau Dokumen Sebelum Sign Peserta
+                    </span>
+                <?php endif; ?>
+            </div>
+            <div class="card-body py-3">
+                <div class="row g-3">
+                    <?php if ($socializationNote !== ''): ?>
+                    <div class="<?= !empty($attachments) ? 'col-md-6' : 'col-12' ?>">
+                        <div class="bg-white border rounded p-3 h-100 d-flex flex-column justify-content-between">
+                            <div>
+                                <div class="small fw-bold text-dark mb-1">
+                                    <i class="fas fa-sticky-note text-warning me-1"></i> Note / Ringkasan Materi Sosialisasi
+                                </div>
+                                <div class="small text-secondary mb-2" style="white-space: pre-line;"><?= esc(mb_strimwidth($socializationNote, 0, 220, '...')) ?></div>
+                            </div>
+                            <div>
+                                <button type="button" class="btn btn-sm btn-primary" id="btnOpenNoteModal">
+                                    <i class="fas fa-book-reader me-1"></i> Buka &amp; Baca Note Sosialisasi
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
+                    <?php if (!empty($attachments)): ?>
+                    <div class="<?= $socializationNote !== '' ? 'col-md-6' : 'col-12' ?>">
+                        <div class="bg-white border rounded p-3 h-100">
+                            <div class="small fw-bold text-dark mb-2">
+                                <i class="fas fa-paperclip text-primary me-1"></i> Dokumen Materi Sosialisasi (<?= count($attachments) ?> file)
+                            </div>
+                            <div class="d-flex flex-column gap-2">
+                                <?php foreach ($attachments as $att): ?>
+                                    <?php
+                                        $attId   = (string) ($att['id'] ?? '');
+                                        $attName = (string) ($att['original_name'] ?? 'document');
+                                        $attExt  = strtolower((string) ($att['ext'] ?? ''));
+                                        $attSize = (int) ($att['size'] ?? 0);
+                                        $sizeTxt = $attSize >= 1048576
+                                            ? number_format($attSize / 1048576, 2) . ' MB'
+                                            : number_format(max(1, (int) round($attSize / 1024))) . ' KB';
+                                        $attUrl       = base_url('sosialisasi/attachment/' . $form['id'] . '/' . $attId);
+                                        $isInlinePrev = in_array($attExt, ['pdf', 'jpg', 'jpeg', 'png', 'webp'], true);
+
+                                        $iconCls = 'fa-file text-secondary';
+                                        if ($attExt === 'pdf') {
+                                            $iconCls = 'fa-file-pdf text-danger';
+                                        } elseif (in_array($attExt, ['xlsx', 'xls'], true)) {
+                                            $iconCls = 'fa-file-excel text-success';
+                                        } elseif (in_array($attExt, ['docx', 'doc'], true)) {
+                                            $iconCls = 'fa-file-word text-primary';
+                                        } elseif (in_array($attExt, ['pptx', 'ppt'], true)) {
+                                            $iconCls = 'fa-file-powerpoint text-warning';
+                                        } elseif (in_array($attExt, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                                            $iconCls = 'fa-file-image text-info';
+                                        }
+                                    ?>
+                                    <div class="material-file-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <div class="small text-truncate" style="max-width: 62%;">
+                                            <i class="fas <?= $iconCls ?> me-1"></i>
+                                            <strong title="<?= esc($attName) ?>"><?= esc($attName) ?></strong>
+                                            <span class="text-muted ms-1">(<?= esc(strtoupper($attExt)) ?>, <?= esc($sizeTxt) ?>)</span>
+                                        </div>
+                                        <div class="d-flex gap-1">
+                                            <?php if ($isInlinePrev): ?>
+                                                <button type="button"
+                                                        class="btn btn-sm btn-primary py-0 px-2 btn-preview-attachment"
+                                                        data-url="<?= esc($attUrl) ?>"
+                                                        data-download-url="<?= esc($attUrl . '?download=1') ?>"
+                                                        data-name="<?= esc($attName) ?>"
+                                                        data-ext="<?= esc($attExt) ?>">
+                                                    <i class="fas fa-eye me-1"></i> Preview
+                                                </button>
+                                            <?php endif; ?>
+                                            <a href="<?= esc($attUrl . '?download=1') ?>"
+                                               class="btn btn-sm <?= $isInlinePrev ? 'btn-outline-secondary' : 'btn-outline-primary' ?> py-0 px-2 btn-download-attachment">
+                                                <i class="fas fa-download me-1"></i> <?= $isInlinePrev ? 'Download' : 'Download / Buka' ?>
+                                            </a>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <!-- NAVBAR / TAB PER SEGMENT (HANYA MUNCUL UNTUK ORIGINATOR, ADMIN, SEC.HEAD YANG DITUNJUK, ATAU QA/QC) -->
         <?php if ($showSegNav): ?>
@@ -409,16 +549,31 @@
                                         Silakan periksa WG Anda lalu klik tombol hijau di samping untuk memberi stempel.
                                     </p>
                                 </div>
-                                <form action="<?= base_url('sosialisasi/sign/' . $form['id']) ?>" method="POST" class="d-flex flex-wrap align-items-center gap-2">
+                                <form action="<?= base_url('sosialisasi/sign/' . $form['id']) ?>" method="POST" class="w-100 mt-3 pt-3 border-top border-success border-opacity-25">
                                     <?= csrf_field() ?>
-                                    <div>
-                                        <label class="form-label small fw-bold text-success mb-1">WG (Working Group)</label>
-                                        <input type="text" name="wg" class="form-control border-success" style="min-width: 210px;" placeholder="WG (Working Group)" value="<?= esc($currentUserRecipient['wg'] ?? $user['deptid']) ?>">
-                                    </div>
-                                    <div class="align-self-end">
-                                        <button type="submit" class="btn btn-sign-prominent">
-                                            <i class="fas fa-stamp me-2"></i>KLIK DI SINI &mdash; TERIMA &amp; STEMPEL SIGN
-                                        </button>
+                                    <?php if ($hasMaterial): ?>
+                                        <div class="material-ack-box mb-3">
+                                            <div class="small text-danger fw-semibold mb-1 material-lock-hint" <?= $materialViewed ? 'style="display:none;"' : '' ?>>
+                                                <i class="fas fa-lock me-1"></i> Tombol Sign terkunci: silakan klik <strong>Buka &amp; Baca Note</strong> atau <strong>Preview / Download Dokumen</strong> pada kartu materi di atas terlebih dahulu.
+                                            </div>
+                                            <div class="form-check mb-0">
+                                                <input class="form-check-input material-ack-cb" type="checkbox" name="material_acknowledged" value="1" id="matAckSelfSign" <?= $materialViewed ? '' : 'disabled' ?>>
+                                                <label class="form-check-label small fw-semibold text-dark" for="matAckSelfSign">
+                                                    Saya sudah melihat dan memahami materi sosialisasi (Note / Dokumen) di atas.
+                                                </label>
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+                                    <div class="d-flex flex-wrap justify-content-end align-items-end gap-2">
+                                        <div>
+                                            <label class="form-label small fw-bold text-success mb-1">WG (Working Group)</label>
+                                            <input type="text" name="wg" class="form-control border-success" style="min-width: 210px;" placeholder="WG (Working Group)" value="<?= esc($currentUserRecipient['wg'] ?? $user['deptid']) ?>">
+                                        </div>
+                                        <div>
+                                            <button type="submit" class="btn btn-sign-prominent <?= $hasMaterial ? 'material-gated-btn' : '' ?>" <?= $hasMaterial ? 'disabled' : '' ?>>
+                                                <i class="fas fa-stamp me-2"></i>KLIK DI SINI &mdash; TERIMA &amp; STEMPEL SIGN
+                                            </button>
+                                        </div>
                                     </div>
                                 </form>
                             </div>
@@ -539,9 +694,13 @@
                                                             <div class="stamp-date"><?= !empty($r['signed_at']) ? date('d/m/Y H:i', strtotime($r['signed_at'])) : '' ?></div>
                                                         </div>
                                                     <?php elseif ($canStampRow): ?>
+                                                        <?php $gateRow = ($hasMaterial && !$canManage); ?>
                                                         <form action="<?= base_url('sosialisasi/recipient/stamp/' . $form['id'] . '/' . $r['id']) ?>" method="POST" class="d-inline">
                                                             <?= csrf_field() ?>
-                                                            <button type="submit" class="btn btn-sm btn-outline-success">
+                                                            <?php if ($gateRow): ?>
+                                                                <input type="hidden" name="material_acknowledged" class="material-ack-hidden" value="0">
+                                                            <?php endif; ?>
+                                                            <button type="submit" class="btn btn-sm btn-outline-success <?= $gateRow ? 'material-gated-row-btn' : '' ?>" <?= $gateRow ? 'disabled title="Lihat materi & centang konfirmasi terlebih dahulu"' : '' ?>>
                                                                 <i class="fas fa-stamp me-1"></i> Beri Stempel
                                                             </button>
                                                         </form>
@@ -974,6 +1133,57 @@
 
         </div>
     </div>
+
+    <?php if ($hasMaterial): ?>
+    <!-- MODAL BACA NOTE SOSIALISASI -->
+    <div class="modal fade" id="modalSocializationNote" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="fas fa-sticky-note me-2"></i>Note / Ringkasan Materi Sosialisasi &mdash; <?= esc($form['document_no']) ?>
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="p-3 bg-light border rounded" style="white-space: pre-wrap; font-size: 0.95rem; line-height: 1.6;"><?= esc($socializationNote) ?></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-success" data-bs-dismiss="modal">
+                        <i class="fas fa-check me-1"></i> Saya Sudah Membaca Note Ini
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL PREVIEW DOKUMEN (PDF / GAMBAR) -->
+    <div class="modal fade" id="modalAttachmentPreview" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title fw-bold text-truncate" id="previewModalTitle">Preview Dokumen</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body p-2 bg-light text-center" id="previewModalBody" style="min-height: 70vh;">
+                </div>
+                <div class="modal-footer d-flex justify-content-between">
+                    <div class="d-flex gap-2">
+                        <a href="#" target="_blank" class="btn btn-outline-primary btn-sm" id="previewModalNewTab">
+                            <i class="fas fa-external-link-alt me-1"></i> Buka di Tab Baru
+                        </a>
+                        <a href="#" class="btn btn-outline-secondary btn-sm" id="previewModalDownload">
+                            <i class="fas fa-download me-1"></i> Download
+                        </a>
+                    </div>
+                    <button type="button" class="btn btn-success btn-sm" data-bs-dismiss="modal">
+                        <i class="fas fa-check me-1"></i> Selesai Membaca
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
 </main>
 
 <script src="<?= base_url('assets/js/jquery-3.7.1.min.js') ?>"></script>
@@ -1244,6 +1454,132 @@
                 $(this).closest('tr').find('input').val('');
             }
         });
+
+        // ==================== MATERI SOSIALISASI & PENGUNCIAN SIGN/APPROVE ====================
+        var hasMaterial    = <?= $hasMaterial ? 'true' : 'false' ?>;
+        var materialViewed = <?= $materialViewed ? 'true' : 'false' ?>;
+
+        function refreshMaterialGates() {
+            if (!hasMaterial) return;
+
+            if (materialViewed) {
+                $('#materialViewBadge')
+                    .removeClass('bg-warning text-dark')
+                    .addClass('bg-success text-white')
+                    .html('<i class="fas fa-check-circle me-1"></i> Materi Sudah Dilihat');
+                $('.material-lock-hint').hide();
+                $('.material-ack-cb').prop('disabled', false);
+            } else {
+                $('.material-lock-hint').show();
+                $('.material-ack-cb').prop('disabled', true);
+            }
+
+            $('.material-gated-btn').each(function () {
+                var $btn    = $(this);
+                var $form   = $btn.closest('form');
+                var $cb     = $form.find('.material-ack-cb');
+                var isReady = materialViewed && $cb.length > 0 && $cb.is(':checked');
+                $btn.prop('disabled', !isReady);
+                $form.find('.material-ack-box').toggleClass('ready', isReady);
+            });
+
+            var selfChecked = materialViewed && $('#matAckSelfSign').length > 0 && $('#matAckSelfSign').is(':checked');
+            $('.material-ack-hidden').val(selfChecked ? '1' : '0');
+            $('.material-gated-row-btn').prop('disabled', !selfChecked);
+        }
+
+        function markMaterialAsViewed() {
+            if (!hasMaterial) return;
+            materialViewed = true;
+            refreshMaterialGates();
+
+            $.post('<?= base_url('sosialisasi/mark-viewed/' . $form['id']) ?>', {
+                '<?= csrf_token() ?>': '<?= csrf_hash() ?>'
+            });
+        }
+
+        $('#btnOpenNoteModal').on('click', function () {
+            markMaterialAsViewed();
+            if (window.bootstrap && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSocializationNote')).show();
+            }
+        });
+
+        var currentPreviewBlobUrl = null;
+        function revokePreviewBlob() {
+            if (currentPreviewBlobUrl) {
+                URL.revokeObjectURL(currentPreviewBlobUrl);
+                currentPreviewBlobUrl = null;
+            }
+        }
+
+        $(document).on('click', '.btn-preview-attachment', function () {
+            var url    = $(this).data('url');
+            var dlUrl  = $(this).data('download-url');
+            var name   = $(this).data('name');
+            var ext    = String($(this).data('ext') || '').toLowerCase();
+
+            markMaterialAsViewed();
+            revokePreviewBlob();
+
+            $('#previewModalTitle').text(name || 'Preview Dokumen');
+            $('#previewModalNewTab').attr('href', url);
+            $('#previewModalDownload').attr('href', dlUrl);
+
+            var $body = $('#previewModalBody').empty();
+            if (window.bootstrap && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAttachmentPreview')).show();
+            }
+
+            if (ext === 'pdf') {
+                $body.html('<div class="p-5 text-center text-muted"><i class="fas fa-spinner fa-spin fa-2x mb-2"></i><div>Memuat preview PDF...</div></div>');
+                fetch(url, { credentials: 'same-origin' })
+                    .then(function (resp) {
+                        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                        return resp.blob();
+                    })
+                    .then(function (blob) {
+                        revokePreviewBlob();
+                        var pdfBlob = new Blob([blob], { type: 'application/pdf' });
+                        currentPreviewBlobUrl = URL.createObjectURL(pdfBlob);
+                        $('#previewModalBody').empty().append(
+                            $('<iframe></iframe>')
+                                .attr('src', currentPreviewBlobUrl)
+                                .css({ width: '100%', height: '74vh', border: 'none', background: '#fff' })
+                        );
+                    })
+                    .catch(function () {
+                        var $fallback = $('<div class="p-4 text-center"></div>');
+                        $fallback.append('<p class="mb-3 text-muted">Preview PDF tidak dapat dimuat langsung di modal.</p>');
+                        $fallback.append($('<a target="_blank" class="btn btn-primary me-2"></a>').attr('href', url).html('<i class="fas fa-external-link-alt me-1"></i> Buka PDF di Tab Baru'));
+                        $fallback.append($('<a class="btn btn-outline-secondary"></a>').attr('href', dlUrl).html('<i class="fas fa-download me-1"></i> Download PDF'));
+                        $('#previewModalBody').empty().append($fallback);
+                    });
+            } else {
+                $body.append(
+                    $('<img>')
+                        .attr('src', url)
+                        .attr('alt', name)
+                        .addClass('img-fluid rounded shadow-sm')
+                        .css({ maxHeight: '74vh' })
+                );
+            }
+        });
+
+        $('#modalAttachmentPreview').on('hidden.bs.modal', function () {
+            $('#previewModalBody').empty();
+            revokePreviewBlob();
+        });
+
+        $(document).on('click', '.btn-download-attachment', function () {
+            markMaterialAsViewed();
+        });
+
+        $(document).on('change', '.material-ack-cb', function () {
+            refreshMaterialGates();
+        });
+
+        refreshMaterialGates();
     });
 </script>
 <?= $this->endSection(); ?>

@@ -27,6 +27,8 @@ class SocializationFormModel extends Model
         'trainer_name',
         'trainer_empid',
         'socialization_date',
+        'socialization_note',
+        'socialization_attachments',
         'exec_sec_head_empid',
         'exec_sec_head_email',
         'exec_notified_at',
@@ -81,6 +83,8 @@ class SocializationFormModel extends Model
                 `trainer_name` VARCHAR(150) NULL,
                 `trainer_empid` VARCHAR(50) NULL,
                 `socialization_date` DATE NULL,
+                `socialization_note` LONGTEXT NULL,
+                `socialization_attachments` LONGTEXT NULL,
                 `exec_sec_head_email` VARCHAR(191) NULL,
                 `exec_notified_at` DATETIME NULL,
                 `exec_confirmed_date` DATE NULL,
@@ -126,7 +130,9 @@ class SocializationFormModel extends Model
         }
 
         $alterCols = [
-            'exec_sec_head_empid'     => "VARCHAR(50) NULL AFTER `socialization_date`",
+            'socialization_note'        => "LONGTEXT NULL AFTER `socialization_date`",
+            'socialization_attachments' => "LONGTEXT NULL AFTER `socialization_note`",
+            'exec_sec_head_empid'       => "VARCHAR(50) NULL AFTER `socialization_attachments`",
             'exec_sec_head_email'     => "VARCHAR(191) NULL AFTER `exec_sec_head_empid`",
             'exec_notified_at'        => "DATETIME NULL AFTER `exec_sec_head_email`",
             'exec_confirmed_date'     => "DATE NULL AFTER `exec_notified_at`",
