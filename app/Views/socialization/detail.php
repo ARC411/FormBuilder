@@ -559,7 +559,7 @@
                                             <div class="form-check mb-0">
                                                 <input class="form-check-input material-ack-cb" type="checkbox" name="material_acknowledged" value="1" id="matAckSelfSign" <?= $materialViewed ? '' : 'disabled' ?>>
                                                 <label class="form-check-label small fw-semibold text-dark" for="matAckSelfSign">
-                                                    Saya sudah melihat dan memahami materi sosialisasi (Note / Dokumen) di atas.
+                                                    Saya sudah membaca dan memahami materi sosialisasi (Note / Dokumen) di atas.
                                                 </label>
                                             </div>
                                         </div>
