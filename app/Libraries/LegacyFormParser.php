@@ -1115,15 +1115,42 @@ class LegacyFormParser
         $consumedRows = [];
 
         // Helper rekursif untuk melampirkan child ke node tree menggunakan referensi path
-        $attachRegularLeaf = function (array $chainIds, array $leafCell, string $leafShiftRule) use (
+        $attachRegularLeaf = function (array $chainIds, array $leafCell, string $leafShiftRule, bool $isAbcRow = false) use (
             &$rootNodes,
             &$nodeRefById,
             $cellList,
             $tableIdx
         ): void {
+            $extraLeaves = (!$isAbcRow && !empty($leafCell['extraLeaves']) && is_array($leafCell['extraLeaves']) && count($leafCell['extraLeaves']) > 1)
+                ? $leafCell['extraLeaves']
+                : [];
+
+            $buildExtraChildren = function () use ($extraLeaves, $leafCell, $tableIdx, $leafShiftRule): array {
+                $kids = [];
+                foreach ($extraLeaves as $eIdx => $subLf) {
+                    $subMeta = array_merge($leafCell, $subLf);
+                    $ph = trim((string)($subLf['placeholder'] ?? ''));
+                    if ($ph !== '') {
+                        $subLbl = $ph;
+                    } elseif (($subLf['inputType'] ?? '') === 'dropdown_ok_ng') {
+                        $subLbl = 'Judgement';
+                    } else {
+                        $subLbl = 'Input ' . ($eIdx + 1);
+                    }
+                    $kids[] = $this->makeLeafRowArray($subLbl, $subMeta, $tableIdx, $leafShiftRule);
+                }
+                return $kids;
+            };
+
             $totalChain = count($chainIds);
             if ($totalChain === 0) {
-                $rootNodes[] = $this->makeLeafRowArray($leafCell['dbCol'] ? strtoupper($leafCell['dbCol']) : 'Parameter', $leafCell, $tableIdx, $leafShiftRule);
+                if (!empty($extraLeaves)) {
+                    foreach ($buildExtraChildren() as $ek) {
+                        $rootNodes[] = $ek;
+                    }
+                } else {
+                    $rootNodes[] = $this->makeLeafRowArray($leafCell['dbCol'] ? strtoupper($leafCell['dbCol']) : 'Parameter', $leafCell, $tableIdx, $leafShiftRule);
+                }
                 return;
             }
 
@@ -1133,7 +1160,19 @@ class LegacyFormParser
                 $isLastText = ($idx === $totalChain - 1);
 
                 if ($isLastText) {
-                    $targetList[] = $this->makeLeafRowArray($chNode['name'], $leafCell, $tableIdx, $leafShiftRule);
+                    if (!empty($extraLeaves)) {
+                        $targetList[] = [
+                            'table_index'    => $tableIdx,
+                            'nama_parameter' => $chNode['name'],
+                            'kolom_db'       => null,
+                            'tipe_input'     => null,
+                            'shift_rule'     => $leafShiftRule,
+                            'is_exclusive'   => 0,
+                            'children'       => $buildExtraChildren(),
+                        ];
+                    } else {
+                        $targetList[] = $this->makeLeafRowArray($chNode['name'], $leafCell, $tableIdx, $leafShiftRule);
+                    }
                     if ($leafCell['isExclusive'] && $idx > 0) {
                         $prevId = $chainIds[$idx - 1];
                         if (isset($nodeRefById[$prevId])) {
@@ -1192,7 +1231,7 @@ class LegacyFormParser
                 $leafCell      = $nonAbcLeaves[0];
                 $leafShiftRule = $isAbcRow ? 'split_abc' : ($leafCell['shiftRule'] ?: 'all');
                 $chainIds      = $this->collectLeftLabelChain($matrix, $cellList, $r, $leafCell['c']);
-                $attachRegularLeaf($chainIds, $leafCell, $leafShiftRule);
+                $attachRegularLeaf($chainIds, $leafCell, $leafShiftRule, $isAbcRow);
                 $consumedRows[$r] = true;
                 continue;
             }

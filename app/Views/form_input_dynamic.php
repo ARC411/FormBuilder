@@ -32,8 +32,17 @@ if (!function_exists('opGetSubtreeDepth')) {
 }
 
 if (!function_exists('opCollectTreeMeta')) {
-    function opCollectTreeMeta($nodes, &$exclusiveMap, &$dynamicStdList, &$dynamicStdTargetMap, $activeExclGroup = null, $activeDynStdId = null) {
+    function opCollectTreeMeta($nodes, &$exclusiveMap, &$dynamicStdList, &$dynamicStdTargetMap, $activeExclGroup = null, $activeDynStdId = null, &$ancestorMap = [], $ancestorPath = []) {
         foreach ($nodes as $node) {
+            $nodeName = trim((string)($node['nama_parameter'] ?? ''));
+            $nextPath = $ancestorPath;
+            if ($nodeName !== '') {
+                $nextPath[] = $nodeName;
+            }
+            if (isset($node['id'])) {
+                $ancestorMap[$node['id']] = $nextPath;
+            }
+
             $currentExcl = $activeExclGroup;
             if (!empty($node['is_exclusive'])) {
                 $currentExcl = 'excl_' . $node['id'];
@@ -58,7 +67,7 @@ if (!function_exists('opCollectTreeMeta')) {
                     $dynamicStdTargetMap[$node['id']] = $currentDynId;
                 }
             } else {
-                opCollectTreeMeta($node['children'], $exclusiveMap, $dynamicStdList, $dynamicStdTargetMap, $currentExcl, $currentDynId);
+                opCollectTreeMeta($node['children'], $exclusiveMap, $dynamicStdList, $dynamicStdTargetMap, $currentExcl, $currentDynId, $ancestorMap, $nextPath);
             }
         }
     }
@@ -77,7 +86,7 @@ if (!function_exists('opSplitValUnit')) {
 }
 
 if (!function_exists('opRenderActiveInput')) {
-    function opRenderActiveInput($leaf, $kategori_form, $alldata = null, $rowIdx = 0, $exclusiveMap = [], $dynamicStdTargetMap = [], $colHeaderName = '', $colSuffix = '') {
+    function opRenderActiveInput($leaf, $kategori_form, $alldata = null, $rowIdx = 0, $exclusiveMap = [], $dynamicStdTargetMap = [], $colHeaderName = '', $colSuffix = '', $ancestorMap = []) {
         $rawColDb = trim((string)($leaf['kolom_db'] ?? ''));
 
         // Jika ini adalah kolom teks statis pada tabel mendatar (Contoh: "Start up Checking Item" / "Standard" di Burn In)
@@ -230,9 +239,19 @@ if (!function_exists('opRenderActiveInput')) {
         elseif ($leaf['tipe_input'] === 'time') {
             $html .= '<input type="time" class="form-control text-center dyn-input-el" style="min-width: 105px; '.$roStyle.'" id="'.esc($colDb).'" name="'.esc($colDb).'" value="'.esc($val).'" '.$roAttr.' '.$extraInputAttrs.'>';
         }
-        // 5. TIPE TANGGAL (DATE)
+        // 5. TIPE TANGGAL (DATE PICKER FLEKSIBEL: YEAR / MONTH / DATE + FORMAT BULAN)
         elseif ($leaf['tipe_input'] === 'date') {
-            $html .= '<input type="date" class="form-control text-center dyn-input-el" style="min-width: 130px; '.$roStyle.'" id="'.esc($colDb).'" name="'.esc($colDb).'" value="'.esc($val).'" '.$roAttr.' '.$extraInputAttrs.'>';
+            $dateCfg = \App\Libraries\DatePickerHelper::parseConfig($leaf['opsi_dropdown'] ?? null);
+            $html .= \App\Libraries\DatePickerHelper::renderOperatorInput(
+                $colDb,
+                (string)$val,
+                $dateCfg,
+                $roAttr,
+                $roStyle,
+                $extraInputAttrs,
+                $isReadonly,
+                $isRequired
+            );
         }
         // 6. TIPE TEXTAREA
         elseif ($leaf['tipe_input'] === 'textarea') {
@@ -264,9 +283,13 @@ if (!function_exists('opRenderActiveInput')) {
                 $dataMaxAttr = ($max !== null) ? 'data-max="'.$max.'"' : '';
                 $origMinAttr = ($min !== null) ? 'data-orig-min="'.$min.'"' : '';
                 $origMaxAttr = ($max !== null) ? 'data-orig-max="'.$max.'"' : '';
+                $origRoAttr  = 'data-orig-readonly="'.($isReadonly ? '1' : '0').'"';
+                $dataColDbAttr = 'data-col-db="'.esc(strtolower($colDb)).'"';
                 $dataColAttr = $colHeaderName ? 'data-col-name="'.esc($colHeaderName).'"' : '';
                 $dataPosAttr = !empty($leaf['posisi_grid']) ? 'data-grid-pos="'.esc($leaf['posisi_grid']).'"' : '';
                 $dataParamAttr = !empty($leaf['nama_parameter']) ? 'data-param-name="'.esc($leaf['nama_parameter']).'"' : '';
+                $leafAncestors = (!empty($leaf['id']) && isset($ancestorMap[$leaf['id']])) ? $ancestorMap[$leaf['id']] : [];
+                $dataAncAttr   = !empty($leafAncestors) ? 'data-ancestor-names="'.esc(json_encode($leafAncestors, JSON_UNESCAPED_UNICODE)).'"' : '';
 
                 $legacyEvents = '';
                 if ($kategori_form === 'production' && ($colDb === 'par013' || $colDb === 'par014')) {
@@ -275,7 +298,7 @@ if (!function_exists('opRenderActiveInput')) {
 
                 $html .= '<input type="number" step="'.esc($stepVal).'" class="form-control text-center dyn-input-el dyn-number-input" '
                        . 'style="min-width: 95px; '.$roStyle.'" id="'.esc($colDb).'" name="'.esc($colDb).'" value="'.esc($val).'" '
-                       . $dataMinAttr . ' ' . $dataMaxAttr . ' ' . $origMinAttr . ' ' . $origMaxAttr . ' ' . $dataColAttr . ' ' . $dataPosAttr . ' ' . $dataParamAttr . ' '
+                       . $dataMinAttr . ' ' . $dataMaxAttr . ' ' . $origMinAttr . ' ' . $origMaxAttr . ' ' . $origRoAttr . ' ' . $dataColDbAttr . ' ' . $dataColAttr . ' ' . $dataPosAttr . ' ' . $dataParamAttr . ' ' . $dataAncAttr . ' '
                        . $extraInputAttrs . ' ' . $dynStdAttr . ' ' . $formulaAttr . ' ' . $rgAttr . ' ' . $roAttr
                        . ($legacyEvents ? ' oninput="'.$legacyEvents.'" onchange="'.$legacyEvents.'"' : '') . '>';
 
@@ -435,13 +458,56 @@ if (!function_exists('opBuildStartupRows')) {
 if (!function_exists('opBuildHorizontalHeaders')) {
     function opBuildHorizontalHeaders($nodes, $level, &$headerRows, &$headerLeaves, $maxDepth) {
         if (!isset($headerRows[$level])) $headerRows[$level] = [];
-        foreach ($nodes as $node) {
-            $hasGridChildren = (!empty($node['children']) && !empty($node['children'][0]['posisi_grid']));
-            $isHeaderLeaf    = (empty($node['children']) || $hasGridChildren);
+        $nodesList = array_values($nodes);
+        $nCount    = count($nodesList);
+        $i         = 0;
 
-            $colspan  = opCountLeaves($node, true);
-            $subDepth = opGetSubtreeDepth($node, true);
-            $rowspan  = max(1, ($maxDepth - $level) - ($subDepth - 1));
+        while ($i < $nCount) {
+            $node            = $nodesList[$i];
+            $hasGridChildren = (!empty($node['children']) && !empty($node['children'][0]['posisi_grid']));
+            $isPureLeaf      = empty($node['children']);
+            $isHeaderLeaf    = ($isPureLeaf || $hasGridChildren);
+
+            // Gabungkan otomatis 2+ leaf sejajar berurutan dengan nama sama persis (1 header, 2+ kotak input sejajar)
+            if ($isPureLeaf && empty($node['standar_dinamis'])) {
+                $normCur = preg_replace('/\s+/', ' ', trim((string)($node['nama_parameter'] ?? '')));
+                if ($normCur !== '') {
+                    $run = [$node];
+                    $j   = $i + 1;
+                    while ($j < $nCount) {
+                        $nxt = $nodesList[$j];
+                        if (!empty($nxt['children']) || !empty($nxt['standar_dinamis'])) {
+                            break;
+                        }
+                        $normNxt = preg_replace('/\s+/', ' ', trim((string)($nxt['nama_parameter'] ?? '')));
+                        if ($normNxt !== $normCur) {
+                            break;
+                        }
+                        $run[] = $nxt;
+                        $j++;
+                    }
+                    if (count($run) >= 2) {
+                        $startLeaf = count($headerLeaves);
+                        $rowspan   = max(1, $maxDepth - $level);
+                        $headerRows[$level][] = [
+                            'name'       => $node['nama_parameter'],
+                            'colspan'    => count($run),
+                            'rowspan'    => $rowspan,
+                            'start_leaf' => $startLeaf,
+                            'node_data'  => $node,
+                        ];
+                        foreach ($run as $rNode) {
+                            $headerLeaves[] = $rNode;
+                        }
+                        $i = $j;
+                        continue;
+                    }
+                }
+            }
+
+            $colspan   = opCountLeaves($node, true);
+            $subDepth  = opGetSubtreeDepth($node, true);
+            $rowspan   = max(1, ($maxDepth - $level) - ($subDepth - 1));
             $startLeaf = count($headerLeaves);
 
             $headerRows[$level][] = [
@@ -457,6 +523,7 @@ if (!function_exists('opBuildHorizontalHeaders')) {
             } else {
                 opBuildHorizontalHeaders($node['children'], $level + $rowspan, $headerRows, $headerLeaves, $maxDepth);
             }
+            $i++;
         }
     }
 }
@@ -465,8 +532,9 @@ if (!function_exists('opBuildHorizontalHeaders')) {
 $exclusiveMap = [];
 $dynamicStdList = [];
 $dynamicStdTargetMap = [];
+$ancestorMap = [];
 if (!empty($treeParams)) {
-    opCollectTreeMeta($treeParams, $exclusiveMap, $dynamicStdList, $dynamicStdTargetMap);
+    opCollectTreeMeta($treeParams, $exclusiveMap, $dynamicStdList, $dynamicStdTargetMap, null, null, $ancestorMap, []);
 }
 
 // 2. Hitung cnt-proses otomatis untuk Startup Estafet A-B-C, Foregoing, Startup Mendatar, & Multi-Table Production
@@ -734,7 +802,7 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                                     $cLbl  = ($smRowNode['nama_parameter'] ?? '') . ' - ' . \App\Libraries\SubMatrixHelper::fullColLabel($colDef);
                                     ?>
                                     <td colspan="<?= $smSpans[$cIdx] ?>" class="estafet-daily-td <?= $compactCls ?>">
-                                        <?= $cNode ? opRenderActiveInput($cNode, $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap, $cLbl) : '-' ?>
+                                        <?= $cNode ? opRenderActiveInput($cNode, $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap, $cLbl, '', $ancestorMap) : '-' ?>
                                     </td>
                                 <?php endforeach; ?>
                             <?php elseif ($cell['type'] === 'input'): ?>
@@ -742,12 +810,12 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                                     <?php $opAbcSpansI = \App\Libraries\SubMatrixHelper::calcCellSpans(3, $opDataColSpan); ?>
                                     <?php foreach ([0 => 'a', 1 => 'b', 2 => 'c'] as $sIdx => $sSfx): ?>
                                         <td colspan="<?= $opAbcSpansI[$sIdx] ?>" class="estafet-slot-td" data-slot="<?= strtoupper($sSfx) ?>">
-                                            <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, $sIdx, $exclusiveMap, $dynamicStdTargetMap, '', $sSfx) ?>
+                                            <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, $sIdx, $exclusiveMap, $dynamicStdTargetMap, '', $sSfx, $ancestorMap) ?>
                                         </td>
                                     <?php endforeach; ?>
                                 <?php else: ?>
                                     <td colspan="<?= $opDataColSpan ?>" class="estafet-daily-td">
-                                        <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap) ?>
+                                        <?= opRenderActiveInput($cell['node_data'], $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap, '', '', $ancestorMap) ?>
                                     </td>
                                 <?php endif; ?>
                             <?php endif; ?>
@@ -834,7 +902,7 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                         <tr>
                             <?php foreach ($headerLeaves as $leaf): ?>
                                 <td>
-                                    <?= opRenderActiveInput($leaf, $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap, $leaf['nama_parameter'] ?? '') ?>
+                                    <?= opRenderActiveInput($leaf, $kategori_form, $alldata ?? null, 0, $exclusiveMap, $dynamicStdTargetMap, $leaf['nama_parameter'] ?? '', '', $ancestorMap) ?>
                                 </td>
                             <?php endforeach; ?>
                         </tr>
@@ -859,7 +927,7 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                                         $cColDb   = (string)($cellNode['kolom_db'] ?? '');
                                         $cIsSfx   = ($cColDb !== '' && preg_match('/^par\d+[a-z]$/i', $cColDb));
                                         $dataRIdx = $cIsSfx ? (int)$slot['row_idx'] : 0;
-                                        $inpHtml  = opRenderActiveInput($cellNode, $kategori_form, $alldata ?? null, $dataRIdx, $exclusiveMap, $dynamicStdTargetMap, $hLeaf['nama_parameter'] ?? '');
+                                        $inpHtml  = opRenderActiveInput($cellNode, $kategori_form, $alldata ?? null, $dataRIdx, $exclusiveMap, $dynamicStdTargetMap, $hLeaf['nama_parameter'] ?? '', '', $ancestorMap);
                                     ?>
                                         <td<?= $rSpan > 1 ? ' rowspan="' . $rSpan . '"' : '' ?> class="align-middle">
                                             <?php if (!empty($spec['is_grid']) && ($spec['label_mode'] ?? '') === 'inline' && ($slot['label'] ?? '') !== ''): ?>
@@ -1006,7 +1074,10 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
 
             items.forEach(function(el) {
                 let unitSibling = el.id.endsWith('_val') ? document.getElementById(el.id.replace('_val', '_unit')) : null;
-                if (filledItem && el !== filledItem) {
+                let filledCol = filledItem ? (filledItem.getAttribute('data-target-col') || '') : '';
+                let elCol     = el.getAttribute('data-target-col') || '';
+                let sameField = (filledCol !== '' && elCol === filledCol);
+                if (filledItem && el !== filledItem && !sameField) {
                     el.disabled = true;
                     el.style.backgroundColor = '#e2e8f0';
                     if (unitSibling) unitSibling.disabled = true;
@@ -1207,6 +1278,7 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                     el.value = '-';
                     el.style.pointerEvents = 'none';
                     el.style.backgroundColor = '#f1f5f9';
+                    if (hiddenCombined) hiddenCombined.value = '-';
                 } else {
                     let curType = (el.getAttribute('type') || '').toLowerCase();
                     if (curType === 'number' || curType === 'time' || curType === 'date') {
@@ -1226,6 +1298,7 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
                     el.style.pointerEvents = '';
                     el.style.backgroundColor = '';
                     if (el.value === '-') el.value = '';
+                    if (hiddenCombined && hiddenCombined.value === '-') hiddenCombined.value = '';
                 } else {
                     if (el.dataset.shiftOrigType) {
                         if (el.value === '-') el.value = '';
@@ -1402,6 +1475,109 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
             enforceExclusiveGroups();
             recalculateFormulas();
             evaluateAutoJudgments();
+        });
+    });
+
+    // 2B. FUNGSI GABUNG & FORMAT DATE PICKER KOMPOSIT (YEAR & MONTH, MONTH & DATE, FULL + NAMA BULAN)
+    const DYN_DATE_MONTH_MAPS = {
+        short_en: ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+        long_en:  ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+        short_id: ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'],
+        long_id:  ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+    };
+
+    function formatDynDateMonth(mNumInt, monthFmt) {
+        if (!mNumInt || mNumInt < 1 || mNumInt > 12) return '';
+        if (monthFmt !== 'number' && DYN_DATE_MONTH_MAPS[monthFmt]) {
+            return DYN_DATE_MONTH_MAPS[monthFmt][mNumInt] || '';
+        }
+        return String(mNumInt).padStart(2, '0');
+    }
+
+    function syncDatePickerGroup(groupEl) {
+        if (!groupEl) return;
+        let colId    = groupEl.getAttribute('data-target-col');
+        let hiddenEl = colId ? container.querySelector('#' + colId) : null;
+        if (!hiddenEl) return;
+
+        let partsStr = (groupEl.getAttribute('data-date-parts') || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+        let mFmt     = groupEl.getAttribute('data-month-format') || 'number';
+        let badgeEl  = groupEl.querySelector('.dyn-date-output-badge');
+
+        let nativePicker = groupEl.querySelector('.dyn-date-native');
+        if (nativePicker) {
+            let iso = (nativePicker.value || '').trim();
+            if (iso === '-') {
+                hiddenEl.value = '-';
+                if (badgeEl) badgeEl.textContent = '-';
+                return;
+            }
+            let m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (m) {
+                let mStr = formatDynDateMonth(parseInt(m[2], 10), mFmt);
+                let out  = (mFmt === 'number') ? (m[1] + '-' + mStr + '-' + m[3]) : (m[3] + ' ' + mStr + ' ' + m[1]);
+                hiddenEl.value = out;
+                if (badgeEl) badgeEl.textContent = out;
+            } else {
+                hiddenEl.value = '';
+                if (badgeEl) badgeEl.textContent = '';
+            }
+            return;
+        }
+
+        let selY = groupEl.querySelector('.dyn-date-part-year');
+        let selM = groupEl.querySelector('.dyn-date-part-month');
+        let selD = groupEl.querySelector('.dyn-date-part-day');
+
+        let hasY = partsStr.indexOf('year') !== -1;
+        let hasM = partsStr.indexOf('month') !== -1;
+        let hasD = partsStr.indexOf('day') !== -1;
+
+        let yVal = selY ? (selY.value || '').trim() : '';
+        let mVal = selM ? (selM.value || '').trim() : '';
+        let dVal = selD ? (selD.value || '').trim() : '';
+
+        if (yVal === '-' || mVal === '-' || dVal === '-') {
+            hiddenEl.value = '-';
+            if (badgeEl) badgeEl.textContent = '-';
+            return;
+        }
+
+        if ((hasY && !yVal) || (hasM && !mVal) || (hasD && !dVal)) {
+            hiddenEl.value = '';
+            if (badgeEl) badgeEl.textContent = '';
+            return;
+        }
+
+        let mStr = hasM ? formatDynDateMonth(parseInt(mVal, 10), mFmt) : '';
+        let out  = '';
+        if (hasY && hasM && hasD) {
+            out = (mFmt === 'number') ? (yVal + '-' + mStr + '-' + dVal) : (dVal + ' ' + mStr + ' ' + yVal);
+        } else if (hasY && hasM) {
+            out = (mFmt === 'number') ? (yVal + '-' + mStr) : (mStr + ' ' + yVal);
+        } else if (hasM && hasD) {
+            out = (mFmt === 'number') ? (mStr + '-' + dVal) : (dVal + ' ' + mStr);
+        } else if (hasY && hasD) {
+            out = yVal + '-' + dVal;
+        } else if (hasY) {
+            out = yVal;
+        } else if (hasM) {
+            out = mStr;
+        } else if (hasD) {
+            out = dVal;
+        }
+
+        hiddenEl.value = out;
+        if (badgeEl) badgeEl.textContent = out;
+    }
+
+    container.querySelectorAll('.dyn-date-group').forEach(function(grpEl) {
+        grpEl.querySelectorAll('.dyn-date-part, .dyn-date-native').forEach(function(el) {
+            el.addEventListener('change', function() {
+                syncDatePickerGroup(grpEl);
+                enforceExclusiveGroups();
+                evaluateAutoJudgments();
+            });
         });
     });
 
@@ -2016,10 +2192,208 @@ if ($kategori_form === 'startup' && !empty($treeParams)) {
         fetchMachineEstafetState();
     }
 
+    // Ekspos fungsi validasi Min/Max & Standar Model ke scope global agar dapat dipanggil dari input.php, edit, dan Live Preview
+    window.checkInputMinMax = checkInputMinMax;
+
+    function resolveModelStdForInput(el, stds) {
+        if (!stds || typeof stds !== 'object') return null;
+
+        let colDb     = (el.getAttribute('data-col-db') || el.id || '').trim().toLowerCase();
+        let baseCol   = (el.getAttribute('data-base-col') || '').trim().toLowerCase();
+        let colName   = (el.getAttribute('data-col-name') || '').trim();
+        let gridPos   = (el.getAttribute('data-grid-pos') || '').trim();
+        let paramName = (el.getAttribute('data-param-name') || '').trim();
+        let ancRaw    = el.getAttribute('data-ancestor-names') || '';
+        let ancList   = [];
+        if (ancRaw) {
+            try {
+                let parsedAnc = JSON.parse(ancRaw);
+                if (Array.isArray(parsedAnc)) {
+                    ancList = parsedAnc.map(function(s) { return String(s || '').trim(); }).filter(Boolean);
+                }
+            } catch (e) {}
+        }
+
+        let keys = Object.keys(stds);
+
+        // Prioritas 1: Target Kolom Spesifik (target_type === 'column' atau prefix 'col:')
+        for (let i = 0; i < keys.length; i++) {
+            let k = keys[i];
+            let c = stds[k];
+            if (!c || typeof c !== 'object') continue;
+            let t = String(c.target_type || '').toLowerCase();
+            if (t === 'column' || k.indexOf('col:') === 0) {
+                let targetCol = String(c.col || k.replace(/^col:/, '')).trim().toLowerCase();
+                if (targetCol && (colDb === targetCol || baseCol === targetCol)) {
+                    return c;
+                }
+            }
+        }
+
+        // Prioritas 2: Target Grup Parameter (target_type === 'group' atau prefix 'grp:')
+        for (let j = 0; j < keys.length; j++) {
+            let kg = keys[j];
+            let cg = stds[kg];
+            if (!cg || typeof cg !== 'object') continue;
+            let tg = String(cg.target_type || '').toLowerCase();
+            if (tg === 'group' || kg.indexOf('grp:') === 0) {
+                let gName   = String(cg.group_name || cg.label || kg.replace(/^grp:/, '')).trim();
+                let gPath   = String(cg.label || '').trim();
+                let ancPath = ancList.join(' ➔ ');
+                let matchByAnc = (gName && ancList.indexOf(gName) !== -1) ||
+                                 (gPath && (ancPath === gPath || ancPath.indexOf(gPath + ' ➔ ') === 0));
+                let matchByCol = false;
+                if (Array.isArray(cg.cols)) {
+                    matchByCol = cg.cols.some(function(cc) {
+                        let cl = String(cc || '').trim().toLowerCase();
+                        return cl && (colDb === cl || baseCol === cl);
+                    });
+                }
+                if (matchByAnc || matchByCol) {
+                    return cg;
+                }
+            }
+        }
+
+        // Prioritas 3: Target Baris Matriks 2D eksplisit (target_type === 'grid_row' atau prefix 'grid:')
+        for (let m = 0; m < keys.length; m++) {
+            let kr = keys[m];
+            let cr = stds[kr];
+            if (!cr || typeof cr !== 'object') continue;
+            let tr = String(cr.target_type || '').toLowerCase();
+            if (tr === 'grid_row' || kr.indexOf('grid:') === 0) {
+                let targetPos = String(cr.grid_pos || kr.replace(/^grid:/, '')).trim();
+                if (targetPos && gridPos && gridPos === targetPos) {
+                    return cr;
+                }
+            }
+        }
+
+        // Prioritas 4: Mode Legacy (entri lama tanpa target_type, seperti X/Y/Z/θ & Point 1..7)
+        for (let n = 0; n < keys.length; n++) {
+            let kl = keys[n];
+            let cl = stds[kl];
+            if (!cl || typeof cl !== 'object') continue;
+            if (cl.target_type || kl.indexOf('col:') === 0 || kl.indexOf('grp:') === 0 || kl.indexOf('grid:') === 0) continue;
+            if (
+                (colName && (colName === kl || colName.indexOf(kl) === 0 || kl.indexOf(colName) === 0)) ||
+                (gridPos && (gridPos === kl || gridPos.indexOf(kl) === 0 || kl.indexOf(gridPos) === 0)) ||
+                (paramName && (paramName === kl || paramName.indexOf(kl) === 0 || kl.indexOf(paramName) === 0))
+            ) {
+                return cl;
+            }
+        }
+
+        return null;
+    }
+
+    function applyModelStandardsToTargetContainer(stds, modelName, targetContainer) {
+        let rootEl = targetContainer || container || document.body;
+        window.activeModelStandards = stds;
+
+        rootEl.querySelectorAll('.dyn-number-input').forEach(function(el) {
+            let cfg        = resolveModelStdForInput(el, stds);
+            let stdLabelEl = el.parentNode ? el.parentNode.querySelector('.dyn-std-label') : null;
+            let origRo     = (el.getAttribute('data-orig-readonly') === '1');
+            let wasModelLocked = (el.getAttribute('data-model-locked') === '1');
+
+            if (cfg) {
+                let isAct = (cfg.active === undefined || parseInt(cfg.active) === 1);
+                if (!isAct) {
+                    el.setAttribute('data-model-locked', '1');
+                    el.setAttribute('type', 'text');
+                    el.value = '-';
+                    el.readOnly = true;
+                    el.removeAttribute('required');
+                    el.style.backgroundColor = '#e9ecef';
+                    el.dataset.hasError = '0';
+                    if (stdLabelEl) {
+                        stdLabelEl.className = 'dyn-std-label badge bg-secondary d-block mt-1';
+                        stdLabelEl.textContent = (modelName ? modelName + ': ' : '') + 'Tidak Diukur';
+                    }
+                } else {
+                    if (wasModelLocked) {
+                        el.removeAttribute('data-model-locked');
+                        el.setAttribute('type', 'number');
+                        if (el.value === '-') el.value = '';
+                        el.readOnly = origRo;
+                        el.style.backgroundColor = origRo ? '#e9ecef' : '';
+                        if (!origRo && el.getAttribute('data-is-required') === '1') {
+                            el.setAttribute('required', 'required');
+                        }
+                    } else if (!origRo) {
+                        el.readOnly = false;
+                        el.style.backgroundColor = '';
+                    }
+
+                    if (cfg.min !== '' && cfg.min !== null && cfg.min !== undefined) {
+                        el.setAttribute('data-min', cfg.min);
+                    } else {
+                        el.removeAttribute('data-min');
+                    }
+                    if (cfg.max !== '' && cfg.max !== null && cfg.max !== undefined) {
+                        el.setAttribute('data-max', cfg.max);
+                    } else {
+                        el.removeAttribute('data-max');
+                    }
+
+                    let minLbl = (cfg.min !== '' && cfg.min !== null && cfg.min !== undefined) ? cfg.min : '-∞';
+                    let maxLbl = (cfg.max !== '' && cfg.max !== null && cfg.max !== undefined) ? cfg.max : '∞';
+                    if (stdLabelEl) {
+                        stdLabelEl.className = 'dyn-std-label text-primary fw-semibold d-block mt-1';
+                        stdLabelEl.style.fontSize = '10px';
+                        stdLabelEl.textContent = (cfg.min !== null && cfg.min !== '' && cfg.min !== undefined) || (cfg.max !== null && cfg.max !== '' && cfg.max !== undefined)
+                            ? ('Std: ' + minLbl + ' ~ ' + maxLbl)
+                            : '';
+                    }
+                }
+            } else {
+                if (wasModelLocked) {
+                    el.removeAttribute('data-model-locked');
+                    el.setAttribute('type', 'number');
+                    if (el.value === '-') el.value = '';
+                    el.readOnly = origRo;
+                    el.style.backgroundColor = origRo ? '#e9ecef' : '';
+                    if (!origRo && el.getAttribute('data-is-required') === '1') {
+                        el.setAttribute('required', 'required');
+                    }
+                }
+                let origMin = el.getAttribute('data-orig-min');
+                let origMax = el.getAttribute('data-orig-max');
+                if (origMin !== null && origMin !== '') el.setAttribute('data-min', origMin); else el.removeAttribute('data-min');
+                if (origMax !== null && origMax !== '') el.setAttribute('data-max', origMax); else el.removeAttribute('data-max');
+                if (stdLabelEl) {
+                    let defMin = (origMin !== null && origMin !== '') ? origMin : '-∞';
+                    let defMax = (origMax !== null && origMax !== '') ? origMax : '∞';
+                    stdLabelEl.className = 'dyn-std-label text-muted d-block mt-1';
+                    stdLabelEl.style.fontSize = '10px';
+                    stdLabelEl.textContent = ((origMin !== null && origMin !== '') || (origMax !== null && origMax !== '')) ? ('Std: ' + defMin + ' ~ ' + defMax) : '';
+                }
+            }
+
+            checkInputMinMax(el, false);
+        });
+
+        evaluateAutoJudgments();
+    }
+
+    window.applyDynamicModelStandards = function(stds, modelName, customContainer) {
+        let tgt = customContainer || document.getElementById('<?= esc($process_code) ?>') || document.getElementById('form-input') || document.body;
+        applyModelStandardsToTargetContainer(stds, modelName, tgt);
+    };
+
     enforceExclusiveGroups();
     applyContainerShiftRules();
     syncStandbyRequired();
     recalculateFormulas();
     evaluateAutoJudgments();
+
+    <?php if (!empty($initial_model_standards) && is_array($initial_model_standards)): ?>
+    applyModelStandardsToTargetContainer(
+        <?= json_encode($initial_model_standards, JSON_UNESCAPED_UNICODE) ?>,
+        <?= json_encode((string)($initial_model_name ?? ''), JSON_UNESCAPED_UNICODE) ?>,
+        container
+    );
+    <?php endif; ?>
 })();
 </script>

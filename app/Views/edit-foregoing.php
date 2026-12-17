@@ -197,6 +197,23 @@
 
         if (CAN_EDIT_HEADER) {
             $('#model-txt').select2({ tags: true, width: '100%' });
+            $('#model-txt').on('change', function() {
+                var selModel = $(this).val();
+                var procCode = $('#process-txt').val();
+                if (selModel && procCode && procCode !== '-') {
+                    $.post("<?= base_url('model/auto-register') ?>", {
+                        process_code: procCode,
+                        model_name: selModel
+                    }, function(res) {
+                        var stds = (res && res.data && res.data.standards) ? res.data.standards : null;
+                        if (typeof window.applyDynamicModelStandards === 'function') {
+                            window.applyDynamicModelStandards(stds, selModel);
+                        }
+                    }, 'json');
+                } else if (typeof window.applyDynamicModelStandards === 'function') {
+                    window.applyDynamicModelStandards(null, '');
+                }
+            });
             $('#machno-txt').select2({ width: '100%' });
             updateMachineList();
         }

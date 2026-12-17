@@ -76,6 +76,7 @@ $routes->post('foregoing/request-reject/(:num)', 'Foregoing::requestReject/$1');
 // 5. GENERAL FEATURES (Input, History, Log Activity)
 // ==========================================================
 $routes->get('/home', 'LotHistory::index');
+$routes->get('/home/datatable', 'LotHistory::datatable');
 $routes->get('/log-activity', 'LogActivity::index');
 $routes->get('/input', 'Input::index');
 $routes->get('/input/server-date', 'Input::serverDate');
@@ -176,6 +177,7 @@ $routes->post('form-builder/clone-from', 'FormBuilder::cloneFromProcess');
 $routes->post('form-builder/restore-revisi', 'FormBuilder::restoreRevision');
 $routes->post('form-builder/save-sop-note', 'FormBuilder::saveSopNote');
 $routes->post('form-builder/save-preset-config', 'FormBuilder::savePresetConfig');
+$routes->post('form-builder/save-model-std-targets', 'FormBuilder::saveModelStdTargets');
 $routes->post('form-builder/save-history-config', 'FormBuilder::saveHistoryConfig');
 $routes->post('form-builder/add-table', 'FormBuilder::addTable');
 $routes->post('form-builder/edit-table-type', 'FormBuilder::editTableType');

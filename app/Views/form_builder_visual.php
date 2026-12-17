@@ -82,8 +82,12 @@ if (!function_exists('prepareNodeForModal')) {
 }
 
 if (!function_exists('renderRuleBadges')) {
-    function renderRuleBadges($node) {
+    function renderRuleBadges($node, array $kopBoundSet = []) {
         $badges = '';
+        $colDbLow = strtolower(trim((string)($node['kolom_db'] ?? '')));
+        if ($colDbLow !== '' && isset($kopBoundSet[$colDbLow])) {
+            $badges .= '<span class="badge bg-info text-dark d-inline-block mt-1 me-1" style="font-size:10px;" title="Operator tetap mengisi kolom ini di Form Input, tetapi di History / Excel / PDF otomatis pindah ke Kop Surat"><i class="fas fa-file-invoice"></i> Tampil di Kop Surat</span>';
+        }
         $isGridReq = (!empty($node['children'][0]['posisi_grid']) && !empty($node['children'][0]['is_required']) && empty($node['children'][0]['is_readonly']));
         $isLeafReq = (empty($node['children']) && !empty($node['is_required']) && empty($node['is_readonly']));
         if ($isLeafReq || $isGridReq) {
@@ -126,7 +130,7 @@ if (!function_exists('renderRuleBadges')) {
 }
 
 if (!function_exists('renderActionButtons')) {
-    function renderActionButtons($node, $canMovePrev = false, $canMoveNext = false, $isVertical = false) {
+    function renderActionButtons($node, $canMovePrev = false, $canMoveNext = false, $isVertical = false, $compactPaired = false) {
         $modalTree = prepareNodeForModal($node);
         $rawJson = htmlspecialchars(json_encode($modalTree), ENT_QUOTES, 'UTF-8');
 
@@ -143,13 +147,18 @@ if (!function_exists('renderActionButtons')) {
         }
 
         $isSubMatrix = \App\Libraries\SubMatrixHelper::isSubMatrixNode($node);
-        $addChildBtn = $isSubMatrix
+        $isPureLeaf  = empty($node['children']);
+        $addChildBtn = ($isSubMatrix || $compactPaired)
             ? ''
             : '<button type="button" class="btn btn-sm btn-success btn-add-child py-0 px-1" data-id="'.$node['id'].'" data-name="'.esc($node['nama_parameter']).'" data-table-index="'.($node['table_index'] ?? 1).'" title="Tambah Sub-Parameter di Bawah Ini"><i class="fas fa-plus" style="font-size:10px;"></i></button>';
 
+        $addPairedBtn = (!$isVertical && !$compactPaired && $isPureLeaf && empty($node['standar_dinamis']) && !$isSubMatrix)
+            ? ' <button type="button" class="btn btn-sm btn-info text-dark btn-add-paired-box py-0 px-1" data-parent-id="'.($node['parent_id'] ?? '').'" data-after-id="'.$node['id'].'" data-name="'.esc($node['nama_parameter']).'" data-table-index="'.($node['table_index'] ?? 1).'" title="Tambah Kotak Input Sejajar (1 Header, 2+ Kotak Input)"><i class="fas fa-columns" style="font-size:10px;"></i></button>'
+            : '';
+
         return '
         <div class="mt-1" style="white-space: nowrap;">
-            '.$moveBtns.$addChildBtn.'
+            '.$moveBtns.$addChildBtn.$addPairedBtn.'
             <button type="button" class="btn btn-sm btn-warning btn-edit-tree text-dark py-0 px-1" data-tree=\''.$rawJson.'\' title="Edit Parameter & Sub-Bagiannya"><i class="fas fa-edit" style="font-size:10px;"></i></button>
             <button type="button" class="btn btn-sm btn-danger btn-delete py-0 px-1" data-id="'.$node['id'].'" title="Hapus"><i class="fas fa-trash-alt" style="font-size:10px;"></i></button>
         </div>';
@@ -179,6 +188,18 @@ if (!function_exists('renderInputPreview')) {
 
         if ($leaf['tipe_input'] === 'dropdown_ok_ng') {
             $html .= '<select class="form-select form-select-sm text-center" disabled><option>- Pilih -</option><option>OK / V</option><option>NG / X</option></select>';
+        } elseif ($leaf['tipe_input'] === 'dropdown_custom') {
+            $html .= '<select class="form-select form-select-sm text-center" disabled><option>- Pilihan Khusus -</option></select>';
+        } elseif ($leaf['tipe_input'] === 'date') {
+            $dCfg  = \App\Libraries\DatePickerHelper::parseConfig($leaf['opsi_dropdown'] ?? null);
+            $dDesc = \App\Libraries\DatePickerHelper::describeConfig($dCfg);
+            $html .= '<div class="input-group input-group-sm">'
+                   . '<span class="input-group-text bg-white px-2"><i class="fas fa-calendar-alt text-primary"></i></span>'
+                   . '<input type="text" class="form-control text-center" placeholder="' . esc(\App\Libraries\DatePickerHelper::sampleValue($dCfg)) . '" disabled>'
+                   . '</div>'
+                   . '<small class="text-primary fw-semibold d-block mt-1" style="font-size:10px;">' . esc($dDesc) . '</small>';
+        } elseif ($leaf['tipe_input'] === 'time') {
+            $html .= '<input type="time" class="form-control form-control-sm text-center" disabled>';
         } elseif ($leaf['tipe_input'] === 'textarea') {
             $html .= '<textarea class="form-control form-control-sm" rows="2" placeholder="Catatan..." disabled></textarea>';
         } elseif ($leaf['tipe_input'] === 'number') {
@@ -329,15 +350,65 @@ if (!function_exists('buildStartupRows')) {
 if (!function_exists('buildHorizontalHeaders')) {
     function buildHorizontalHeaders($nodes, $level, &$headerRows, &$headerLeaves, $maxDepth) {
         if (!isset($headerRows[$level])) $headerRows[$level] = [];
-        $sibCount = count($nodes);
         $nodesValues = array_values($nodes);
-        foreach ($nodesValues as $nIdx => $node) {
-            $hasGridChildren = (!empty($node['children']) && !empty($node['children'][0]['posisi_grid']));
-            $isHeaderLeaf    = (empty($node['children']) || $hasGridChildren);
+        $sibCount    = count($nodesValues);
+        $nIdx        = 0;
 
-            $colspan  = countLeaves($node, true);
-            $subDepth = getSubtreeDepth($node, true);
-            $rowspan  = max(1, ($maxDepth - $level) - ($subDepth - 1));
+        while ($nIdx < $sibCount) {
+            $node            = $nodesValues[$nIdx];
+            $hasGridChildren = (!empty($node['children']) && !empty($node['children'][0]['posisi_grid']));
+            $isPureLeaf      = empty($node['children']);
+            $isHeaderLeaf    = ($isPureLeaf || $hasGridChildren);
+
+            // Gabungkan otomatis 2+ leaf sejajar berurutan dengan nama sama persis (1 header, 2+ kotak input kompak)
+            if ($isPureLeaf && empty($node['standar_dinamis'])) {
+                $normCur = preg_replace('/\s+/', ' ', trim((string)($node['nama_parameter'] ?? '')));
+                if ($normCur !== '') {
+                    $run = [$node];
+                    $j   = $nIdx + 1;
+                    while ($j < $sibCount) {
+                        $nxt = $nodesValues[$j];
+                        if (!empty($nxt['children']) || !empty($nxt['standar_dinamis'])) {
+                            break;
+                        }
+                        $normNxt = preg_replace('/\s+/', ' ', trim((string)($nxt['nama_parameter'] ?? '')));
+                        if ($normNxt !== $normCur) {
+                            break;
+                        }
+                        $run[] = $nxt;
+                        $j++;
+                    }
+                    if (count($run) >= 2) {
+                        $startLeaf = count($headerLeaves);
+                        $rowspan   = max(1, $maxDepth - $level);
+                        $headerRows[$level][] = [
+                            'name'            => $node['nama_parameter'],
+                            'colspan'         => count($run),
+                            'rowspan'         => $rowspan,
+                            'start_leaf'      => $startLeaf,
+                            'is_grid'         => false,
+                            'is_paired_group' => true,
+                            'paired_nodes'    => $run,
+                            'can_prev'        => ($nIdx > 0),
+                            'can_next'        => ($j < $sibCount),
+                            'node_data'       => $node,
+                        ];
+                        foreach ($run as $rOffset => $rNode) {
+                            $absIdx = $nIdx + $rOffset;
+                            $rNode['_is_paired_leaf'] = true;
+                            $rNode['_can_prev']       = ($absIdx > 0);
+                            $rNode['_can_next']       = ($absIdx < $sibCount - 1);
+                            $headerLeaves[]           = $rNode;
+                        }
+                        $nIdx = $j;
+                        continue;
+                    }
+                }
+            }
+
+            $colspan   = countLeaves($node, true);
+            $subDepth  = getSubtreeDepth($node, true);
+            $rowspan   = max(1, ($maxDepth - $level) - ($subDepth - 1));
             $startLeaf = count($headerLeaves);
 
             $headerRows[$level][] = [
@@ -356,9 +427,13 @@ if (!function_exists('buildHorizontalHeaders')) {
             } else {
                 buildHorizontalHeaders($node['children'], $level + $rowspan, $headerRows, $headerLeaves, $maxDepth);
             }
+            $nIdx++;
         }
     }
 }
+
+$vbHistCfgResolved = \App\Libraries\StartupHistoryConfig::resolve($revision ?? null, (string)($kategori_form ?? ''));
+$vbKopBoundSet     = array_flip(\App\Libraries\StartupHistoryConfig::getKopBoundParamCols($vbHistCfgResolved));
 ?>
 
 <div class="card border-primary shadow">
@@ -555,7 +630,7 @@ if (!function_exists('buildHorizontalHeaders')) {
                                             <?php if (!empty($cell['node_data']['standar_nilai']) && \App\Libraries\SubMatrixHelper::isSubMatrixNode($cell['node_data'])): ?>
                                                 <div class="small text-muted fst-italic mt-1" style="line-height: 1.4;"><?= nl2br(esc($cell['node_data']['standar_nilai'])) ?></div>
                                             <?php endif; ?>
-                                            <?= renderRuleBadges($cell['node_data']) ?>
+                                            <?= renderRuleBadges($cell['node_data'], $vbKopBoundSet) ?>
                                             <?= renderActionButtons($cell['node_data'], !empty($cell['can_prev']), !empty($cell['can_next']), true) ?>
                                         </td>
                                     <?php elseif ($cell['type'] === 'submatrix_hdr1'): ?>
@@ -783,11 +858,34 @@ if (!function_exists('buildHorizontalHeaders')) {
                                         endif;
                                         $extraInside = \App\Libraries\GridBlockHelper::countExtraLabelColsInside($gridAnalysis, $sLeaf, $origSpan);
                                     ?>
-                                        <th colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>" class="p-2 align-middle">
-                                            <?= nl2br(esc($col['name'])) ?>
-                                            <?= renderRuleBadges($col['node_data']) ?>
-                                            <?= renderActionButtons($col['node_data'], !empty($col['can_prev']), !empty($col['can_next']), false) ?>
-                                        </th>
+                                        <?php if (!empty($col['is_paired_group'])): ?>
+                                            <?php
+                                            $pNodes = $col['paired_nodes'] ?? [];
+                                            $lastPNode = !empty($pNodes) ? end($pNodes) : $col['node_data'];
+                                            ?>
+                                            <th colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>" class="p-2 align-middle" data-param-id="<?= (int)($col['node_data']['id'] ?? 0) ?>" data-param-name="<?= esc(trim((string)($col['name'] ?? ''))) ?>" data-col-db="">
+                                                <div>
+                                                    <?= nl2br(esc($col['name'])) ?>
+                                                    <span class="badge bg-info text-dark ms-1" style="font-size:9.5px;"><?= count($pNodes) ?> Kotak</span>
+                                                </div>
+                                                <div class="mt-1" style="white-space:nowrap;">
+                                                    <button type="button" class="btn btn-sm btn-info text-dark btn-add-paired-box py-0 px-2"
+                                                            data-parent-id="<?= esc((string)($col['node_data']['parent_id'] ?? '')) ?>"
+                                                            data-after-id="<?= (int)($lastPNode['id'] ?? 0) ?>"
+                                                            data-name="<?= esc((string)($col['name'] ?? '')) ?>"
+                                                            data-table-index="<?= (int)($col['node_data']['table_index'] ?? $tIdx) ?>"
+                                                            title="Tambah Kotak Input Sejajar Lagi di Bawah Header Ini">
+                                                        <i class="fas fa-plus" style="font-size:9px;"></i> Kotak
+                                                    </button>
+                                                </div>
+                                            </th>
+                                        <?php else: ?>
+                                            <th colspan="<?= $origSpan + $extraInside ?>" rowspan="<?= $col['rowspan'] ?>" class="p-2 align-middle" data-param-id="<?= (int)($col['node_data']['id'] ?? 0) ?>" data-param-name="<?= esc(trim((string)($col['name'] ?? ''))) ?>" data-col-db="<?= esc(strtolower(trim((string)($col['node_data']['kolom_db'] ?? '')))) ?>">
+                                                <?= nl2br(esc($col['name'])) ?>
+                                                <?= renderRuleBadges($col['node_data'], $vbKopBoundSet) ?>
+                                                <?= renderActionButtons($col['node_data'], !empty($col['can_prev']), !empty($col['can_next']), false) ?>
+                                            </th>
+                                        <?php endif; ?>
                                     <?php endforeach; ?>
                                 </tr>
                             <?php endforeach; ?>
@@ -796,9 +894,17 @@ if (!function_exists('buildHorizontalHeaders')) {
                             <?php if (!$hasAnyGrid): ?>
                                 <tr>
                                     <?php foreach ($headerLeaves as $leaf): ?>
-                                        <td class="p-3 bg-light">
-                                            <?= renderInputPreview($leaf) ?>
-                                        </td>
+                                        <?php if (!empty($leaf['_is_paired_leaf'])): ?>
+                                            <td class="p-2 bg-light align-top" style="min-width:110px;">
+                                                <?= renderInputPreview($leaf) ?>
+                                                <?= renderRuleBadges($leaf, $vbKopBoundSet) ?>
+                                                <?= renderActionButtons($leaf, !empty($leaf['_can_prev']), !empty($leaf['_can_next']), false, true) ?>
+                                            </td>
+                                        <?php else: ?>
+                                            <td class="p-3 bg-light">
+                                                <?= renderInputPreview($leaf) ?>
+                                            </td>
+                                        <?php endif; ?>
                                     <?php endforeach; ?>
                                 </tr>
                             <?php else: ?>
@@ -815,7 +921,7 @@ if (!function_exists('buildHorizontalHeaders')) {
                                                 $lblCount  = (int)$labelColsBefore[$hIdx]['row_count'];
                                                 $showTools = ($isSingleLeftGroup && $hIdx === $firstGridLeafIdx);
                                             ?>
-                                                <td<?= $lblSpan > 1 ? ' rowspan="' . $lblSpan . '"' : '' ?> class="fw-bold bg-secondary text-white px-3 py-2 align-middle">
+                                                <td<?= $lblSpan > 1 ? ' rowspan="' . $lblSpan . '"' : '' ?> class="fw-bold bg-secondary text-white px-3 py-2 align-middle" data-grid-row="<?= esc(trim($lblText)) ?>">
                                                     <div class="fs-6 <?= $showTools ? 'mb-1' : '' ?>"><?= esc($lblText) ?></div>
                                                     <?php if ($showTools): ?>
                                                         <div class="btn-group btn-group-sm">
@@ -846,6 +952,10 @@ if (!function_exists('buildHorizontalHeaders')) {
                                                         </div>
                                                     <?php else: ?>
                                                         <?= renderInputPreview($slot['node']) ?>
+                                                        <?php if (!empty($hLeaf['_is_paired_leaf'])): ?>
+                                                            <?= renderRuleBadges($hLeaf, $vbKopBoundSet) ?>
+                                                            <?= renderActionButtons($hLeaf, !empty($hLeaf['_can_prev']), !empty($hLeaf['_can_next']), false, true) ?>
+                                                        <?php endif; ?>
                                                     <?php endif; ?>
                                                 </td>
                                             <?php endif; ?>

@@ -12,6 +12,79 @@ class PdfGenerator
         ini_set('memory_limit', '1024M');
         set_time_limit(300);
 
+        $built = $this->buildPagesAndCssForContext($htmlString, $context);
+        $this->renderDompdfHtml($built['css'], $built['pagesHtml'], $context, $outputFilePath);
+    }
+
+    /**
+     * Generate 1 file PDF dengan halaman terpisah per nomor mesin (Auto-Split saat Filter = Semua Mesin).
+     *
+     * @param array $groupsData Daftar [ ['machNo' => 'WB-01', 'html' => ..., 'context' => [...]], ... ]
+     */
+    public function generateMultiMachine(array $groupsData, array $baseContext, ?string $outputFilePath = null): void
+    {
+        ini_set('memory_limit', '1024M');
+        set_time_limit(300);
+
+        if (empty($groupsData)) {
+            $this->generate('', $baseContext, $outputFilePath);
+            return;
+        }
+
+        $allPagesHtml = '';
+        $sharedCss    = '';
+        $totalGroups  = count($groupsData);
+
+        foreach ($groupsData as $gIdx => $gItem) {
+            $built = $this->buildPagesAndCssForContext(
+                (string)($gItem['html'] ?? ''),
+                is_array($gItem['context'] ?? null) ? $gItem['context'] : $baseContext
+            );
+            if ($sharedCss === '') {
+                $sharedCss = $built['css'];
+            }
+            $breakCls = ($gIdx < $totalGroups - 1) ? ' page-break' : '';
+            $allPagesHtml .= '<div class="machine-section' . $breakCls . '">' . $built['pagesHtml'] . '</div>';
+        }
+
+        $this->renderDompdfHtml($sharedCss, $allPagesHtml, $baseContext, $outputFilePath);
+    }
+
+    private function renderDompdfHtml(string $css, string $pagesHtml, array $context, ?string $outputFilePath = null): void
+    {
+        $finalHtml = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
+            . $css
+            . '</head><body>'
+            . $pagesHtml
+            . '</body></html>';
+
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', true);
+        $options->set('isRemoteEnabled', true);
+        $options->set('defaultFont', 'Arial');
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($finalHtml, 'UTF-8');
+        $dompdf->setPaper('A4', 'landscape');
+        $dompdf->render();
+
+        if ($outputFilePath !== null) {
+            file_put_contents($outputFilePath, $dompdf->output());
+            return;
+        }
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        $procName = isset($context['process']) ? strtoupper((string)$context['process']) : 'REPORT';
+        $fileName = 'Report_' . $procName . '_' . date('Ymd_Hi') . '.pdf';
+        $dompdf->stream($fileName, ['Attachment' => true]);
+        exit();
+    }
+
+    private function buildPagesAndCssForContext(string $htmlString, array $context): array
+    {
         extract($context);
 
         $typeProcess = strtolower(trim((string) ($typeProcess ?? 'production')));
@@ -20,12 +93,10 @@ class PdfGenerator
         $histMode    = $histCfg['template_mode'] ?? 'default';
 
         if ($histCatGrp === 'startup' && $histMode === 'monthly_1x') {
-            $this->generateMonthly1xPdf($context, $histCfg, $outputFilePath);
-            return;
+            return $this->buildMonthly1xPdfPayload($context, $histCfg);
         }
         if ($histCatGrp === 'startup' && $histMode === 'monthly_shift') {
-            $this->generateMonthlyShiftPdf($context, $histCfg, $outputFilePath);
-            return;
+            return $this->buildMonthlyShiftPdfPayload($context, $histCfg);
         }
         if ($histMode === 'horizontal_custom' && $typeProcess === 'startup') {
             $typeProcess = 'startup_horizontal';
@@ -39,6 +110,10 @@ class PdfGenerator
             $cleanFg = trim((string) preg_replace('/\s*Foregoing\s*Check\s*Sheet.*$/i', '', $cleanFg));
             $judulProses = $cleanFg . ' Foregoing Check Sheet';
         }
+
+        $kopCtx = $context;
+        $kopCtx['judulProses'] = (string)($judulProses ?? '');
+        $kopData = StartupHistoryConfig::resolveKopData($histCfg, $kopCtx);
 
         // 2. Ekstrak elemen tabel & terapkan aturan sanitasi DOM
         $extractResult = $this->extractTableElement(
@@ -71,7 +146,8 @@ class PdfGenerator
             (string) ($namaApprover ?? ''),
             (string) ($revisi ?? ''),
             $typeProcess,
-            $weeklyInfo ?? null
+            $weeklyInfo ?? null,
+            $kopData
         );
 
         // 5. Bangun halaman per bagian (Startup = 7 kolom/halaman, Production & Foregoing = 20 baris/halaman)
@@ -139,59 +215,46 @@ class PdfGenerator
                 $pagesHtml .= '<div class="page-chunk' . $breakCls . '">' . $kopSuratHtml . $tableHtml . '</div>';
             }
 
-            // Jika horizontal_custom + show_contents_box aktif, sisipkan kotak legenda di bawah halaman terakhir
-            if ($histMode === 'horizontal_custom' && !empty($histCfg['show_contents_box'])) {
-                $hcTree    = $context['treeParams'] ?? [];
-                $itemsInfo = StartupHistoryConfig::extractItems($hcTree, $histCfg);
-                $legend    = StartupHistoryConfig::buildContentsLegend($itemsInfo, $activeRevRow ?? [], $histCfg);
-                $legHtml   = '<div style="margin-top:6pt; border:0.7pt solid #000; padding:4pt 6pt; font-size:6.8pt;">';
-                $legHtml  .= '<div style="font-weight:bold; border-bottom:0.5pt solid #000; padding-bottom:2pt; margin-bottom:3pt;">'
-                    . htmlspecialchars($legend['title'] ?? 'Contents :', ENT_QUOTES, 'UTF-8') . '</div>';
-                foreach (($legend['entries'] ?? []) as $ent) {
-                    if (!empty($ent['is_raw'])) {
-                        $legHtml .= '<div>' . nl2br(htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')) . '</div>';
-                    } else {
-                        $legHtml .= '<div><strong>' . htmlspecialchars((string)$ent['code'], ENT_QUOTES, 'UTF-8') . '.</strong> '
-                            . htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')
-                            . (!empty($ent['standard']) ? ' <span style="color:#444;">(Standard: ' . htmlspecialchars((string)$ent['standard'], ENT_QUOTES, 'UTF-8') . ')</span>' : '')
-                            . '</div>';
+            // Jika show_contents_box aktif, sisipkan kotak legenda / catatan SOP di bawah halaman terakhir
+            if (!empty($histCfg['show_contents_box']) && ($histMode === 'horizontal_custom' || $histCatGrp !== 'startup')) {
+                if ($histCatGrp === 'startup') {
+                    $hcTree    = $context['treeParams'] ?? [];
+                    $itemsInfo = StartupHistoryConfig::extractItems($hcTree, $histCfg);
+                    $legend    = StartupHistoryConfig::buildContentsLegend($itemsInfo, $activeRevRow ?? [], $histCfg);
+                    $legHtml   = '<div style="margin-top:6pt; border:0.7pt solid #000; padding:4pt 6pt; font-size:6.8pt;">';
+                    $legHtml  .= '<div style="font-weight:bold; border-bottom:0.5pt solid #000; padding-bottom:2pt; margin-bottom:3pt;">'
+                        . htmlspecialchars($legend['title'] ?? 'Contents :', ENT_QUOTES, 'UTF-8') . '</div>';
+                    foreach (($legend['entries'] ?? []) as $ent) {
+                        if (!empty($ent['is_raw'])) {
+                            $legHtml .= '<div>' . nl2br(htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')) . '</div>';
+                        } else {
+                            $legHtml .= '<div><strong>' . htmlspecialchars((string)$ent['code'], ENT_QUOTES, 'UTF-8') . '.</strong> '
+                                . htmlspecialchars((string)$ent['title'], ENT_QUOTES, 'UTF-8')
+                                . (!empty($ent['standard']) ? ' <span style="color:#444;">(Standard: ' . htmlspecialchars((string)$ent['standard'], ENT_QUOTES, 'UTF-8') . ')</span>' : '')
+                                . '</div>';
+                        }
+                    }
+                    $legHtml .= '</div>';
+                    $pagesHtml .= $legHtml;
+                } else {
+                    $sopRaw = trim((string)($activeRevRow['catatan_sop'] ?? ''));
+                    if ($sopRaw !== '') {
+                        $legTitle = $histCfg['contents_title'] ?? 'Catatan :';
+                        $legHtml  = '<div style="margin-top:5pt; border:0.7pt solid #000; padding:3.5pt 6pt; font-size:6.2pt; line-height:1.25;">';
+                        $legHtml .= '<div style="font-weight:bold; border-bottom:0.5pt solid #000; padding-bottom:1.5pt; margin-bottom:2pt;">'
+                            . htmlspecialchars((string)$legTitle, ENT_QUOTES, 'UTF-8') . '</div>';
+                        $legHtml .= '<div>' . nl2br(htmlspecialchars($sopRaw, ENT_QUOTES, 'UTF-8')) . '</div>';
+                        $legHtml .= '</div>';
+                        $pagesHtml .= $legHtml;
                     }
                 }
-                $legHtml .= '</div>';
-                $pagesHtml .= $legHtml;
             }
         }
 
-        $customCSS = $this->buildStylesheet($typeProcess);
-        $finalHtml = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
-            . $customCSS
-            . '</head><body>'
-            . $pagesHtml
-            . '</body></html>';
-
-        $options = new Options();
-        $options->set('isHtml5ParserEnabled', true);
-        $options->set('isRemoteEnabled', true);
-        $options->set('defaultFont', 'Arial');
-
-        $dompdf = new Dompdf($options);
-        $dompdf->loadHtml($finalHtml, 'UTF-8');
-        $dompdf->setPaper('A4', 'landscape');
-        $dompdf->render();
-
-        if ($outputFilePath !== null) {
-            file_put_contents($outputFilePath, $dompdf->output());
-            return;
-        }
-
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-
-        $procName = isset($process) ? strtoupper((string) $process) : 'REPORT';
-        $fileName = 'Report_' . $procName . '_' . date('Ymd_Hi') . '.pdf';
-        $dompdf->stream($fileName, ['Attachment' => true]);
-        exit();
+        return [
+            'css'       => $this->buildStylesheet($typeProcess),
+            'pagesHtml' => $pagesHtml,
+        ];
     }
 
     /**
@@ -265,10 +328,18 @@ class PdfGenerator
             }
             table.kop-table td.kop-machine {
                 font-weight: bold;
-                font-size: 6.5pt;
+                font-size: 6.3pt;
                 text-align: left;
                 vertical-align: middle;
-                white-space: nowrap;
+                line-height: 1.18;
+            }
+            table.kop-table td.kop-center-meta {
+                font-weight: bold;
+                font-size: 6.3pt;
+                text-align: center;
+                vertical-align: middle;
+                line-height: 1.18;
+                padding: 1pt 4pt;
             }
             table.kop-table td.kop-center {
                 text-align: center;
@@ -1164,7 +1235,8 @@ class PdfGenerator
         string $namaApprover,
         string $revisi,
         string $typeProcess,
-        $weeklyInfo = null
+        $weeklyInfo = null,
+        array $kopData = []
     ): string {
         $docNoClean  = $noDok;
         $revisiClean = ($revisi !== '' && $revisi !== null) ? str_pad((string)$revisi, 2, '0', STR_PAD_LEFT) : '00';
@@ -1177,15 +1249,41 @@ class PdfGenerator
             }
         }
 
-        $ptBlockHtml = 'PT. FOXCONN TECHNOLOGIES INDONESIA<br>'
-            . 'Production Engineering Department<br>'
-            . 'Process Engineering Section<br>'
-            . htmlspecialchars($namaProduk, ENT_QUOTES, 'UTF-8');
+        $companyRaw = !empty($kopData['company_text'])
+            ? (string)$kopData['company_text']
+            : ("PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk);
+        $ptBlockHtml = nl2br(htmlspecialchars($companyRaw, ENT_QUOTES, 'UTF-8'));
 
-        $titleHtml = '<div class="kop-title">' . htmlspecialchars($judulProses, ENT_QUOTES, 'UTF-8') . '</div>'
-            . '<div class="kop-subtitle">(' . htmlspecialchars($namaProduk, ENT_QUOTES, 'UTF-8') . ')</div>';
+        $titleVal = !empty($kopData['title']) ? (string)$kopData['title'] : $judulProses;
+        $subVal   = array_key_exists('subtitle', $kopData) ? (string)$kopData['subtitle'] : ('(' . $namaProduk . ')');
+        $titleHtml = '<div class="kop-title">' . htmlspecialchars($titleVal, ENT_QUOTES, 'UTF-8') . '</div>';
+        if ($subVal !== '') {
+            $titleHtml .= '<div class="kop-subtitle">' . htmlspecialchars($subVal, ENT_QUOTES, 'UTF-8') . '</div>';
+        }
 
-        $machHtml = 'MACHINE No : ' . htmlspecialchars($machNo, ENT_QUOTES, 'UTF-8');
+        $leftBotLines = array_key_exists('left_bottom_lines', $kopData)
+            ? (array)$kopData['left_bottom_lines']
+            : ['MACHINE No : ' . $machNo];
+        $machHtml = implode('<br>', array_map(
+            static fn($ln) => htmlspecialchars((string)$ln, ENT_QUOTES, 'UTF-8'),
+            $leftBotLines
+        ));
+
+        $centerBotLines = (array)($kopData['center_bottom_lines'] ?? []);
+        $centerBotHtml  = implode('<br>', array_map(
+            static fn($ln) => htmlspecialchars((string)$ln, ENT_QUOTES, 'UTF-8'),
+            $centerBotLines
+        ));
+
+        $rightExtras = (array)($kopData['right_extra_fields'] ?? []);
+        $extraRowsHtml = '';
+        foreach ($rightExtras as $reIt) {
+            $extraRowsHtml .= '<tr style="height: 7.5pt;">'
+                . '<td class="kop-info-lbl" style="width: 6.5%;">' . htmlspecialchars((string)($reIt['label'] ?? 'Info'), ENT_QUOTES, 'UTF-8') . '</td>'
+                . '<td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars((string)($reIt['value'] ?? '-'), ENT_QUOTES, 'UTF-8') . '</td>'
+                . '</tr>';
+        }
+        $topRowspan = 4 + count($rightExtras);
 
         if ($typeProcess === 'startup') {
             $qcBox = '';
@@ -1205,8 +1303,8 @@ class PdfGenerator
             return '
             <table class="kop-table">
                 <tr style="height: 7.5pt;">
-                    <td rowspan="4" class="kop-left" style="width: 23%;">' . $ptBlockHtml . '</td>
-                    <td rowspan="4" class="kop-center" style="width: 60%;">' . $titleHtml . '</td>
+                    <td rowspan="' . $topRowspan . '" class="kop-left" style="width: 23%;">' . $ptBlockHtml . '</td>
+                    <td rowspan="' . $topRowspan . '" class="kop-center" style="width: 60%;">' . $titleHtml . '</td>
                     <td class="kop-info-lbl" style="width: 6.5%;">Doc No.</td>
                     <td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>
                 </tr>
@@ -1218,13 +1316,14 @@ class PdfGenerator
                     <td class="kop-info-lbl" style="width: 6.5%;">Berlaku</td>
                     <td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($tglBerlaku, ENT_QUOTES, 'UTF-8') . '</td>
                 </tr>
+                ' . $extraRowsHtml . '
                 <tr style="height: 7.5pt;">
                     <td class="kop-ttd-hdr" style="width: 6.5%;">QC</td>
                     <td class="kop-ttd-hdr" style="width: 10.5%;">Production</td>
                 </tr>
                 <tr style="height: 17pt;">
                     <td class="kop-machine" style="width: 23%;">' . $machHtml . '</td>
-                    <td style="width: 60%;"></td>
+                    <td class="' . ($centerBotHtml !== '' ? 'kop-center-meta' : '') . '" style="width: 60%;">' . $centerBotHtml . '</td>
                     <td class="kop-ttd-box" style="width: 6.5%;">' . $qcBox . '</td>
                     <td class="kop-ttd-box" style="width: 10.5%;">' . $prodBox . '</td>
                 </tr>
@@ -1239,8 +1338,8 @@ class PdfGenerator
         return '
         <table class="kop-table">
             <tr style="height: 7.5pt;">
-                <td rowspan="4" class="kop-left" style="width: 23%;">' . $ptBlockHtml . '</td>
-                <td rowspan="4" class="kop-center" style="width: 60%;">' . $titleHtml . '</td>
+                <td rowspan="' . $topRowspan . '" class="kop-left" style="width: 23%;">' . $ptBlockHtml . '</td>
+                <td rowspan="' . $topRowspan . '" class="kop-center" style="width: 60%;">' . $titleHtml . '</td>
                 <td class="kop-info-lbl" style="width: 6.5%;">No. Dok / No.</td>
                 <td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</td>
             </tr>
@@ -1252,12 +1351,13 @@ class PdfGenerator
                 <td class="kop-info-lbl" style="width: 6.5%;">Berlaku</td>
                 <td class="kop-info-val" style="width: 10.5%;">: ' . htmlspecialchars($tglBerlaku, ENT_QUOTES, 'UTF-8') . '</td>
             </tr>
+            ' . $extraRowsHtml . '
             <tr style="height: 7.5pt;">
                 <td colspan="2" class="kop-ttd-hdr" style="width: 17%;">Checked</td>
             </tr>
             <tr style="height: 17pt;">
                 <td class="kop-machine" style="width: 23%;">' . $machHtml . '</td>
-                <td style="width: 60%;"></td>
+                <td class="' . ($centerBotHtml !== '' ? 'kop-center-meta' : '') . '" style="width: 60%;">' . $centerBotHtml . '</td>
                 <td colspan="2" class="kop-ttd-box" style="width: 17%;">' . $ttdHtml . '</td>
             </tr>
         </table>';
@@ -1266,10 +1366,14 @@ class PdfGenerator
     /**
      * EXPORT PDF TEMPLATE A: LOG BULANAN 1-31 (1x/HARI — ALA FF-D2-006 / SL-D2-006 / SL-MK-002)
      */
-    private function generateMonthly1xPdf(array $context, array $histCfg, ?string $outputFilePath = null): void
+    private function buildMonthly1xPdfPayload(array $context, array $histCfg): array
     {
         $alldata    = $context['alldata'] ?? [];
         $treeParams = $context['treeParams'] ?? [];
+        $kopBoundP  = StartupHistoryConfig::getKopBoundParamCols($histCfg);
+        if (!empty($kopBoundP)) {
+            $treeParams = StartupHistoryConfig::filterOutKopParamNodes($treeParams, $kopBoundP);
+        }
         $revision   = $context['activeRevRow'] ?? [];
         $dateStart  = (string)($context['dateStart'] ?? '');
         $dateEnd    = (string)($context['dateEnd'] ?? '');
@@ -1289,6 +1393,7 @@ class PdfGenerator
         $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
         $monthPairs = $twoMonths ? array_chunk($monthsData, 2) : array_chunk($monthsData, 1);
 
+        $kopDataMonthly = StartupHistoryConfig::resolveKopData($histCfg, $context);
         $kopHtml = $this->buildKopSuratHtml(
             (string)($context['namaProduk'] ?? ''),
             (string)($context['judulProses'] ?? ''),
@@ -1298,7 +1403,8 @@ class PdfGenerator
             (string)($context['namaApprover'] ?? ''),
             (string)($context['revisi'] ?? ''),
             'startup',
-            $context['weeklyInfo'] ?? null
+            $context['weeklyInfo'] ?? null,
+            $kopDataMonthly
         );
 
         $pagesHtml  = '';
@@ -1456,39 +1562,23 @@ class PdfGenerator
             .sym-footer { margin-top: 4pt; font-size: 6pt; line-height: 1.2; }
         </style>';
 
-        $finalHtml = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
-            . $css . '</head><body>' . $pagesHtml . '</body></html>';
-
-        $options = new Options();
-        $options->set('isHtml5ParserEnabled', true);
-        $options->set('isRemoteEnabled', true);
-        $options->set('defaultFont', 'Arial');
-
-        $dompdf = new Dompdf($options);
-        $dompdf->loadHtml($finalHtml, 'UTF-8');
-        $dompdf->setPaper('A4', 'landscape');
-        $dompdf->render();
-
-        if ($outputFilePath !== null) {
-            file_put_contents($outputFilePath, $dompdf->output());
-            return;
-        }
-
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-        $procName = strtoupper((string)($context['process'] ?? 'REPORT'));
-        $dompdf->stream('Report_' . $procName . '_' . date('Ymd_Hi') . '.pdf', ['Attachment' => true]);
-        exit();
+        return [
+            'css'       => $css,
+            'pagesHtml' => $pagesHtml,
+        ];
     }
 
     /**
      * EXPORT PDF TEMPLATE B: LOG BULANAN SPLIT x SHIFT A/B/C (ALA FF-CS-002 / FF-VI-002 / FF-LC-002 / FF-TC-002 / FF-MK-004)
      */
-    private function generateMonthlyShiftPdf(array $context, array $histCfg, ?string $outputFilePath = null): void
+    private function buildMonthlyShiftPdfPayload(array $context, array $histCfg): array
     {
         $alldata    = $context['alldata'] ?? [];
         $treeParams = $context['treeParams'] ?? [];
+        $kopBoundP  = StartupHistoryConfig::getKopBoundParamCols($histCfg);
+        if (!empty($kopBoundP)) {
+            $treeParams = StartupHistoryConfig::filterOutKopParamNodes($treeParams, $kopBoundP);
+        }
         $revision   = $context['activeRevRow'] ?? [];
         $dateStart  = (string)($context['dateStart'] ?? '');
         $dateEnd    = (string)($context['dateEnd'] ?? '');
@@ -1510,6 +1600,7 @@ class PdfGenerator
 
         $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
 
+        $kopDataMonthly = StartupHistoryConfig::resolveKopData($histCfg, $context);
         $kopHtml = $this->buildKopSuratHtml(
             (string)($context['namaProduk'] ?? ''),
             (string)($context['judulProses'] ?? ''),
@@ -1519,7 +1610,8 @@ class PdfGenerator
             (string)($context['namaApprover'] ?? ''),
             (string)($context['revisi'] ?? ''),
             'startup',
-            $context['weeklyInfo'] ?? null
+            $context['weeklyInfo'] ?? null,
+            $kopDataMonthly
         );
 
         $pagesHtml   = '';
@@ -1714,29 +1806,9 @@ class PdfGenerator
             .leg-std { padding-left: 8pt; color: #333; }
         </style>';
 
-        $finalHtml = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
-            . $css . '</head><body>' . $pagesHtml . '</body></html>';
-
-        $options = new Options();
-        $options->set('isHtml5ParserEnabled', true);
-        $options->set('isRemoteEnabled', true);
-        $options->set('defaultFont', 'Arial');
-
-        $dompdf = new Dompdf($options);
-        $dompdf->loadHtml($finalHtml, 'UTF-8');
-        $dompdf->setPaper('A4', 'landscape');
-        $dompdf->render();
-
-        if ($outputFilePath !== null) {
-            file_put_contents($outputFilePath, $dompdf->output());
-            return;
-        }
-
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-        $procName = strtoupper((string)($context['process'] ?? 'REPORT'));
-        $dompdf->stream('Report_' . $procName . '_' . date('Ymd_Hi') . '.pdf', ['Attachment' => true]);
-        exit();
+        return [
+            'css'       => $css,
+            'pagesHtml' => $pagesHtml,
+        ];
     }
 }

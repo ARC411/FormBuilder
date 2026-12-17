@@ -16,6 +16,93 @@ class ExcelGenerator
 {
     public function generate(string $htmlString, array $context, ?string $outputFilePath = null)
     {
+        $spreadsheet = new Spreadsheet();
+        $sheet       = $spreadsheet->getActiveSheet();
+
+        $this->populateSingleWorksheet($spreadsheet, $sheet, $htmlString, $context, true);
+
+        $this->outputSpreadsheet($spreadsheet, $context, $outputFilePath);
+    }
+
+    /**
+     * Generate 1 file Excel berisi banyak tab/sheet (1 sheet per nomor mesin saat Auto-Split aktif).
+     *
+     * @param array $sheetsData Daftar [ ['machNo' => 'WB-01', 'html' => ..., 'context' => [...]], ... ]
+     */
+    public function generateMultiSheet(array $sheetsData, array $baseContext, ?string $outputFilePath = null): void
+    {
+        if (empty($sheetsData)) {
+            $this->generate('', $baseContext, $outputFilePath);
+            return;
+        }
+
+        $spreadsheet = new Spreadsheet();
+        $usedTitles  = [];
+
+        foreach ($sheetsData as $idx => $sItem) {
+            $sheet = ($idx === 0) ? $spreadsheet->getActiveSheet() : $spreadsheet->createSheet();
+            $rawTitle = trim((string)($sItem['machNo'] ?? ''));
+            $sheetTitle = $this->sanitizeWorksheetTitle($rawTitle !== '' ? $rawTitle : ('Sheet_' . ($idx + 1)), $usedTitles);
+            $sheet->setTitle($sheetTitle);
+
+            $this->populateSingleWorksheet(
+                $spreadsheet,
+                $sheet,
+                (string)($sItem['html'] ?? ''),
+                is_array($sItem['context'] ?? null) ? $sItem['context'] : $baseContext,
+                false
+            );
+        }
+
+        $spreadsheet->setActiveSheetIndex(0);
+        $this->outputSpreadsheet($spreadsheet, $baseContext, $outputFilePath);
+    }
+
+    private function sanitizeWorksheetTitle(string $raw, array &$usedTitles): string
+    {
+        $clean = preg_replace('/[\\\\\\/\\?\\*\\[\\]:]/', '-', trim($raw));
+        $clean = trim((string)$clean, " '");
+        if ($clean === '' || $clean === '-') {
+            $clean = 'Tanpa_Mesin';
+        }
+        $base = mb_substr($clean, 0, 28);
+        $cand = mb_substr($clean, 0, 31);
+        $n    = 2;
+        while (isset($usedTitles[strtolower($cand)])) {
+            $sfx  = '_' . $n++;
+            $cand = mb_substr($base, 0, max(1, 31 - strlen($sfx))) . $sfx;
+        }
+        $usedTitles[strtolower($cand)] = true;
+        return $cand;
+    }
+
+    private function outputSpreadsheet(Spreadsheet $spreadsheet, array $context, ?string $outputFilePath = null): void
+    {
+        $procClean = strtoupper((string)($context['process'] ?? 'DOC'));
+        $fileName  = 'Report_' . $procClean . '_' . date('Ymd_Hi') . '.xlsx';
+
+        if ($outputFilePath !== null) {
+            $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+            $writer->save($outputFilePath);
+            return;
+        }
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment;filename="' . $fileName . '"');
+        header('Cache-Control: max-age=0');
+
+        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+        $writer->save('php://output');
+        exit();
+    }
+
+    private function populateSingleWorksheet(
+        Spreadsheet $spreadsheet,
+        Worksheet $sheet,
+        string $htmlString,
+        array $context,
+        bool $allowDefaultSheetTitle = true
+    ): void {
         extract($context);
 
         $histCatGrp = StartupHistoryConfig::getCategoryGroup((string)($typeProcess ?? ''));
@@ -23,11 +110,11 @@ class ExcelGenerator
         $histMode   = $histCfg['template_mode'] ?? 'default';
 
         if ($histCatGrp === 'startup' && $histMode === 'monthly_1x') {
-            $this->generateMonthly1xExcel($context, $histCfg, $outputFilePath);
+            $this->populateMonthly1xSheet($spreadsheet, $sheet, $context, $histCfg, $allowDefaultSheetTitle);
             return;
         }
         if ($histCatGrp === 'startup' && $histMode === 'monthly_shift') {
-            $this->generateMonthlyShiftExcel($context, $histCfg, $outputFilePath);
+            $this->populateMonthlyShiftSheet($spreadsheet, $sheet, $context, $histCfg, $allowDefaultSheetTitle);
             return;
         }
         if ($histMode === 'horizontal_custom' && $typeProcess === 'startup') {
@@ -41,6 +128,10 @@ class ExcelGenerator
             $cleanFg = trim(preg_replace('/\s*Foregoing\s*Check\s*Sheet.*$/i', '', $cleanFg));
             $judulProses = $cleanFg . ' Foregoing Check Sheet';
         }
+
+        $kopContext = $context;
+        $kopContext['judulProses'] = (string)($judulProses ?? '');
+        $kopData = StartupHistoryConfig::resolveKopData($histCfg, $kopContext);
 
         $extractResult = $this->extractTableElement(
             $htmlString,
@@ -60,10 +151,8 @@ class ExcelGenerator
         $grid = $this->buildGrid($tableElement);
         $headerRowCount = $this->countHeaderRows($grid);
 
-        $spreadsheet = new Spreadsheet();
         $defaultFontSize = ($typeProcess === 'startup') ? 12 : 14;
         $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize($defaultFontSize);
-        $sheet = $spreadsheet->getActiveSheet();
         
         $tableStartRow = 6; 
         $isAbcStartup = false;
@@ -131,7 +220,8 @@ class ExcelGenerator
                     $typeProcess,
                     $identityCols,
                     $PER_PAGE,
-                    $weeklyInfo ?? null
+                    $weeklyInfo ?? null,
+                    $kopData
                 );
                 
                 $tableStartRowChunk = $currentRow + 5;
@@ -218,7 +308,8 @@ class ExcelGenerator
                 $typeProcess,
                 $identityCols,
                 $totalDataCols,
-                $weeklyInfo ?? null
+                $weeklyInfo ?? null,
+                $kopData
             );
             
             $this->writeBlockFromGrid(
@@ -609,50 +700,53 @@ class ExcelGenerator
             }
         }
 
-        // Tambahan: jika mode horizontal_custom dan show_contents_box aktif, sisipkan kotak legenda Contents di bawah tabel
-        if ($histMode === 'horizontal_custom' && !empty($histCfg['show_contents_box'])) {
-            $hcTree    = $context['treeParams'] ?? [];
-            $itemsInfo = StartupHistoryConfig::extractItems($hcTree, $histCfg);
-            $legend    = StartupHistoryConfig::buildContentsLegend($itemsInfo, $activeRevRow ?? [], $histCfg);
-            $legRow    = $lastRow + 2;
-            $sheet->setCellValue('B' . $legRow, $legend['title'] ?? 'Contents :');
-            $sheet->mergeCells('B' . $legRow . ':' . $lastColLetter . $legRow);
-            $sheet->getStyle('B' . $legRow)->getFont()->setBold(true)->setSize(11);
-            $sheet->getStyle('B' . $legRow)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
-            $legRow++;
-            foreach (($legend['entries'] ?? []) as $ent) {
-                $lineTxt = !empty($ent['is_raw'])
-                    ? (string)$ent['title']
-                    : ($ent['code'] . '. ' . $ent['title'] . (!empty($ent['standard']) ? ' — Standard: ' . $ent['standard'] : ''));
-                $sheet->setCellValue('B' . $legRow, $lineTxt);
-                $sheet->mergeCells('B' . $legRow . ':' . $lastColLetter . $legRow);
-                $sheet->getStyle('B' . $legRow)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
-                $sheet->getStyle('B' . $legRow)->getFont()->setSize(10);
-                $sheet->getRowDimension($legRow)->setRowHeight(20);
-                $legRow++;
+        // Tambahan: sisipkan kotak legenda / catatan SOP bawah bila show_contents_box aktif
+        if (!empty($histCfg['show_contents_box']) && ($histMode === 'horizontal_custom' || $histCatGrp !== 'startup')) {
+            $legTitle = $histCfg['contents_title'] ?? ($histCatGrp === 'startup' ? 'Contents :' : 'Catatan :');
+            $legLines = [];
+            if ($histCatGrp === 'startup') {
+                $hcTree    = $context['treeParams'] ?? [];
+                $itemsInfo = StartupHistoryConfig::extractItems($hcTree, $histCfg);
+                $legend    = StartupHistoryConfig::buildContentsLegend($itemsInfo, $activeRevRow ?? [], $histCfg);
+                $legTitle  = $legend['title'] ?? $legTitle;
+                foreach (($legend['entries'] ?? []) as $ent) {
+                    $legLines[] = !empty($ent['is_raw'])
+                        ? (string)$ent['title']
+                        : ($ent['code'] . '. ' . $ent['title'] . (!empty($ent['standard']) ? ' — Standard: ' . $ent['standard'] : ''));
+                }
+            } else {
+                $sopRaw = trim((string)($activeRevRow['catatan_sop'] ?? ''));
+                if ($sopRaw !== '') {
+                    foreach (preg_split('/\r\n|\r|\n/', $sopRaw) as $sLn) {
+                        if (trim($sLn) !== '') {
+                            $legLines[] = $sLn;
+                        }
+                    }
+                }
             }
-            $sheet->getStyle('B' . ($lastRow + 2) . ':' . $lastColLetter . ($legRow - 1))
-                ->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
-            $lastRow = $legRow - 1;
-            $sheet->getPageSetup()->setPrintArea('B1:' . $lastColLetter . $lastRow);
+
+            if (!empty($legLines)) {
+                $legStartRow = $lastRow + 2;
+                $legRow      = $legStartRow;
+                $sheet->setCellValue('B' . $legRow, $legTitle);
+                $sheet->mergeCells('B' . $legRow . ':' . $lastColLetter . $legRow);
+                $sheet->getStyle('B' . $legRow)->getFont()->setBold(true)->setSize(11);
+                $sheet->getStyle('B' . $legRow)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF2F2F2');
+                $legRow++;
+                foreach ($legLines as $lineTxt) {
+                    $sheet->setCellValue('B' . $legRow, $lineTxt);
+                    $sheet->mergeCells('B' . $legRow . ':' . $lastColLetter . $legRow);
+                    $sheet->getStyle('B' . $legRow)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
+                    $sheet->getStyle('B' . $legRow)->getFont()->setSize(10);
+                    $sheet->getRowDimension($legRow)->setRowHeight(max(20, (substr_count($lineTxt, "\n") + 1) * 18));
+                    $legRow++;
+                }
+                $sheet->getStyle('B' . $legStartRow . ':' . $lastColLetter . ($legRow - 1))
+                    ->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                $lastRow = $legRow - 1;
+                $sheet->getPageSetup()->setPrintArea('B1:' . $lastColLetter . $lastRow);
+            }
         }
-
-        $procClean = strtoupper($process ?? 'DOC');
-        $fileName = 'Report_' . $procClean . '_' . date('Ymd_Hi') . '.xlsx';
-
-        if ($outputFilePath !== null) {
-            $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
-            $writer->save($outputFilePath);
-            return;
-        }
-
-        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        header('Content-Disposition: attachment;filename="' . $fileName . '"');
-        header('Cache-Control: max-age=0');
-        
-        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
-        $writer->save('php://output');
-        exit();
     }
 
     private function getStartupColWidths(int $identityCols, int $PER_PAGE): array
@@ -1286,7 +1380,8 @@ class ExcelGenerator
         string $typeProcess,
         int $identityCols,
         int $PER_PAGE,
-        $weeklyInfo = null
+        $weeklyInfo = null,
+        array $kopData = []
     ) {
         $r1 = $startRow;
         $r2 = $startRow + 1;
@@ -1298,16 +1393,22 @@ class ExcelGenerator
         $lastIdentityLetter = Coordinate::stringFromColumnIndex($kopEndColIndex);
         $kopFontSize = 13.5;
 
-        $ptText = "PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk;
+        $ptText = !empty($kopData['company_text'])
+            ? (string)$kopData['company_text']
+            : ("PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk);
         $sheet->setCellValue("B" . $r1, $ptText);
         $sheet->mergeCells("B" . $r1 . ":" . $lastIdentityLetter . $r4);
         $sheet->getStyle("B" . $r1)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
         $sheet->getStyle("B" . $r1)->getFont()->setBold(true)->setSize($kopFontSize);
 
-        $sheet->setCellValue("B" . $r5, "MACHINE No : " . $machNo);
+        $leftBotLines = array_key_exists('left_bottom_lines', $kopData)
+            ? (array)$kopData['left_bottom_lines']
+            : ["MACHINE No : " . $machNo];
+        $leftBotText = implode("\n", $leftBotLines);
+        $sheet->setCellValue("B" . $r5, $leftBotText);
         $sheet->mergeCells("B" . $r5 . ":" . $lastIdentityLetter . $r5);
-        $sheet->getStyle("B" . $r5)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getStyle("B" . $r5)->getFont()->setBold(true)->setSize($kopFontSize);
+        $sheet->getStyle("B" . $r5)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("B" . $r5)->getFont()->setBold(true)->setSize(count($leftBotLines) > 1 ? 12 : $kopFontSize);
         $sheet->getStyle("B" . $r1 . ":" . $lastIdentityLetter . $r5)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
 
         if ($typeProcess === 'startup') {
@@ -1321,7 +1422,7 @@ class ExcelGenerator
                     $sheet, $r1, $r2, $r3, $r4,
                     $chunkStartCol, $chunkEndCol, $docStartCol,
                     $namaProduk, $judulProses, $noDok, $tglBerlaku,
-                    $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5
+                    $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5, $kopData
                 );
             }
         } else {
@@ -1332,14 +1433,17 @@ class ExcelGenerator
                 $sheet, $r1, $r2, $r3, $r4,
                 $chunkStartCol, $chunkEndCol, $docStartCol,
                 $namaProduk, $judulProses, $noDok, $tglBerlaku,
-                $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5
+                $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5, $kopData
             );
         }
 
+        $rightExtraCnt = count($kopData['right_extra_fields'] ?? []);
         for ($r = $r1; $r <= $r4; $r++) {
-            $sheet->getRowDimension($r)->setRowHeight(22);
+            $hRow = ($r === $r3 && $rightExtraCnt > 0) ? max(22, ($rightExtraCnt + 1) * 18) : 22;
+            $sheet->getRowDimension($r)->setRowHeight($hRow);
         }
-        $sheet->getRowDimension($r5)->setRowHeight(56);
+        $r5MaxLines = max(count($leftBotLines), count($kopData['center_bottom_lines'] ?? []), 1);
+        $sheet->getRowDimension($r5)->setRowHeight(max(56, $r5MaxLines * 22 + 12));
     }
 
     private function drawCenterAndRightKopSurat(
@@ -1347,7 +1451,7 @@ class ExcelGenerator
         $chunkStartCol, $chunkEndCol, $docStartCol,
         $namaProduk, $judulProses, $noDok, $tglBerlaku,
         $namaApprover, $revisi, $typeProcess,
-        $weeklyInfo = null, $r5 = null
+        $weeklyInfo = null, $r5 = null, array $kopData = []
     ) {
         $docStartLetter = Coordinate::stringFromColumnIndex($docStartCol);
         $docEndLetter   = Coordinate::stringFromColumnIndex($chunkEndCol);
@@ -1364,6 +1468,19 @@ class ExcelGenerator
         }
 
         $lastKopRow = ($r5 !== null) ? $r5 : ($r4 + 1);
+
+        $titleVal   = !empty($kopData['title']) ? (string)$kopData['title'] : $judulProses;
+        $subVal     = array_key_exists('subtitle', $kopData) ? (string)$kopData['subtitle'] : ('(' . $namaProduk . ')');
+        $centerText = ($subVal !== '') ? ($titleVal . "\n" . $subVal) : $titleVal;
+        $centerBotLines = (array)($kopData['center_bottom_lines'] ?? []);
+        $rightExtras    = (array)($kopData['right_extra_fields'] ?? []);
+
+        $r3LblText = "Berlaku";
+        $r3ValText = ": " . $tglBerlaku;
+        foreach ($rightExtras as $reItem) {
+            $r3LblText .= "\n" . (string)($reItem['label'] ?? 'Info');
+            $r3ValText .= "\n: " . (string)($reItem['value'] ?? '-');
+        }
 
         if ($typeProcess === 'startup') {
             $spanCols          = $chunkEndCol - $docStartCol + 1;
@@ -1385,12 +1502,15 @@ class ExcelGenerator
             $sheet->setCellValue($docMidLetter . $r2, ": " . $revisiClean);
             $sheet->mergeCells($docMidLetter . $r2 . ":" . $docEndLetter . $r2);
 
-            $sheet->setCellValue($docStartLetter . $r3, "Berlaku");
+            $sheet->setCellValue($docStartLetter . $r3, $r3LblText);
             if ($labelCols > 1) {
                 $sheet->mergeCells($docStartLetter . $r3 . ":" . $docLabelEndLetter . $r3);
             }
-            $sheet->setCellValue($docMidLetter . $r3, ": " . $tglBerlaku);
+            $sheet->setCellValue($docMidLetter . $r3, $r3ValText);
             $sheet->mergeCells($docMidLetter . $r3 . ":" . $docEndLetter . $r3);
+            if (!empty($rightExtras)) {
+                $sheet->getStyle($docStartLetter . $r3 . ":" . $docEndLetter . $r3)->getAlignment()->setWrapText(true);
+            }
 
             $sheet->setCellValue($docStartLetter . $r4, "QC");
             if ($labelCols > 1) {
@@ -1444,7 +1564,7 @@ class ExcelGenerator
             $midEndLetter = Coordinate::stringFromColumnIndex(max($chunkStartCol, $docStartCol - 1));
             $centerStartLetter = Coordinate::stringFromColumnIndex($chunkStartCol);
 
-            $sheet->setCellValue($centerStartLetter . $r1, $judulProses . "\n(" . $namaProduk . ")");
+            $sheet->setCellValue($centerStartLetter . $r1, $centerText);
             $sheet->mergeCells($centerStartLetter . $r1 . ":" . $midEndLetter . $r4);
             $sheet->getStyle($centerStartLetter . $r1)
                 ->getAlignment()
@@ -1453,6 +1573,15 @@ class ExcelGenerator
                 ->setVertical(Alignment::VERTICAL_CENTER);
             $sheet->getStyle($centerStartLetter . $r1)->getFont()->setBold(true)->setSize(18)->setUnderline(true);
             $sheet->mergeCells($centerStartLetter . $lastKopRow . ":" . $midEndLetter . $lastKopRow);
+            if (!empty($centerBotLines)) {
+                $sheet->setCellValue($centerStartLetter . $lastKopRow, implode("\n", $centerBotLines));
+                $sheet->getStyle($centerStartLetter . $lastKopRow)
+                    ->getAlignment()
+                    ->setWrapText(true)
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER);
+                $sheet->getStyle($centerStartLetter . $lastKopRow)->getFont()->setBold(true)->setSize(13);
+            }
 
             $sheet->getStyle($centerStartLetter . $r1 . ":" . $docEndLetter . $lastKopRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
             $sheet->getStyle($docStartLetter . $r1 . ":" . $docEndLetter . $r4)->getFont()->setBold(true)->setSize(12);
@@ -1476,12 +1605,15 @@ class ExcelGenerator
             $sheet->setCellValue($docMidLetter . $r2, ": " . $revisiClean);
             $sheet->mergeCells($docMidLetter . $r2 . ":" . $docEndLetter . $r2);
 
-            $sheet->setCellValue($docStartLetter . $r3, "Berlaku");      
+            $sheet->setCellValue($docStartLetter . $r3, $r3LblText);      
             if ($labelCols > 1) {
                 $sheet->mergeCells($docStartLetter . $r3 . ":" . $docLabelEndLetter . $r3);
             }
-            $sheet->setCellValue($docMidLetter . $r3, ": " . $tglBerlaku);
+            $sheet->setCellValue($docMidLetter . $r3, $r3ValText);
             $sheet->mergeCells($docMidLetter . $r3 . ":" . $docEndLetter . $r3);
+            if (!empty($rightExtras)) {
+                $sheet->getStyle($docStartLetter . $r3 . ":" . $docEndLetter . $r3)->getAlignment()->setWrapText(true);
+            }
 
             $sheet->setCellValue($docStartLetter . $r4, "Checked");
             $sheet->mergeCells($docStartLetter . $r4 . ":" . $docEndLetter . $r4);
@@ -1514,7 +1646,7 @@ class ExcelGenerator
             $midEndLetter = Coordinate::stringFromColumnIndex(max($chunkStartCol, $docStartCol - 1));
             $centerStartLetter = Coordinate::stringFromColumnIndex($chunkStartCol);
 
-            $sheet->setCellValue($centerStartLetter . $r1, $judulProses . "\n(" . $namaProduk . ")");
+            $sheet->setCellValue($centerStartLetter . $r1, $centerText);
             $sheet->mergeCells($centerStartLetter . $r1 . ":" . $midEndLetter . $r4);
             $sheet->getStyle($centerStartLetter . $r1)
                 ->getAlignment()
@@ -1523,6 +1655,15 @@ class ExcelGenerator
                 ->setVertical(Alignment::VERTICAL_CENTER);
             $sheet->getStyle($centerStartLetter . $r1)->getFont()->setBold(true)->setSize(18)->setUnderline(true);
             $sheet->mergeCells($centerStartLetter . $lastKopRow . ":" . $midEndLetter . $lastKopRow);
+            if (!empty($centerBotLines)) {
+                $sheet->setCellValue($centerStartLetter . $lastKopRow, implode("\n", $centerBotLines));
+                $sheet->getStyle($centerStartLetter . $lastKopRow)
+                    ->getAlignment()
+                    ->setWrapText(true)
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER);
+                $sheet->getStyle($centerStartLetter . $lastKopRow)->getFont()->setBold(true)->setSize(13);
+            }
 
             $sheet->getStyle($centerStartLetter . $r1 . ":" . $docEndLetter . $lastKopRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
             $sheet->getStyle($docStartLetter . $r1 . ":" . $docEndLetter . $r4)->getFont()->setBold(true)->setSize(12);
@@ -1636,7 +1777,7 @@ class ExcelGenerator
         $sheet, $startRow, $namaProduk, $judulProses,
         $noDok, $machNo, $tglBerlaku, $namaApprover,
         $revisi, $typeProcess, $identityCols, $PER_PAGE,
-        $weeklyInfo = null
+        $weeklyInfo = null, array $kopData = []
     ) {
         $r1 = $startRow; 
         $r2 = $startRow + 1; 
@@ -1648,16 +1789,21 @@ class ExcelGenerator
         $lastIdentityLetter = Coordinate::stringFromColumnIndex($kopEndColIndex);
         $kopFontSize = 13.5;
 
-        $ptText = "PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk;
+        $ptText = !empty($kopData['company_text'])
+            ? (string)$kopData['company_text']
+            : ("PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk);
         $sheet->setCellValue("B" . $r1, $ptText);
         $sheet->mergeCells("B" . $r1 . ":" . $lastIdentityLetter . $r4);
         $sheet->getStyle("B" . $r1)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
         $sheet->getStyle("B" . $r1)->getFont()->setBold(true)->setSize($kopFontSize);
         
-        $sheet->setCellValue("B" . $r5, "MACHINE No : " . $machNo);
+        $leftBotLines = array_key_exists('left_bottom_lines', $kopData)
+            ? (array)$kopData['left_bottom_lines']
+            : ["MACHINE No : " . $machNo];
+        $sheet->setCellValue("B" . $r5, implode("\n", $leftBotLines));
         $sheet->mergeCells("B" . $r5 . ":" . $lastIdentityLetter . $r5);
-        $sheet->getStyle("B" . $r5)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getStyle("B" . $r5)->getFont()->setBold(true)->setSize($kopFontSize);
+        $sheet->getStyle("B" . $r5)->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("B" . $r5)->getFont()->setBold(true)->setSize(count($leftBotLines) > 1 ? 12 : $kopFontSize);
         $sheet->getStyle("B" . $r1 . ":" . $lastIdentityLetter . $r5)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
         
         $chunkStartCol = $kopEndColIndex + 1;
@@ -1669,13 +1815,16 @@ class ExcelGenerator
             $sheet, $r1, $r2, $r3, $r4,
             $chunkStartCol, $chunkEndCol, $docStartCol,
             $namaProduk, $judulProses, $noDok, $tglBerlaku,
-            $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5
+            $namaApprover, $revisi, $typeProcess, $weeklyInfo, $r5, $kopData
         );
 
+        $rightExtraCnt = count($kopData['right_extra_fields'] ?? []);
         for ($r = $r1; $r <= $r4; $r++) {
-            $sheet->getRowDimension($r)->setRowHeight(22);
+            $hRow = ($r === $r3 && $rightExtraCnt > 0) ? max(22, ($rightExtraCnt + 1) * 18) : 22;
+            $sheet->getRowDimension($r)->setRowHeight($hRow);
         }
-        $sheet->getRowDimension($r5)->setRowHeight(56); 
+        $r5MaxLines = max(count($leftBotLines), count($kopData['center_bottom_lines'] ?? []), 1);
+        $sheet->getRowDimension($r5)->setRowHeight(max(56, $r5MaxLines * 22 + 12)); 
     }
 
     private function writeBlockVerticalChunk(
@@ -1969,8 +2118,14 @@ class ExcelGenerator
         $kopFont = 10.5;
         $titleSz = 16;
 
-        // Blok Kiri Baris 1-4: SATU sel tergabung rapi untuk Perusahaan + Dept + Section + Device (selaras dengan Kop Surat resmi lainnya)
-        $ptText = "PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk;
+        $monthlyHistCfg = StartupHistoryConfig::resolve($context['activeRevRow'] ?? null, 'startup');
+        $kopData        = StartupHistoryConfig::resolveKopData($monthlyHistCfg, $context);
+        $leftBotLines   = (array)($kopData['left_bottom_lines'] ?? ["MACHINE No : " . $machNo]);
+        $centerBotLines = (array)($kopData['center_bottom_lines'] ?? []);
+        $rightExtras    = (array)($kopData['right_extra_fields'] ?? []);
+
+        // Blok Kiri Baris 1-4: SATU sel tergabung rapi untuk Perusahaan + Dept + Section (+ Device jika standar)
+        $ptText = (string)($kopData['company_text'] ?? ("PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section\n" . $namaProduk));
         $sheet->setCellValue("B{$r1}", $ptText);
         $sheet->mergeCells("B{$r1}:{$leftEndLet}{$r4}");
         $sheet->getStyle("B{$r1}")->getFont()->setBold(true)->setSize($kopFont);
@@ -1980,21 +2135,37 @@ class ExcelGenerator
             ->setWrapText(true)
             ->setIndent(1);
 
-        // Blok Kiri Baris 5: Machine No
-        $sheet->setCellValue("B{$r5}", "MACHINE No : " . $machNo);
+        // Blok Kiri Baris 5: Field Kiri Bawah (Default: Machine No)
+        $sheet->setCellValue("B{$r5}", implode("\n", $leftBotLines));
         if ($leftEndIdx > 2) {
             $sheet->mergeCells("B{$r5}:{$leftEndLet}{$r5}");
         }
-        $sheet->getStyle("B{$r5}")->getFont()->setBold(true)->setSize($kopFont);
+        $sheet->getStyle("B{$r5}")->getFont()->setBold(true)->setSize(count($leftBotLines) > 1 ? 9.5 : $kopFont);
         $sheet->getStyle("B{$r5}")->getAlignment()
             ->setVertical(Alignment::VERTICAL_CENTER)
             ->setHorizontal(Alignment::HORIZONTAL_LEFT)
-            ->setShrinkToFit(true)
+            ->setWrapText(count($leftBotLines) > 1)
+            ->setShrinkToFit(count($leftBotLines) <= 1)
             ->setIndent(1);
 
-        // Blok Tengah: Judul Check Sheet
-        $sheet->setCellValue("{$midStartLet}{$r1}", $judulProses . "\n(" . $namaProduk . ")");
-        $sheet->mergeCells("{$midStartLet}{$r1}:{$midEndLet}{$r5}");
+        // Blok Tengah: Judul Check Sheet (+ opsional field tengah bawah di baris 5)
+        $titleVal   = !empty($kopData['title']) ? (string)$kopData['title'] : $judulProses;
+        $subVal     = array_key_exists('subtitle', $kopData) ? (string)$kopData['subtitle'] : ('(' . $namaProduk . ')');
+        $centerMain = ($subVal !== '') ? ($titleVal . "\n" . $subVal) : $titleVal;
+
+        $sheet->setCellValue("{$midStartLet}{$r1}", $centerMain);
+        if (!empty($centerBotLines)) {
+            $sheet->mergeCells("{$midStartLet}{$r1}:{$midEndLet}{$r4}");
+            $sheet->setCellValue("{$midStartLet}{$r5}", implode("\n", $centerBotLines));
+            $sheet->mergeCells("{$midStartLet}{$r5}:{$midEndLet}{$r5}");
+            $sheet->getStyle("{$midStartLet}{$r5}")->getFont()->setBold(true)->setSize(9.5);
+            $sheet->getStyle("{$midStartLet}{$r5}")->getAlignment()
+                ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                ->setVertical(Alignment::VERTICAL_CENTER)
+                ->setWrapText(true);
+        } else {
+            $sheet->mergeCells("{$midStartLet}{$r1}:{$midEndLet}{$r5}");
+        }
         $sheet->getStyle("{$midStartLet}{$r1}")->getFont()->setBold(true)->setSize($titleSz)->setUnderline(true);
         $sheet->getStyle("{$midStartLet}{$r1}")->getAlignment()
             ->setHorizontal(Alignment::HORIZONTAL_CENTER)
@@ -2038,10 +2209,16 @@ class ExcelGenerator
         $lblEndLet   = Coordinate::stringFromColumnIndex($lblEndIdx);
         $valStartLet = Coordinate::stringFromColumnIndex($valStartIdx);
 
+        $mR3Lbl = 'Berlaku';
+        $mR3Val = ': ' . $tglBerlaku;
+        foreach ($rightExtras as $reIt) {
+            $mR3Lbl .= "\n" . (string)($reIt['label'] ?? 'Info');
+            $mR3Val .= "\n: " . (string)($reIt['value'] ?? '-');
+        }
         $infoRows = [
             $r1 => ['Doc No.', ': ' . $docNoClean],
             $r2 => ['Revisi', ': ' . $revisiClean],
-            $r3 => ['Berlaku', ': ' . $tglBerlaku],
+            $r3 => [$mR3Lbl, $mR3Val],
         ];
         foreach ($infoRows as $rr => [$lbl, $val]) {
             $sheet->setCellValue("{$rightStartLet}{$rr}", $lbl);
@@ -2053,10 +2230,12 @@ class ExcelGenerator
                 $sheet->mergeCells("{$valStartLet}{$rr}:{$lastColLet}{$rr}");
             }
             $sheet->getStyle("{$rightStartLet}{$rr}:{$lastColLet}{$rr}")->getFont()->setBold(true)->setSize(9.5);
+            $hasWrapR = ($rr === $r3 && !empty($rightExtras));
             $sheet->getStyle("{$rightStartLet}{$rr}:{$lastColLet}{$rr}")->getAlignment()
                 ->setVertical(Alignment::VERTICAL_CENTER)
                 ->setHorizontal(Alignment::HORIZONTAL_LEFT)
-                ->setShrinkToFit(true);
+                ->setWrapText($hasWrapR)
+                ->setShrinkToFit(!$hasWrapR);
         }
 
         // Baris 4: QC | Production
@@ -2103,18 +2282,29 @@ class ExcelGenerator
         // Border tegas di seluruh blok Kop Surat
         $sheet->getStyle("B{$r1}:{$lastColLet}{$r5}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
         for ($rr = $r1; $rr <= $r4; $rr++) {
-            $sheet->getRowDimension($rr)->setRowHeight(19);
+            $hMRow = ($rr === $r3 && !empty($rightExtras)) ? max(19, (count($rightExtras) + 1) * 15) : 19;
+            $sheet->getRowDimension($rr)->setRowHeight($hMRow);
         }
-        $sheet->getRowDimension($r5)->setRowHeight(40);
+        $mR5Lines = max(count($leftBotLines), count($centerBotLines), 1);
+        $sheet->getRowDimension($r5)->setRowHeight(max(40, $mR5Lines * 17 + 8));
     }
 
     /**
      * EXPORT EXCEL TEMPLATE A: LOG BULANAN 1-31 (1x/HARI — ALA FF-D2-006 / SL-D2-006 / SL-MK-002)
      */
-    private function generateMonthly1xExcel(array $context, array $histCfg, ?string $outputFilePath = null): void
-    {
+    private function populateMonthly1xSheet(
+        Spreadsheet $spreadsheet,
+        Worksheet $sheet,
+        array $context,
+        array $histCfg,
+        bool $allowDefaultSheetTitle = true
+    ): void {
         $alldata    = $context['alldata'] ?? [];
         $treeParams = $context['treeParams'] ?? [];
+        $kopBoundM  = StartupHistoryConfig::getKopBoundParamCols($histCfg);
+        if (!empty($kopBoundM)) {
+            $treeParams = StartupHistoryConfig::filterOutKopParamNodes($treeParams, $kopBoundM);
+        }
         $revision   = $context['activeRevRow'] ?? [];
         $dateStart  = (string)($context['dateStart'] ?? '');
         $dateEnd    = (string)($context['dateEnd'] ?? '');
@@ -2135,10 +2325,10 @@ class ExcelGenerator
         $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
         $monthPairs = $twoMonths ? array_chunk($monthsData, 2) : array_chunk($monthsData, 1);
 
-        $spreadsheet = new Spreadsheet();
         $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize(9);
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Monthly Start Up');
+        if ($allowDefaultSheetTitle) {
+            $sheet->setTitle('Monthly Start Up');
+        }
 
         // Hitung posisi kolom global (mulai di col B = index 2)
         $b1Start = 2;
@@ -2460,31 +2650,24 @@ class ExcelGenerator
         $sheet->getPageSetup()->setFitToHeight($totalPairs <= 1 ? 1 : 0);
         $sheet->getPageSetup()->setPrintArea("B1:{$lastColLet}{$finalRow}");
         $sheet->getPageMargins()->setTop(0.2)->setRight(0.2)->setLeft(0.2)->setBottom(0.2);
-
-        $procClean = strtoupper((string)($context['process'] ?? 'DOC'));
-        $fileName  = 'Report_' . $procClean . '_' . date('Ymd_Hi') . '.xlsx';
-
-        if ($outputFilePath !== null) {
-            $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
-            $writer->save($outputFilePath);
-            return;
-        }
-
-        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        header('Content-Disposition: attachment;filename="' . $fileName . '"');
-        header('Cache-Control: max-age=0');
-        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
-        $writer->save('php://output');
-        exit();
     }
 
     /**
      * EXPORT EXCEL TEMPLATE B: LOG BULANAN SPLIT x SHIFT A/B/C (SEMUA LANDSCAPE A4 PROPORSIONAL — ALA FF-CS-002 / FF-VI-002 / FF-LC-002 / FF-TC-002 / FF-MK-004)
      */
-    private function generateMonthlyShiftExcel(array $context, array $histCfg, ?string $outputFilePath = null): void
-    {
+    private function populateMonthlyShiftSheet(
+        Spreadsheet $spreadsheet,
+        Worksheet $sheet,
+        array $context,
+        array $histCfg,
+        bool $allowDefaultSheetTitle = true
+    ): void {
         $alldata    = $context['alldata'] ?? [];
         $treeParams = $context['treeParams'] ?? [];
+        $kopBoundM  = StartupHistoryConfig::getKopBoundParamCols($histCfg);
+        if (!empty($kopBoundM)) {
+            $treeParams = StartupHistoryConfig::filterOutKopParamNodes($treeParams, $kopBoundM);
+        }
         $revision   = $context['activeRevRow'] ?? [];
         $dateStart  = (string)($context['dateStart'] ?? '');
         $dateEnd    = (string)($context['dateEnd'] ?? '');
@@ -2508,10 +2691,10 @@ class ExcelGenerator
 
         $monthsData = StartupHistoryConfig::buildMonthlyData($alldata, $itemsInfo, $histCfg, $dateStart, $dateEnd, true);
 
-        $spreadsheet = new Spreadsheet();
         $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize(9);
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Monthly Shift Start Up');
+        if ($allowDefaultSheetTitle) {
+            $sheet->setTitle('Monthly Shift Start Up');
+        }
 
         // Kolom Blok Kiri (1..splitDay), spasi, Blok Kanan (splitDay+1..31), opsional Panel Kanan (Start up check item + Note)
         $b1Start    = 2; // B
@@ -2906,21 +3089,5 @@ class ExcelGenerator
         $sheet->getPageSetup()->setFitToHeight($totalMonths <= 1 ? 1 : 0);
         $sheet->getPageSetup()->setPrintArea("B1:{$lastColLet}{$finalRow}");
         $sheet->getPageMargins()->setTop(0.18)->setRight(0.18)->setLeft(0.18)->setBottom(0.18);
-
-        $procClean = strtoupper((string)($context['process'] ?? 'DOC'));
-        $fileName  = 'Report_' . $procClean . '_' . date('Ymd_Hi') . '.xlsx';
-
-        if ($outputFilePath !== null) {
-            $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
-            $writer->save($outputFilePath);
-            return;
-        }
-
-        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        header('Content-Disposition: attachment;filename="' . $fileName . '"');
-        header('Cache-Control: max-age=0');
-        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
-        $writer->save('php://output');
-        exit();
     }
 }

@@ -286,6 +286,32 @@ class BlackboxTest extends BaseCommand
             $ok,
             $t0
         );
+
+        // TC-DSH-03: Regresi BUG-05 - Payload /home ringan (< 200 KB) & Server-Side DataTables /home/datatable (< 50 KB)
+        $t0      = microtime(true);
+        $rHome   = $this->httpRequest('GET', '/home');
+        $rDt     = $this->httpRequest('GET', '/home/datatable?draw=1&start=0&length=25&order[0][column]=1&order[0][dir]=desc');
+        $homeSz  = strlen($rHome['body']);
+        $dtSz    = strlen($rDt['body']);
+        $dtJson  = json_decode($rDt['body'], true);
+        $dtValid = ($rDt['code'] === 200 && is_array($dtJson)
+            && (int)($dtJson['draw'] ?? 0) === 1
+            && isset($dtJson['recordsTotal'], $dtJson['recordsFiltered'])
+            && is_array($dtJson['data'] ?? null)
+            && count($dtJson['data']) <= 25);
+        $ok03    = ($rHome['code'] === 200 && $homeSz < 204800 && $dtValid && $dtSz < 51200);
+        $this->record(
+            'TC-DSH-03',
+            'Home / Lot History',
+            'Thinker (Performance / BUG-05)',
+            'Optimasi Payload `/home` (< 200 KB) & Paginasi Server-Side `/home/datatable` (< 50 KB)',
+            'GET `/home` & GET `/home/datatable?draw=1&start=0&length=25`',
+            'Tabel `production` ukuran penuh',
+            'HTML `/home` < 200 KB & JSON `/home/datatable` HTTP 200 valid (<= 25 baris, < 50 KB)',
+            sprintf('Home=%d bytes, Datatable=HTTP %d (%d bytes, rows=%d, total=%d)', $homeSz, $rDt['code'], $dtSz, is_array($dtJson['data'] ?? null) ? count($dtJson['data']) : -1, (int)($dtJson['recordsTotal'] ?? -1)),
+            $ok03,
+            $t0
+        );
     }
 
     private function runDeviceTests($db): void
@@ -923,6 +949,25 @@ class BlackboxTest extends BaseCommand
             'HTTP 200 & menghasilkan binary dokumen PDF valid (header `%PDF-`)',
             "HTTP {$rPdf['code']}, Size=" . strlen($rPdf['body']) . ' bytes, Header=' . ($isPdf ? '%PDF (Valid PDF)' : 'INVALID'),
             $isPdf,
+            $t0
+        );
+
+        // TC-HIS-05: Regresi BUG-04 - Proteksi Path Traversal & HTTP 404 Bersih pada History::dataForegoing()
+        $t0      = microtime(true);
+        $rTrav   = $this->httpRequest('GET', '/foregoing/data?device=../../&process=login');
+        $rMiss   = $this->httpRequest('GET', '/foregoing/data?device=sl56&process=tidakada');
+        $rValid  = $this->httpRequest('GET', '/foregoing/data?device=sl38&process=sl38-f-fcs&dateStart=2026-12-01&dateEnd=2026-12-15');
+        $ok05    = ($rTrav['code'] === 404 && $rMiss['code'] === 404 && $rValid['code'] === 200 && !$this->hasPhpError($rValid['body']));
+        $this->record(
+            'TC-HIS-05',
+            'History & Report',
+            'Thinker (Security / BUG-04)',
+            'Sanitasi Path Traversal & Penanganan View Hilang pada `GET /foregoing/data`',
+            'GET `/foregoing/data` dengan `device=../../&process=login`, proses fiktif, dan proses valid',
+            '`../../`, `tidakada`, dan `sl38-f-fcs`',
+            'Path traversal & proses tidak ada -> HTTP 404 bersih (bukan 500); proses valid -> HTTP 200',
+            "Traversal={$rTrav['code']}, Missing={$rMiss['code']}, Valid={$rValid['code']}",
+            $ok05,
             $t0
         );
     }
@@ -2077,6 +2122,164 @@ class BlackboxTest extends BaseCommand
             '`SL-WB-002` terdeteksi sebagai Sub-Matriks 8 kolom × 5 baris (40 sel) dan `SL-FT-010` 4 holder tersambung utuh',
             sprintf('SL-WB-002(Cols=%d,Cells=%d), SL-FT-010(Holders=%d)', count($wbSmCfgDecoded['columns'] ?? []), $wbSmCellCnt, $ftHolders),
             $ok14,
+            $t0
+        );
+
+        // TC-FMB-15: Regresi BUG-01 - Validasi Batas Toleransi Terbalik (batas_min > batas_max, negatif, rentang_ganda, satuan_opsi)
+        $t0 = microtime(true);
+        $rInvPos = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbRev1Id,
+            'tree_json'   => json_encode([
+                'nama_parameter' => 'Uji Batas Terbalik Positif',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'number',
+                'batas_min'      => '100',
+                'batas_max'      => '50',
+                'urutan'         => 90,
+                'children'       => [],
+            ]),
+        ]);
+        $rInvNeg = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbRev1Id,
+            'tree_json'   => json_encode([
+                'nama_parameter' => 'Uji Batas Terbalik Negatif',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'number',
+                'batas_min'      => '-50',
+                'batas_max'      => '-80',
+                'urutan'         => 91,
+                'children'       => [],
+            ]),
+        ]);
+        $rInvRg = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbRev1Id,
+            'tree_json'   => json_encode([
+                'nama_parameter' => 'Uji Rentang Ganda Terbalik',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'number',
+                'rentang_ganda'  => '10,5,20,30',
+                'urutan'         => 92,
+                'children'       => [],
+            ]),
+        ]);
+        $rInvUnit = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbRev1Id,
+            'tree_json'   => json_encode([
+                'nama_parameter' => 'Uji Satuan Opsi Terbalik',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'number',
+                'satuan_opsi'    => [['unit' => 'mm', 'min' => '5', 'max' => '2']],
+                'urutan'         => 93,
+                'children'       => [],
+            ]),
+        ]);
+        $rOkEq = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbRev1Id,
+            'tree_json'   => json_encode([
+                'nama_parameter' => 'Uji Batas Sama Valid',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'number',
+                'batas_min'      => '50',
+                'batas_max'      => '50',
+                'urutan'         => 94,
+                'children'       => [],
+            ]),
+        ]);
+        $rOkNeg = $this->httpRequest('POST', '/form-builder/save-tree', [
+            'revision_id' => $sbRev1Id,
+            'tree_json'   => json_encode([
+                'nama_parameter' => 'Uji Batas Negatif Valid',
+                'jenis_elemen'   => 'input',
+                'tipe_input'     => 'number',
+                'batas_min'      => '-80',
+                'batas_max'      => '-50',
+                'urutan'         => 95,
+                'children'       => [],
+            ]),
+        ]);
+        $jInvPos  = json_decode($rInvPos['body'], true);
+        $jInvNeg  = json_decode($rInvNeg['body'], true);
+        $jInvRg   = json_decode($rInvRg['body'], true);
+        $jInvUnit = json_decode($rInvUnit['body'], true);
+        $jOkEq    = json_decode($rOkEq['body'], true);
+        $jOkNeg   = json_decode($rOkNeg['body'], true);
+        $badSaved = $db->table('form_parameters')
+            ->where('revision_id', $sbRev1Id)
+            ->whereIn('nama_parameter', ['Uji Batas Terbalik Positif', 'Uji Batas Terbalik Negatif', 'Uji Rentang Ganda Terbalik', 'Uji Satuan Opsi Terbalik'])
+            ->countAllResults();
+        $ok15 = (($jInvPos['status'] ?? '') === 'error'
+            && ($jInvNeg['status'] ?? '') === 'error'
+            && ($jInvRg['status'] ?? '') === 'error'
+            && ($jInvUnit['status'] ?? '') === 'error'
+            && ($jOkEq['status'] ?? '') === 'success'
+            && ($jOkNeg['status'] ?? '') === 'success'
+            && $badSaved === 0);
+        $this->record(
+            'TC-FMB-15',
+            'Form Builder',
+            'Thinker (Validation / BUG-01)',
+            'Tolak Batas Toleransi Terbalik (`batas_min > batas_max`, Negatif, Rentang Ganda, Satuan Opsi) & Terima Batas Valid',
+            'POST `/form-builder/save-tree` dengan 4 skenario terbalik & 2 skenario valid (`50=50`, `-80..-50`)',
+            '`100>50`, `-50>-80`, `10,5,20,30`, unit `5>2`, vs `50=50` & `-80..-50`',
+            'Seluruh input terbalik ditolak (`status=error`, 0 masuk DB), sedangkan batas sama & negatif valid tersimpan',
+            sprintf('InvPos=%s, InvNeg=%s, InvRg=%s, InvUnit=%s, OkEq=%s, OkNeg=%s, BadSaved=%d', $jInvPos['status'] ?? '?', $jInvNeg['status'] ?? '?', $jInvRg['status'] ?? '?', $jInvUnit['status'] ?? '?', $jOkEq['status'] ?? '?', $jOkNeg['status'] ?? '?', $badSaved),
+            $ok15,
+            $t0
+        );
+
+        // TC-FMB-16: Regresi BUG-02 - Tolak upRevisi() dari Mode Arsip (cegah duplikasi) & Sukses Atomik dari Revisi Aktif
+        $t0       = microtime(true);
+        $rUpArc   = $this->httpRequest('POST', '/form-builder/up-revisi', ['revision_id' => $sbRev0Id]);
+        $jUpArc   = json_decode($rUpArc['body'], true);
+        $cntRev1  = $db->table('form_revisions')->where('process_code', 'tst9-p-fbtest')->where('revisi', '1')->countAllResults();
+        $rUpAct   = $this->httpRequest('POST', '/form-builder/up-revisi', ['revision_id' => $sbRev1Id]);
+        $jUpAct   = json_decode($rUpAct['body'], true);
+        $cntRev2  = $db->table('form_revisions')->where('process_code', 'tst9-p-fbtest')->where('revisi', '2')->countAllResults();
+        $ok16     = (($jUpArc['status'] ?? '') === 'error'
+            && $cntRev1 === 1
+            && ($jUpAct['status'] ?? '') === 'success'
+            && (string)($jUpAct['new_revisi'] ?? '') === '2'
+            && $cntRev2 === 1);
+        $this->record(
+            'TC-FMB-16',
+            'Form Builder',
+            'Thinker (Integrity / BUG-02)',
+            'Blokir `upRevisi()` dari Mode Arsip (Anti-Duplikasi Revisi) & Naik Revisi Atomik dari Revisi Aktif',
+            'POST `/form-builder/up-revisi` dengan `revision_id` Arsip (Rev 0) lalu Revisi Aktif (Rev 1)',
+            '`tst9-p-fbtest` Rev `0` (Arsip) vs Rev `1` (Aktif)',
+            'Dari Arsip ditolak (`status=error`, Rev 1 tetap 1 baris); dari Aktif sukses membentuk Rev 2 secara atomik',
+            sprintf('FromArchive=%s (Rev1Cnt=%d), FromActive=%s (Rev2Cnt=%d)', $jUpArc['status'] ?? '?', $cntRev1, $jUpAct['status'] ?? '?', $cntRev2),
+            $ok16,
+            $t0
+        );
+
+        // TC-FMB-17: Regresi BUG-03 - Anti Phantom Record Insert pada GET /form-builder/render-input & /form-builder/load
+        $t0 = microtime(true);
+        $db->table('form_revisions')->where('process_code', 'sqa-p-phantom99')->delete();
+        $rPhGet  = $this->httpRequest('GET', '/form-builder/render-input?process=sqa-p-phantom99&doc_type=production');
+        $rPhLoad = $this->httpRequest('POST', '/form-builder/load', ['process' => 'sqa-p-phantom99', 'doc_type' => 'production']);
+        $rPhHist = $this->httpRequest('GET', '/history/revisions?process=sqa-p-phantom99&type=production');
+        $phCnt   = $db->table('form_revisions')->where('process_code', 'sqa-p-phantom99')->countAllResults();
+        $rValidR = $this->httpRequest('GET', '/form-builder/render-input?process=sl56-p-ldsm&doc_type=production');
+        $jPhGet  = json_decode($rPhGet['body'], true);
+        $jValidR = json_decode($rValidR['body'], true);
+        $ok17    = ($rPhGet['code'] === 404
+            && ($jPhGet['status'] ?? '') === 'error'
+            && $rPhLoad['code'] === 404
+            && $rPhHist['code'] === 200
+            && $phCnt === 0
+            && $rValidR['code'] === 200
+            && ($jValidR['status'] ?? '') === 'success');
+        $this->record(
+            'TC-FMB-17',
+            'Form Builder',
+            'Thinker (Idempotency / BUG-03)',
+            'Pencegahan Phantom Record Insert pada `render-input`, `load`, & `history/revisions` untuk Proses Fiktif',
+            'GET `/form-builder/render-input?process=sqa-p-phantom99`, POST `/form-builder/load`, GET `/history/revisions`, & proses valid `sl56-p-ldsm`',
+            '`sqa-p-phantom99` (fiktif) vs `sl56-p-ldsm` (valid)',
+            'Proses fiktif -> HTTP 404 & 0 baris tersisip di `form_revisions`; proses valid -> HTTP 200 `success`',
+            sprintf('PhantomGet=HTTP %d, PhantomLoad=HTTP %d, DbRows=%d, ValidGet=HTTP %d', $rPhGet['code'], $rPhLoad['code'], $phCnt, $rValidR['code']),
+            $ok17,
             $t0
         );
 

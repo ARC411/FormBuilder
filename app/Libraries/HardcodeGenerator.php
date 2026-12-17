@@ -862,7 +862,17 @@ class HardcodeGenerator
         }
 
         if ($tipe === 'date') {
-            return '<input type="date" class="form-control text-center dyn-input-el" style="min-width: 130px; ' . $roStyle . '" id="' . $this->h($colDb) . '" name="' . $this->h($colDb) . '" value="<?= esc(' . $valExpr . ') ?>"' . $roAttr . $exclAttr . $reqAttr . '>';
+            $dCfg = \App\Libraries\DatePickerHelper::parseConfig($leaf['opsi_dropdown'] ?? null);
+            if (!empty($dCfg['is_default'])) {
+                return '<input type="date" class="form-control text-center dyn-input-el" style="min-width: 130px; ' . $roStyle . '" id="' . $this->h($colDb) . '" name="' . $this->h($colDb) . '" value="<?= esc(' . $valExpr . ') ?>"' . $roAttr . $exclAttr . $reqAttr . '>';
+            }
+            $cfgExport = var_export($dCfg, true);
+            return '<?= \App\Libraries\DatePickerHelper::renderOperatorInput('
+                . $this->phpStr($colDb) . ', (string)(' . $valExpr . '), ' . $cfgExport . ', '
+                . $this->phpStr(trim($roAttr)) . ', ' . $this->phpStr($roStyle) . ', '
+                . $this->phpStr(trim($exclAttr . $reqAttr)) . ', '
+                . ($isReadonly ? 'true' : 'false') . ', '
+                . ($isRequired ? 'true' : 'false') . ') ?>';
         }
 
         if ($tipe === 'textarea') {

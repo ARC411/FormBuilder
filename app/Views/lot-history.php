@@ -9,7 +9,7 @@
     <div class="card shadow mb-5">
 
       <div class="card-header py-3">
-        <h3 class="m-0 font-weight-bold">Lot Pending History</h5>
+        <h3 class="m-0 font-weight-bold">Lot Pending History</h3>
       </div>
       <!-- <div class="card-text">
       </div> -->
@@ -29,29 +29,7 @@
                 </tr>
             </thead>
               
-            <tbody>
-                <?php for($i = 0; $i < count($alldata); $i=$i+1) { ?>
-                    <tr>
-                        <td rowspan="1" ><?= $i+1; ?></td>
-                        <td rowspan="1" ><?= $alldata[$i]['created_at']; ?></td>
-                        <td rowspan="1" ><?= $alldata[$i]['device_name']; ?></td>
-                        <td rowspan="1" ><?= $alldata[$i]['lotno']; ?></td>
-                        <td rowspan="1" >
-                            <?=$alldata[$i]['name']; ?>
-                        </td>
-                        <td rowspan="1" >
-                            <?php 
-                            if($alldata[$i]['par045']=="Process Start"){
-                                echo '<a href="' . base_url('production/edit/' . $alldata[$i]['number']) . '">' . $alldata[$i]['par045'] . '</a>';
-                            }
-                            else{
-                                echo $alldata[$i]['par045'];
-                            }
-                            ?>
-                        </td>
-                    </tr>
-                <?php } ?>
-            </tbody>
+            <tbody></tbody>
           </table> 
         </div>
       </div>
@@ -68,10 +46,41 @@
   <script src="assets/js/dataTable.js"></script>
   <script src="assets/js/dataTables.bootstrap4.js"></script>
   <script type="text/javascript">
-    // Call the dataTables jQuery plugin
+    // Call the dataTables jQuery plugin (Server-Side Pagination)
     $(document).ready(function() {
+      function escHtml(v) {
+        return $('<div>').text(v == null ? '' : v).html();
+      }
+      var editBaseUrl = "<?= base_url('production/edit'); ?>/";
       new DataTable('#table-lot-history', {
-          responsive: true
+          processing: true,
+          serverSide: true,
+          responsive: true,
+          pageLength: 25,
+          ajax: "<?= base_url('home/datatable'); ?>",
+          order: [[1, 'desc']],
+          columns: [
+              {
+                  data: null,
+                  orderable: false,
+                  render: function(d, t, r, meta) {
+                      return meta.row + meta.settings._iDisplayStart + 1;
+                  }
+              },
+              { data: 'created_at', render: escHtml },
+              { data: 'device_name', render: escHtml },
+              { data: 'lotno', render: escHtml },
+              { data: 'name', render: escHtml },
+              {
+                  data: 'par045',
+                  render: function(d, t, r) {
+                      if (d === 'Process Start') {
+                          return '<a href="' + editBaseUrl + encodeURIComponent(r.number) + '">' + escHtml(d) + '</a>';
+                      }
+                      return escHtml(d);
+                  }
+              }
+          ]
       });
     });
     if($('#msgsuccess').html()!="Kosong"){

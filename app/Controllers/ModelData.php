@@ -180,7 +180,7 @@ class ModelData extends BaseController
         }
     }
 
-    // 4. POST Simpan Standar X, Y, Z, θ untuk Model Tertentu di Form Builder Foregoing
+    // 4. POST Simpan Standar Model untuk Model Tertentu di Form Builder (Production & Foregoing)
     public function saveStandards()
     {
         if (!$this->session->get('isadmin')) {
@@ -188,44 +188,104 @@ class ModelData extends BaseController
         }
 
         $modelId       = (int)$this->request->getPost('model_id');
+        $processCode   = strtolower(trim((string)$this->request->getPost('process_code')));
+        $modelName     = strtoupper(trim((string)$this->request->getPost('model_name')));
         $standardsJson = $this->request->getPost('standards_json');
-
-        $modelRow = $this->modelListModel->find($modelId);
-        if (!$modelRow) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'Data Model tidak ditemukan!']);
-        }
 
         $decoded = json_decode((string)$standardsJson, true);
         if (!is_array($decoded)) {
             return $this->response->setJSON(['status' => 'error', 'message' => 'Format standar tidak valid!']);
         }
 
-        $this->modelListModel->update($modelId, [
+        // Validasi integritas batas toleransi: Batas Min tidak boleh lebih besar dari Batas Max
+        foreach ($decoded as $posKey => $cfg) {
+            if (!is_array($cfg)) continue;
+            $isActive = !isset($cfg['active']) || (int)$cfg['active'] === 1;
+            if (!$isActive) continue;
+            $minVal = $cfg['min'] ?? null;
+            $maxVal = $cfg['max'] ?? null;
+            if ($minVal !== null && $minVal !== '' && $maxVal !== null && $maxVal !== '') {
+                if (is_numeric($minVal) && is_numeric($maxVal) && (float)$minVal > (float)$maxVal) {
+                    $lbl = trim((string)($cfg['label'] ?? $posKey));
+                    return $this->response->setJSON([
+                        'status'  => 'error',
+                        'message' => "Batas Min ({$minVal}) tidak boleh lebih besar dari Batas Max ({$maxVal}) pada parameter '{$lbl}'!"
+                    ]);
+                }
+            }
+        }
+
+        $modelRow = $modelId > 0 ? $this->modelListModel->find($modelId) : null;
+
+        // Jika model berasal dari proses lain (fallback lintas tipe, mis. fl18-f-fdb2 saat mengedit fl18-p-db2),
+        // jangan timpa standar proses asal; simpan sebagai entri tersendiri untuk process_code yang sedang aktif.
+        if ($modelRow && $processCode !== '') {
+            $rowProc = strtolower(trim((string)($modelRow['process_code'] ?? '')));
+            if ($rowProc !== $processCode) {
+                if ($modelName === '') {
+                    $modelName = strtoupper(trim((string)($modelRow['model_name'] ?? '')));
+                }
+                $modelRow = null;
+            }
+        }
+
+        // Jika belum ada di model_list (mis. model berasal dari riwayat transaksi dengan id=null),
+        // cari berdasarkan (process_code, model_name) atau auto-insert ke model_list.
+        if (!$modelRow && $processCode !== '' && $modelName !== '' && $modelName !== '-') {
+            $modelRow = $this->modelListModel->groupStart()
+                ->where('process_code', $processCode)
+                ->orWhere('process_code', strtoupper($processCode))
+                ->orWhere('LOWER(TRIM(process_code))', $processCode)
+                ->groupEnd()
+                ->where('model_name', $modelName)
+                ->first();
+
+            if (!$modelRow) {
+                $this->modelListModel->insert([
+                    'process_code'   => $processCode,
+                    'model_name'     => $modelName,
+                    'standards_json' => json_encode($decoded, JSON_UNESCAPED_UNICODE),
+                ]);
+                $newId = (int)$this->modelListModel->getInsertID();
+                $modelRow = $this->modelListModel->find($newId);
+            }
+        }
+
+        if (!$modelRow) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Data Model tidak ditemukan!']);
+        }
+
+        $savedId = (int)$modelRow['id'];
+        $this->modelListModel->update($savedId, [
             'standards_json' => json_encode($decoded, JSON_UNESCAPED_UNICODE)
         ]);
 
         // Ringkasan log
         $summaryParts = [];
         foreach ($decoded as $posKey => $cfg) {
+            if (!is_array($cfg)) continue;
+            $lbl = trim((string)($cfg['label'] ?? $posKey));
             if (!empty($cfg['active'])) {
                 $minTxt = ($cfg['min'] !== '' && $cfg['min'] !== null) ? $cfg['min'] : '-∞';
                 $maxTxt = ($cfg['max'] !== '' && $cfg['max'] !== null) ? $cfg['max'] : '∞';
-                $summaryParts[] = "{$posKey}: {$minTxt}~{$maxTxt}";
+                $summaryParts[] = "{$lbl}: {$minTxt}~{$maxTxt}";
             } else {
-                $summaryParts[] = "{$posKey}: OFF";
+                $summaryParts[] = "{$lbl}: OFF";
             }
         }
         $summaryStr = implode(', ', $summaryParts);
 
         $this->catatLogModel(
             'UPDATE STANDAR MODEL',
-            "Memperbarui standar Foregoing untuk Model '{$modelRow['model_name']}' ({$summaryStr})",
+            "Memperbarui standar Model '{$modelRow['model_name']}' ({$summaryStr})",
             $modelRow['process_code']
         );
 
         return $this->response->setJSON([
-            'status'  => 'success',
-            'message' => "Standar untuk Model {$modelRow['model_name']} berhasil disimpan!"
+            'status'     => 'success',
+            'id'         => $savedId,
+            'model_name' => $modelRow['model_name'],
+            'message'    => "Standar untuk Model {$modelRow['model_name']} berhasil disimpan!"
         ]);
     }
 

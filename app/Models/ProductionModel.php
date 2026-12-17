@@ -121,6 +121,65 @@ class ProductionModel extends Model
         return ['total' => $total, 'filtered' => $filtered, 'rows' => $rows];
     }
 
+    /**
+     * Data untuk DataTables server-side halaman Lot Pending History (/home).
+     */
+    public function getLotHistoryDatatable(
+        int $start = 0,
+        int $length = 25,
+        string $search = '',
+        int $orderCol = 1,
+        string $orderDir = 'desc',
+        string $device = '',
+        string $status = 'Process Start'
+    ): array {
+        $orderCols = [
+            1 => 'cs.created_at',
+            2 => 'd.name',
+            3 => 'cs.lotno',
+            4 => 'p.name',
+            5 => 'cs.par045',
+        ];
+        $sortExpr = $orderCols[$orderCol] ?? 'cs.created_at';
+        $sortDir  = strtolower($orderDir) === 'asc' ? 'ASC' : 'DESC';
+
+        $builder = $this->db->table('production AS cs')
+            ->join('proses AS p', 'cs.process = p.process_code', 'inner')
+            ->join('device AS d', 'p.device = d.code', 'inner')
+            ->where('cs.par001 <=', 1)
+            ->where('cs.par045', $status);
+
+        if ($device !== '') {
+            $builder->like('cs.device', $device);
+        }
+
+        $total = $builder->countAllResults(false);
+
+        if ($search !== '') {
+            $builder->groupStart()
+                ->like('cs.lotno', $search)
+                ->orLike('d.name', $search)
+                ->orLike('p.name', $search)
+                ->orLike('cs.process', $search)
+                ->orLike('cs.device', $search)
+                ->orLike('cs.created_at', $search)
+                ->orLike('cs.par045', $search)
+                ->groupEnd();
+        }
+
+        $filtered = $builder->countAllResults(false);
+
+        $rows = $builder
+            ->select('cs.number, cs.created_at, d.name AS device_name, cs.lotno, p.name AS name, cs.par045')
+            ->orderBy($sortExpr, $sortDir)
+            ->orderBy('cs.number', 'DESC')
+            ->limit($length, $start)
+            ->get()
+            ->getResultArray();
+
+        return ['total' => $total, 'filtered' => $filtered, 'rows' => $rows];
+    }
+
     public function getAll($dateStart = '1970-1-1', $dateEnd = '2070-1-1', $process = '', $model = '', $lotno = '', $machno = '')
     {
         $builder = $this->db->table('production')

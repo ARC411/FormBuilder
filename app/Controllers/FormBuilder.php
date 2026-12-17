@@ -68,19 +68,31 @@ class FormBuilder extends BaseController
 
         try {
             $db = \Config\Database::connect();
+            $schemaChanged = false;
             if ($db->tableExists('form_parameters')) {
                 if (!$db->fieldExists('is_required', 'form_parameters')) {
                     $db->query('ALTER TABLE `form_parameters` ADD COLUMN `is_required` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_readonly`');
+                    $schemaChanged = true;
                 }
                 if (!$db->fieldExists('shift_rule', 'form_parameters')) {
                     $db->query("ALTER TABLE `form_parameters` ADD COLUMN `shift_rule` VARCHAR(30) NOT NULL DEFAULT 'all' AFTER `is_required`");
+                    $schemaChanged = true;
                 }
                 if (!$db->fieldExists('matrix_config', 'form_parameters')) {
                     $db->query("ALTER TABLE `form_parameters` ADD COLUMN `matrix_config` LONGTEXT NULL DEFAULT NULL AFTER `shift_rule`");
+                    $schemaChanged = true;
                 }
             }
             if ($db->tableExists('form_revisions') && !$db->fieldExists('preset_config', 'form_revisions')) {
                 $db->query('ALTER TABLE `form_revisions` ADD COLUMN `preset_config` LONGTEXT NULL DEFAULT NULL AFTER `catatan_sop`');
+                $schemaChanged = true;
+            }
+            if ($db->tableExists('form_revisions') && !$db->fieldExists('model_std_targets', 'form_revisions')) {
+                $db->query('ALTER TABLE `form_revisions` ADD COLUMN `model_std_targets` LONGTEXT NULL DEFAULT NULL AFTER `preset_config`');
+                $schemaChanged = true;
+            }
+            if ($schemaChanged) {
+                $db->resetDataCache();
             }
         } catch (\Throwable $e) {
             log_message('error', 'FormBuilder ensureSchemaColumns error: ' . $e->getMessage());
@@ -226,6 +238,12 @@ class FormBuilder extends BaseController
 
         if (empty($revisionsList)) {
             $procRow = $this->processModel->where('process_code', $processCode)->first();
+            if (!$procRow) {
+                return $this->response->setStatusCode(404)->setJSON([
+                    'status'  => 'error',
+                    'message' => "Proses '{$processCode}' tidak terdaftar pada tabel master proses."
+                ]);
+            }
             $revCode = $procRow['revisi'] ?? '0';
             $this->formRevModel->protect(false)->insert([
                 'process_code'  => $processCode,
@@ -268,7 +286,7 @@ class FormBuilder extends BaseController
             $detectedKategori = $revision['kategori_form'];
         }
 
-        $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
 
         $isLegacyFlat = false;
         $hasAnyParent = false;
@@ -290,7 +308,7 @@ class FormBuilder extends BaseController
             $this->parseSingleProcess($processCode, $revisionId, $detectedKategori);
             $revision = $this->formRevModel->find($revisionId);
             $detectedKategori = $revision['kategori_form'] ?? $detectedKategori;
-            $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+            $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
 
             if ($forceReparse === 'true') {
                 $this->catatLog('RESYNC HTML', "Menarik ulang (reset) struktur form dari file HTML asli pada Revisi {$revision['revisi']}", $processCode);
@@ -362,7 +380,7 @@ class FormBuilder extends BaseController
         }
 
         // Ambil daftar seluruh parameter pada revisi ini untuk pemetaan table_index & deteksi matriks per tabel
-        $allExisting   = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $allExisting   = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $katForm       = strtolower(trim((string)($revRow['kategori_form'] ?? 'production')));
         $existingById  = [];
         $maxTblIdx     = 1;
@@ -526,11 +544,45 @@ class FormBuilder extends BaseController
         };
         $seedUsed($treeData);
 
+        $insertAfterId = (int)$this->request->getPost('insert_after_id');
+
         try {
             // Jalankan penyimpanan rekursif dengan memaksakan table_index tujuan ke seluruh cabang subtree
             $this->saveNodeRecursive($treeData, $revisionId, $rootParent, $keptIds, $gridRows, $hasSuffixMode, null, $targetTblIdx, $gridHeaderLabel);
         } catch (\RuntimeException $e) {
             return $this->response->setJSON(['status' => 'error', 'message' => $e->getMessage()]);
+        }
+
+        // Jika menambah kotak input sejajar tepat setelah sibling tertentu, rapikan urutan agar persis bersebelahan
+        if ($editingNodeId <= 0 && $insertAfterId > 0 && !empty($keptIds)) {
+            $newRootId = (int)$keptIds[0];
+            $sibQuery  = $this->formParamModel
+                ->where('revision_id', $revisionId)
+                ->where('table_index', $targetTblIdx);
+            if ($rootParent === null) {
+                $sibQuery->where('parent_id', null);
+            } else {
+                $sibQuery->where('parent_id', $rootParent);
+            }
+            $sibRows = $sibQuery->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
+            $orderedIds = [];
+            $inserted   = false;
+            foreach ($sibRows as $sr) {
+                if (!empty($sr['posisi_grid'])) continue;
+                $sid = (int)$sr['id'];
+                if ($sid === $newRootId) continue;
+                $orderedIds[] = $sid;
+                if ($sid === $insertAfterId) {
+                    $orderedIds[] = $newRootId;
+                    $inserted = true;
+                }
+            }
+            if (!$inserted) {
+                $orderedIds[] = $newRootId;
+            }
+            foreach ($orderedIds as $ordIdx => $oid) {
+                $this->formParamModel->protect(false)->update($oid, ['urutan' => $ordIdx + 1]);
+            }
         }
 
         // Hapus node yang dibuang oleh Admin saat di dalam modal (atau sel grid lama jika pindah ke tabel Mendatar)
@@ -654,7 +706,73 @@ class FormBuilder extends BaseController
             return null;
         };
 
-        $walk = function (array &$curr) use (&$walk, $checkCol, $hasGridRows): ?string {
+        $checkMinMax = function (array $item, string $displayName): ?string {
+            $tipe = strtolower(trim((string)($item['tipe_input'] ?? '')));
+            if ($tipe !== 'number') {
+                return null;
+            }
+            $hasMin = isset($item['batas_min']) && $item['batas_min'] !== '' && is_numeric($item['batas_min']);
+            $hasMax = isset($item['batas_max']) && $item['batas_max'] !== '' && is_numeric($item['batas_max']);
+            if ($hasMin && $hasMax && (float)$item['batas_min'] > (float)$item['batas_max']) {
+                return "Batas Minimum ({$item['batas_min']}) pada parameter '{$displayName}' tidak boleh lebih besar dari Batas Maksimum ({$item['batas_max']})!";
+            }
+
+            // Validasi rentang_ganda (JSON array objek [{min,max},...] atau CSV "min1,max1,min2,max2")
+            if (!empty($item['rentang_ganda'])) {
+                $rgRaw = $item['rentang_ganda'];
+                if (is_string($rgRaw)) {
+                    $rgTrim = trim($rgRaw);
+                    $rgDec  = (str_starts_with($rgTrim, '[') || str_starts_with($rgTrim, '{')) ? json_decode($rgTrim, true) : null;
+                    if (is_array($rgDec)) {
+                        foreach ($rgDec as $idxRg => $seg) {
+                            if (is_array($seg) && isset($seg['min'], $seg['max']) && $seg['min'] !== '' && $seg['max'] !== '' && is_numeric($seg['min']) && is_numeric($seg['max'])) {
+                                if ((float)$seg['min'] > (float)$seg['max']) {
+                                    $rNo = $idxRg + 1;
+                                    return "Rentang Ganda #{$rNo} pada parameter '{$displayName}' tidak valid: Minimum ({$seg['min']}) lebih besar dari Maksimum ({$seg['max']})!";
+                                }
+                            }
+                        }
+                    } else {
+                        $nums = array_values(array_filter(array_map('trim', explode(',', $rgTrim)), static fn($v) => $v !== ''));
+                        for ($k = 0; $k + 1 < count($nums); $k += 2) {
+                            if (is_numeric($nums[$k]) && is_numeric($nums[$k + 1]) && (float)$nums[$k] > (float)$nums[$k + 1]) {
+                                $rNo = (int)($k / 2) + 1;
+                                return "Rentang Ganda #{$rNo} pada parameter '{$displayName}' tidak valid: Minimum ({$nums[$k]}) lebih besar dari Maksimum ({$nums[$k + 1]})!";
+                            }
+                        }
+                    }
+                } elseif (is_array($rgRaw)) {
+                    foreach ($rgRaw as $idxRg => $seg) {
+                        if (is_array($seg) && isset($seg['min'], $seg['max']) && $seg['min'] !== '' && $seg['max'] !== '' && is_numeric($seg['min']) && is_numeric($seg['max'])) {
+                            if ((float)$seg['min'] > (float)$seg['max']) {
+                                $rNo = $idxRg + 1;
+                                return "Rentang Ganda #{$rNo} pada parameter '{$displayName}' tidak valid: Minimum ({$seg['min']}) lebih besar dari Maksimum ({$seg['max']})!";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Validasi satuan_opsi (tiap unit dengan min & max numerik)
+            if (!empty($item['satuan_opsi'])) {
+                $units = is_string($item['satuan_opsi']) ? json_decode($item['satuan_opsi'], true) : $item['satuan_opsi'];
+                if (is_array($units)) {
+                    foreach ($units as $u) {
+                        if (!is_array($u)) continue;
+                        $uHasMin = isset($u['min']) && $u['min'] !== '' && is_numeric($u['min']);
+                        $uHasMax = isset($u['max']) && $u['max'] !== '' && is_numeric($u['max']);
+                        if ($uHasMin && $uHasMax && (float)$u['min'] > (float)$u['max']) {
+                            $uName = trim((string)($u['unit'] ?? 'Satuan'));
+                            return "Batas Minimum ({$u['min']}) pada satuan '{$uName}' parameter '{$displayName}' tidak boleh lebih besar dari Batas Maksimum ({$u['max']})!";
+                        }
+                    }
+                }
+            }
+
+            return null;
+        };
+
+        $walk = function (array &$curr) use (&$walk, $checkCol, $checkMinMax, $hasGridRows): ?string {
             $children        = (!empty($curr['children']) && is_array($curr['children'])) ? $curr['children'] : [];
             $hasChildren     = count($children) > 0;
             $explicitRowMode = strtolower(trim((string)($curr['row_mode'] ?? '')));
@@ -663,6 +781,10 @@ class FormBuilder extends BaseController
 
             if ($isCustomMulti) {
                 $parentLabel = (string)($curr['nama_parameter'] ?? 'Parameter');
+                $tolErr = $checkMinMax($curr, $parentLabel);
+                if ($tolErr !== null) {
+                    return $tolErr;
+                }
                 foreach ($curr['multi_row_cells'] as &$mc) {
                     if (!is_array($mc)) continue;
                     $mcCol = (string)($mc['kolom_db'] ?? '');
@@ -672,18 +794,52 @@ class FormBuilder extends BaseController
                     if ($err !== null) {
                         return $err;
                     }
+                    $mcTolErr = $checkMinMax($mc, $parentLabel . ' [' . $mcLbl . ']');
+                    if ($mcTolErr !== null) {
+                        return $mcTolErr;
+                    }
                     $mc['kolom_db'] = $mcCol !== '' ? $mcCol : null;
                 }
                 unset($mc);
-            } elseif (!$hasChildren && ($curr['jenis_elemen'] ?? 'input') === 'input' && !$isLegacyGridCol) {
+            } elseif ($isLegacyGridCol) {
+                $tolErr = $checkMinMax($curr, (string)($curr['nama_parameter'] ?? 'Parameter'));
+                if ($tolErr !== null) {
+                    return $tolErr;
+                }
+            } elseif (!$hasChildren && ($curr['jenis_elemen'] ?? 'input') === 'input') {
+                $currLabel = (string)($curr['nama_parameter'] ?? 'Parameter');
+                $tolErr    = $checkMinMax($curr, $currLabel);
+                if ($tolErr !== null) {
+                    return $tolErr;
+                }
                 $rawCol = (string)($curr['kolom_db'] ?? '');
                 $nodeId = !empty($curr['id']) ? (int)$curr['id'] : 0;
-                $err    = $checkCol($rawCol, (string)($curr['nama_parameter'] ?? 'Parameter'), $nodeId);
+                $err    = $checkCol($rawCol, $currLabel, $nodeId);
                 if ($err !== null) {
                     return $err;
                 }
                 if ($rawCol !== '') {
                     $curr['kolom_db'] = $rawCol;
+                }
+            }
+
+            // Validasi batas toleransi sel Sub-Matriks jika ada
+            $subMatCfg = \App\Libraries\SubMatrixHelper::parseConfig($curr);
+            if ($subMatCfg !== null && !empty($subMatCfg['rows']) && is_array($subMatCfg['rows'])) {
+                $smTitle = (string)($curr['nama_parameter'] ?? 'Sub-Matriks');
+                foreach ($subMatCfg['rows'] as $smRow) {
+                    $rLbl = trim((string)($smRow['label'] ?? 'Baris'));
+                    foreach (($smRow['cells'] ?? []) as $smCell) {
+                        if (!is_array($smCell)) continue;
+                        $smTolErr = $checkMinMax([
+                            'tipe_input' => $smCell['tipe_input'] ?? ($smCell['type'] ?? ''),
+                            'batas_min'  => $smCell['batas_min'] ?? ($smCell['min'] ?? null),
+                            'batas_max'  => $smCell['batas_max'] ?? ($smCell['max'] ?? null),
+                        ], "{$smTitle} [{$rLbl}]");
+                        if ($smTolErr !== null) {
+                            return $smTolErr;
+                        }
+                    }
                 }
             }
 
@@ -801,7 +957,7 @@ class FormBuilder extends BaseController
                     $rumusOtomatis = json_encode($node['rumus_otomatis'], JSON_UNESCAPED_UNICODE);
                     $isReadonly = 1; // Kolom rumus otomatis wajib Read-Only
                 }
-            } elseif ($tipeInput === 'dropdown_custom') {
+            } elseif ($tipeInput === 'dropdown_custom' || $tipeInput === 'date') {
                 if (!empty($node['opsi_dropdown'])) {
                     $opsiDropdown = is_array($node['opsi_dropdown']) ? json_encode($node['opsi_dropdown'], JSON_UNESCAPED_UNICODE) : trim($node['opsi_dropdown']);
                 }
@@ -811,12 +967,6 @@ class FormBuilder extends BaseController
             }
 
             $isRequired = (!$isReadonly && !empty($node['is_required'])) ? 1 : 0;
-        }
-
-        $urutan = !empty($node['urutan']) ? (int)$node['urutan'] : 0;
-        if ($urutan <= 0) {
-            $last = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'DESC')->first();
-            $urutan = $last ? ((int)$last['urutan'] + 1) : 1;
         }
 
         if ($forcedTableIndex !== null && $forcedTableIndex > 0) {
@@ -829,6 +979,38 @@ class FormBuilder extends BaseController
                     $tableIndex = (int)$parentRow['table_index'];
                 }
             }
+        }
+
+        $urutan = !empty($node['urutan']) ? (int)$node['urutan'] : 0;
+        if (!$nodeId) {
+            $sibQuery = $this->formParamModel->where('revision_id', $revisionId);
+            if ($parentId !== null && $parentId !== '') {
+                $sibQuery->where('parent_id', (int)$parentId);
+            } else {
+                $sibQuery->where('parent_id IS NULL', null, false)
+                    ->where('table_index', $tableIndex);
+            }
+            $existingSibs = $sibQuery->findAll();
+            $maxSibUrutan = 0;
+            $usedSibUrutan = [];
+            foreach ($existingSibs as $es) {
+                if (!empty($es['posisi_grid'])) {
+                    continue;
+                }
+                $uVal = (int)($es['urutan'] ?? 0);
+                if ($uVal > $maxSibUrutan) {
+                    $maxSibUrutan = $uVal;
+                }
+                if ($uVal > 0) {
+                    $usedSibUrutan[$uVal] = true;
+                }
+            }
+            if ($urutan <= 0 || isset($usedSibUrutan[$urutan])) {
+                $urutan = $maxSibUrutan + 1;
+            }
+        } elseif ($urutan <= 0) {
+            $last = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'DESC')->first();
+            $urutan = $last ? ((int)$last['urutan'] + 1) : 1;
         }
 
         $shiftRule = strtolower(trim((string)($node['shift_rule'] ?? 'all')));
@@ -1096,6 +1278,7 @@ class FormBuilder extends BaseController
             ->where('revision_id', $revisionId)
             ->where('parent_id', $headerLeafId)
             ->orderBy('urutan', 'ASC')
+            ->orderBy('id', 'ASC')
             ->findAll();
 
         $existingById = [];
@@ -1130,7 +1313,7 @@ class FormBuilder extends BaseController
                 $rumusOtomatis = json_encode($colConfig['rumus_otomatis'], JSON_UNESCAPED_UNICODE);
                 $isReadonly = 1;
             }
-        } elseif ($tipeInput === 'dropdown_custom') {
+        } elseif ($tipeInput === 'dropdown_custom' || $tipeInput === 'date') {
             if (!empty($colConfig['opsi_dropdown'])) {
                 $opsiDropdown = is_array($colConfig['opsi_dropdown'])
                     ? json_encode($colConfig['opsi_dropdown'], JSON_UNESCAPED_UNICODE)
@@ -1209,6 +1392,7 @@ class FormBuilder extends BaseController
             ->where('revision_id', $revisionId)
             ->where('parent_id', $headerLeafId)
             ->orderBy('urutan', 'ASC')
+            ->orderBy('id', 'ASC')
             ->findAll();
 
         $parentHeaderRow = $this->formParamModel->find($headerLeafId);
@@ -1237,6 +1421,12 @@ class FormBuilder extends BaseController
             ? json_encode($colConfig['satuan_opsi'], JSON_UNESCAPED_UNICODE) : null;
         $rumusOtomatis = (!empty($colConfig['rumus_otomatis']) && is_array($colConfig['rumus_otomatis']) && !empty($colConfig['rumus_otomatis']['type']))
             ? json_encode($colConfig['rumus_otomatis'], JSON_UNESCAPED_UNICODE) : null;
+        $opsiDropdown = null;
+        if (($tipeInput === 'dropdown_custom' || $tipeInput === 'date') && !empty($colConfig['opsi_dropdown'])) {
+            $opsiDropdown = is_array($colConfig['opsi_dropdown'])
+                ? json_encode($colConfig['opsi_dropdown'], JSON_UNESCAPED_UNICODE)
+                : trim((string)$colConfig['opsi_dropdown']);
+        }
         if ($rumusOtomatis !== null) {
             $isReadonly = 1;
         }
@@ -1252,6 +1442,7 @@ class FormBuilder extends BaseController
                     'batas_min'      => $batasMin,
                     'batas_max'      => $batasMax,
                     'satuan_opsi'    => $satuanOpsi,
+                    'opsi_dropdown'  => $opsiDropdown,
                     'is_readonly'    => $isReadonly,
                     'is_required'    => $isRequired,
                     'rumus_otomatis' => $rumusOtomatis,
@@ -1274,6 +1465,7 @@ class FormBuilder extends BaseController
                     'batas_min'      => $batasMin,
                     'batas_max'      => $batasMax,
                     'satuan_opsi'    => $satuanOpsi,
+                    'opsi_dropdown'  => $opsiDropdown,
                     'is_readonly'    => $isReadonly,
                     'is_required'    => $isRequired,
                     'rumus_otomatis' => $rumusOtomatis,
@@ -1379,6 +1571,115 @@ class FormBuilder extends BaseController
     }
 
     /**
+     * Simpan Konfigurasi Target Parameter untuk Standar Model (Mode Otomatis vs Pilih Target Sendiri)
+     */
+    public function saveModelStdTargets()
+    {
+        $revisionId = (int)$this->request->getPost('revision_id');
+        $rawConfig  = (string)$this->request->getPost('model_std_targets');
+
+        if (!$revisionId) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Revision ID tidak valid!']);
+        }
+
+        $revRow = $this->formRevModel->find($revisionId);
+        if (!$revRow) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Dokumen revisi tidak ditemukan!']);
+        }
+
+        $saveJson   = null;
+        $normalized = null;
+
+        if (trim($rawConfig) !== '') {
+            $decoded = json_decode($rawConfig, true);
+            if (!is_array($decoded)) {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Format JSON Target Standar Model tidak valid!']);
+            }
+
+            $mode = strtolower(trim((string)($decoded['mode'] ?? 'auto')));
+            if ($mode === 'custom') {
+                $rawTargets = is_array($decoded['targets'] ?? null) ? $decoded['targets'] : [];
+                $cleanTargets = [];
+                $seenKeys = [];
+
+                foreach ($rawTargets as $t) {
+                    if (!is_array($t)) continue;
+                    $tType = strtolower(trim((string)($t['type'] ?? '')));
+                    if (!in_array($tType, ['group', 'column', 'grid_row'], true)) continue;
+
+                    $key   = trim((string)($t['key'] ?? ''));
+                    $label = trim((string)($t['label'] ?? ''));
+                    if ($key === '' || $label === '' || isset($seenKeys[$key])) continue;
+                    $seenKeys[$key] = true;
+
+                    $item = [
+                        'key'   => $key,
+                        'type'  => $tType,
+                        'label' => $label,
+                    ];
+
+                    if ($tType === 'group') {
+                        $item['group_name'] = trim((string)($t['group_name'] ?? $label));
+                        $cols = [];
+                        if (!empty($t['cols']) && is_array($t['cols'])) {
+                            foreach ($t['cols'] as $c) {
+                                $cLow = strtolower(trim((string)$c));
+                                if ($cLow !== '' && !in_array($cLow, $cols, true)) {
+                                    $cols[] = $cLow;
+                                }
+                            }
+                        }
+                        $item['cols'] = $cols;
+                    } elseif ($tType === 'column') {
+                        $col = strtolower(trim((string)($t['col'] ?? '')));
+                        if ($col === '') continue;
+                        $item['col'] = $col;
+                    } elseif ($tType === 'grid_row') {
+                        $gPos = trim((string)($t['grid_pos'] ?? $label));
+                        if ($gPos === '') continue;
+                        $item['grid_pos'] = $gPos;
+                    }
+
+                    $cleanTargets[] = $item;
+                }
+
+                if (empty($cleanTargets)) {
+                    return $this->response->setJSON([
+                        'status'  => 'error',
+                        'message' => 'Pilih minimal 1 target parameter jika menggunakan Mode Pilih Target Sendiri!'
+                    ]);
+                }
+
+                $normalized = [
+                    'mode'    => 'custom',
+                    'targets' => $cleanTargets,
+                ];
+                $saveJson = json_encode($normalized, JSON_UNESCAPED_UNICODE);
+            }
+        }
+
+        $this->formRevModel->protect(false)->update($revisionId, [
+            'model_std_targets' => $saveJson,
+        ]);
+
+        $targetSummary = $normalized
+            ? ('Custom (' . count($normalized['targets']) . ' target: ' . implode(', ', array_column($normalized['targets'], 'label')) . ')')
+            : 'Otomatis (Default)';
+
+        $this->catatLog(
+            'UPDATE TARGET STANDAR MODEL',
+            'Memperbarui target Standar Model pada Revisi ' . ($revRow['revisi'] ?? '-') . ' menjadi ' . $targetSummary,
+            $revRow['process_code'] ?? ''
+        );
+
+        return $this->response->setJSON([
+            'status'            => 'success',
+            'model_std_targets' => $normalized,
+            'message'           => 'Target parameter untuk Standar Model berhasil disimpan!',
+        ]);
+    }
+
+    /**
      * Simpan Konfigurasi Template & Kolom Sistem Output History (Web, Excel, PDF)
      */
     public function saveHistoryConfig()
@@ -1415,8 +1716,8 @@ class FormBuilder extends BaseController
         $katForm    = (string)($revRow['kategori_form'] ?? '');
         $normalized = \App\Libraries\StartupHistoryConfig::normalize($decoded, $katForm);
         $mode       = $normalized['template_mode'] ?? 'default';
-        $hasStacked = !empty($normalized['stacked_tables']);
-        $saveJson   = ($mode === 'default' && !$hasStacked) ? null : json_encode($normalized, JSON_UNESCAPED_UNICODE);
+        $hasCustom  = \App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($normalized);
+        $saveJson   = !$hasCustom ? null : json_encode($normalized, JSON_UNESCAPED_UNICODE);
 
         $this->formRevModel->protect(false)->update($revisionId, [
             'history_config' => $saveJson,
@@ -1635,8 +1936,7 @@ class FormBuilder extends BaseController
                 if (empty($hcCur['stacked_tables'])) {
                     unset($hcCur['stacked_tables']);
                 }
-                $hcMode = $hcCur['template_mode'] ?? 'default';
-                $hcNew  = ($hcMode === 'default' && empty($hcCur['stacked_tables']))
+                $hcNew  = !\App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($hcCur)
                     ? null
                     : json_encode($hcCur, JSON_UNESCAPED_UNICODE);
                 $this->formRevModel->protect(false)->update($revisionId, ['history_config' => $hcNew]);
@@ -2249,8 +2549,7 @@ class FormBuilder extends BaseController
                 if (empty($hcArr['stacked_tables'])) {
                     unset($hcArr['stacked_tables']);
                 }
-                $hcMode = $hcArr['template_mode'] ?? 'default';
-                $updatePayload['history_config'] = ($hcMode === 'default' && empty($hcArr['stacked_tables']))
+                $updatePayload['history_config'] = !\App\Libraries\StartupHistoryConfig::hasAnyNonDefaultConfig($hcArr)
                     ? null
                     : json_encode($hcArr, JSON_UNESCAPED_UNICODE);
             }
@@ -2840,7 +3139,7 @@ class FormBuilder extends BaseController
         }
 
         $procCode  = (string)($revRow['process_code'] ?? '');
-        $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $treeParams = $this->buildTree($rawParams);
         $procInfo   = $this->processModel->where('process_code', $procCode)->first();
 
@@ -2890,7 +3189,7 @@ class FormBuilder extends BaseController
         $revNum   = str_pad((string)($revRow['revisi'] ?? '0'), 2, '0', STR_PAD_LEFT);
         $filename = "parameters_{$procCode}_rev{$revNum}.csv";
 
-        $params = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $params = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
 
         $idToUrutan = [];
         foreach ($params as $p) {
@@ -3497,7 +3796,7 @@ class FormBuilder extends BaseController
         }
 
         // MODE ADD: Tambah baris baru (misal menyelipkan baris 'Y') ke seluruh kolom matriks
-        $allParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $allParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $gridColumns = []; // parent_id => array of grid cells
         $gridRowNames = [];
 
@@ -3602,7 +3901,7 @@ class FormBuilder extends BaseController
             ->delete();
 
         // Rapikan kembali suffix a, b, c setelah baris dihapus
-        $remaining = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $remaining = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $rowOrder = [];
         foreach ($remaining as $r) {
             if (!empty($r['posisi_grid']) && !in_array($r['posisi_grid'], $rowOrder)) {
@@ -3625,7 +3924,7 @@ class FormBuilder extends BaseController
         $rowLabel   = trim((string)$this->request->getPost('row_label'));
         $direction  = $this->request->getPost('direction'); // 'up' atau 'down'
 
-        $allParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $allParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $rowOrder = [];
         foreach ($allParams as $p) {
             if (!empty($p['posisi_grid']) && !in_array($p['posisi_grid'], $rowOrder)) {
@@ -3653,7 +3952,7 @@ class FormBuilder extends BaseController
 
     private function reorderMatrixRowsInternal(int $revisionId, array $newRowOrder)
     {
-        $allParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $allParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $gridColumns = [];
         foreach ($allParams as $p) {
             if (!empty($p['posisi_grid']) && !empty($p['parent_id'])) {
@@ -3697,14 +3996,42 @@ class FormBuilder extends BaseController
 
         $procCode      = $oldRevision['process_code'];
         $oldRevisiCode = (string)$oldRevision['revisi'];
+
+        // Validasi 1: Hanya boleh menaikkan revisi dari Revisi Aktif Terbaru (bukan dari Mode Arsip)
+        $latestRev = $this->formRevModel
+            ->where('process_code', $procCode)
+            ->orderBy('id', 'DESC')
+            ->first();
+
+        if (!$latestRev || (int)$latestRev['id'] !== (int)$oldRevision['id']) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Kenaikan revisi hanya diizinkan dari Revisi Aktif Terbaru (bukan dari Mode Arsip)!'
+            ]);
+        }
+
         $newRevisiCode = is_numeric($oldRevisiCode) ? ((int)$oldRevisiCode + 1) : ($oldRevisiCode . '_new');
 
-        $db = \Config\Database::connect();
+        // Validasi 2: Pastikan nomor revisi target belum pernah terdaftar untuk proses ini
+        $dupCheck = $this->formRevModel
+            ->where('process_code', $procCode)
+            ->where('revisi', (string)$newRevisiCode)
+            ->first();
+        if ($dupCheck) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => "Nomor Revisi {$newRevisiCode} sudah terdaftar untuk proses {$procCode}!"
+            ]);
+        }
 
-        // 1. KUNCI DATA LAMA: Semua transaksi pada proses ini yang kolom revisinya masih kosong/NULL
-        // langsung diberi stempel revisi lama ($oldRevisiCode) agar TIDAK BOCOR ke revisi baru!
-        foreach (['startup', 'production', 'foregoing'] as $tbl) {
-            try {
+        $db = \Config\Database::connect();
+        $newRevisionId = 0;
+
+        $db->transBegin();
+        try {
+            // 1. KUNCI DATA LAMA: Semua transaksi pada proses ini yang kolom revisinya masih kosong/NULL
+            // langsung diberi stempel revisi lama ($oldRevisiCode) agar TIDAK BOCOR ke revisi baru!
+            foreach (['startup', 'production', 'foregoing'] as $tbl) {
                 if ($db->tableExists($tbl) && $db->fieldExists('revisi', $tbl)) {
                     $db->table($tbl)
                         ->where('process', $procCode)
@@ -3715,13 +4042,9 @@ class FormBuilder extends BaseController
                         ->groupEnd()
                         ->update(['revisi' => $oldRevisiCode]);
                 }
-            } catch (\Throwable $e) {
-                log_message('error', "Gagal mengunci revisi lama pada {$tbl}: " . $e->getMessage());
             }
-        }
 
-        // 2. SINKRONKAN TABEL MASTER PROSES: Update kolom revisi (dan docno jika memiliki segmen revisi)
-        try {
+            // 2. SINKRONKAN TABEL MASTER PROSES: Update kolom revisi (dan docno jika memiliki segmen revisi)
             $procMaster = $db->table('proses')->where('process_code', $procCode)->get()->getRowArray();
             if ($procMaster) {
                 $updateProses = ['revisi' => (string)$newRevisiCode];
@@ -3734,44 +4057,61 @@ class FormBuilder extends BaseController
                 }
                 $db->table('proses')->where('process_code', $procCode)->update($updateProses);
             }
-        } catch (\Throwable $e) {
-            log_message('error', 'Gagal update revisi di tabel proses: ' . $e->getMessage());
-        }
 
-        // 3. Buat Revisi Baru di form_revisions (salin juga layout_mode, catatan_sop, preset_config, & history_config dari revisi lama!)
-        $this->formRevModel->protect(false)->insert([
-            'process_code'   => $procCode,
-            'revisi'         => (string)$newRevisiCode,
-            'kategori_form'  => $oldRevision['kategori_form'] ?? 'production',
-            'layout_mode'    => $oldRevision['layout_mode'] ?? 'standard',
-            'catatan_sop'    => $oldRevision['catatan_sop'] ?? null,
-            'preset_config'  => $oldRevision['preset_config'] ?? null,
-            'history_config' => $oldRevision['history_config'] ?? null,
-            'created_at'     => date('Y-m-d H:i:s')
-        ]);
-        $newRevisionId = (int)$this->formRevModel->getInsertID();
-
-        // 4. Gandakan struktur parameter ke revisi baru
-        $oldParameters = $this->formParamModel->where('revision_id', $oldRevisionId)->orderBy('urutan', 'ASC')->findAll();
-        $tree = $this->buildTree($oldParameters);
-
-        $duplicateRecursive = function (array $nodes, $newParentId = null) use (&$duplicateRecursive, $newRevisionId) {
-            foreach ($nodes as $node) {
-                $children = $node['children'] ?? [];
-                unset($node['id'], $node['children']);
-                $node['revision_id'] = $newRevisionId;
-                $node['parent_id']   = $newParentId;
-
-                $this->formParamModel->protect(false)->insert($node);
-                $insertedId = $this->formParamModel->getInsertID();
-
-                if (!empty($children)) {
-                    $duplicateRecursive($children, $insertedId);
-                }
+            // 3. Buat Revisi Baru di form_revisions (salin juga layout_mode, catatan_sop, preset_config, model_std_targets, & history_config dari revisi lama!)
+            $this->formRevModel->protect(false)->insert([
+                'process_code'      => $procCode,
+                'revisi'            => (string)$newRevisiCode,
+                'kategori_form'     => $oldRevision['kategori_form'] ?? 'production',
+                'layout_mode'       => $oldRevision['layout_mode'] ?? 'standard',
+                'catatan_sop'       => $oldRevision['catatan_sop'] ?? null,
+                'preset_config'     => $oldRevision['preset_config'] ?? null,
+                'model_std_targets' => $oldRevision['model_std_targets'] ?? null,
+                'history_config'    => $oldRevision['history_config'] ?? null,
+                'created_at'        => date('Y-m-d H:i:s')
+            ]);
+            $newRevisionId = (int)$this->formRevModel->getInsertID();
+            if ($newRevisionId <= 0) {
+                throw new \RuntimeException('Gagal membuat record revisi baru di form_revisions.');
             }
-        };
 
-        $duplicateRecursive($tree, null);
+            // 4. Gandakan struktur parameter ke revisi baru
+            $oldParameters = $this->formParamModel->where('revision_id', $oldRevisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
+            $tree = $this->buildTree($oldParameters);
+
+            $duplicateRecursive = function (array $nodes, $newParentId = null) use (&$duplicateRecursive, $newRevisionId) {
+                foreach ($nodes as $node) {
+                    $children = $node['children'] ?? [];
+                    unset($node['id'], $node['children']);
+                    $node['revision_id'] = $newRevisionId;
+                    $node['parent_id']   = $newParentId;
+
+                    $okIns = $this->formParamModel->protect(false)->insert($node);
+                    $insertedId = (int)$this->formParamModel->getInsertID();
+                    if ($okIns === false || $insertedId <= 0) {
+                        throw new \RuntimeException('Gagal menggandakan parameter ke revisi baru.');
+                    }
+
+                    if (!empty($children)) {
+                        $duplicateRecursive($children, $insertedId);
+                    }
+                }
+            };
+
+            $duplicateRecursive($tree, null);
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Transaksi naik revisi gagal.');
+            }
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'upRevisi rollback: ' . $e->getMessage());
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Gagal menaikkan revisi (seluruh perubahan dibatalkan agar data tetap konsisten).'
+            ]);
+        }
 
         $this->catatLog(
             'NAIK REVISI',
@@ -3811,6 +4151,8 @@ class FormBuilder extends BaseController
         $revisionId = (int)$target['revision_id'];
         $parentId   = !empty($target['parent_id']) ? (int)$target['parent_id'] : null;
         $tableIndex = !empty($target['table_index']) ? (int)$target['table_index'] : 1;
+        $revRow     = $this->formRevModel->find($revisionId);
+        $isVertStartup = (strtolower(trim((string)($revRow['kategori_form'] ?? ''))) === 'startup');
 
         $allParams = $this->formParamModel
             ->where('revision_id', $revisionId)
@@ -3826,6 +4168,10 @@ class FormBuilder extends BaseController
             $pParent = !empty($p['parent_id']) ? (int)$p['parent_id'] : null;
             if ($parentId !== null) {
                 if ($pParent === $parentId) {
+                    $siblings[] = $p;
+                }
+            } elseif ($isVertStartup) {
+                if ($pParent === null) {
                     $siblings[] = $p;
                 }
             } else {
@@ -3864,7 +4210,6 @@ class FormBuilder extends BaseController
             ]);
         }
 
-        $revRow = $this->formRevModel->find($revisionId);
         $arahLbl = $isBackward ? 'maju/kiri/atas' : 'mundur/kanan/bawah';
         $this->catatLog(
             'GESER PARAMETER',
@@ -3895,7 +4240,7 @@ class FormBuilder extends BaseController
 
         $processCode  = (string)($revision['process_code'] ?? 'preview');
         $kategoriForm = (string)($revision['kategori_form'] ?: 'production');
-        $rawParams    = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $rawParams    = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $treeParams   = $this->buildTree($rawParams);
 
         $maxTableDepth = 0;
@@ -3908,6 +4253,15 @@ class FormBuilder extends BaseController
 
         $procInfo    = $this->processModel->where('process_code', $processCode)->first();
         $processName = $procInfo['name'] ?? strtoupper($processCode);
+        $devCode     = trim((string)($procInfo['device'] ?? (explode('-', $processCode)[0] ?? '')));
+        $namaProduk  = strtoupper($devCode);
+        if ($devCode !== '') {
+            $devRow = \Config\Database::connect()->table('device')->where('code', $devCode)->get()->getRowArray();
+            if (!empty($devRow['name'])) {
+                $namaProduk = (string)$devRow['name'];
+            }
+        }
+        $noDok = trim((string)($procInfo['docno'] ?? '-'));
 
         // 1. Render HTML Form Input Operator (gunakan ID unik _preview agar JS validasi aktif tanpa bentrok DOM)
         $inputHtml = view('form_input_dynamic', [
@@ -3939,8 +4293,12 @@ class FormBuilder extends BaseController
             'treeParams'       => $treeParams,
             'alldata'          => $sampleRows,
             'is_export'        => false,
+            'is_preview'       => true,
             'show_finish_cols' => false,
             'machNo'           => 'MC-01',
+            'namaProduk'       => $namaProduk,
+            'noDok'            => $noDok,
+            'prosesInfo'       => $procInfo ?: [],
             'dateStart'        => date('Y-m-01'),
             'dateEnd'          => date('Y-m-t'),
         ]);
@@ -4019,7 +4377,10 @@ class FormBuilder extends BaseController
             }
             if ($tipe === 'auto_judgment') return '✔';
             if ($tipe === 'time') return $idx === 0 ? '08:15' : '13:30';
-            if ($tipe === 'date') return date('Y-m-d');
+            if ($tipe === 'date') {
+                $dCfg = \App\Libraries\DatePickerHelper::parseConfig($p['opsi_dropdown'] ?? null);
+                return \App\Libraries\DatePickerHelper::sampleValue($dCfg);
+            }
             if ($tipe === 'textarea') return 'Kondisi mesin normal (Simulasi Preview)';
             if ($tipe === 'number') {
                 $min      = ($p['batas_min'] !== null && $p['batas_min'] !== '') ? (float)$p['batas_min'] : null;
@@ -4286,10 +4647,10 @@ class FormBuilder extends BaseController
             return $this->response->setJSON(['status' => 'error', 'message' => 'Tidak dapat menyalin dari revisi yang sama persis!']);
         }
 
-        $sourceParams = $this->formParamModel->where('revision_id', $sourceRev['id'])->orderBy('urutan', 'ASC')->findAll();
+        $sourceParams = $this->formParamModel->where('revision_id', $sourceRev['id'])->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         if (empty($sourceParams)) {
             $this->parseSingleProcess($sourceRev['process_code'], $sourceRev['id'], $sourceRev['kategori_form'] ?? 'production');
-            $sourceParams = $this->formParamModel->where('revision_id', $sourceRev['id'])->orderBy('urutan', 'ASC')->findAll();
+            $sourceParams = $this->formParamModel->where('revision_id', $sourceRev['id'])->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         }
 
         if (empty($sourceParams)) {
@@ -4302,10 +4663,11 @@ class FormBuilder extends BaseController
         // Hapus parameter lama pada revisi tujuan, lalu salin metadata & pohon parameter dari sumber
         $this->formParamModel->where('revision_id', $targetRevisionId)->delete();
         $this->formRevModel->protect(false)->update($targetRevisionId, [
-            'layout_mode'    => $sourceRev['layout_mode'] ?? 'standard',
-            'catatan_sop'    => $sourceRev['catatan_sop'] ?? null,
-            'preset_config'  => $sourceRev['preset_config'] ?? null,
-            'history_config' => $sourceRev['history_config'] ?? null,
+            'layout_mode'       => $sourceRev['layout_mode'] ?? 'standard',
+            'catatan_sop'       => $sourceRev['catatan_sop'] ?? null,
+            'preset_config'     => $sourceRev['preset_config'] ?? null,
+            'model_std_targets' => $sourceRev['model_std_targets'] ?? null,
+            'history_config'    => $sourceRev['history_config'] ?? null,
         ]);
 
         $this->allocatedParNums = [];
@@ -4395,16 +4757,17 @@ class FormBuilder extends BaseController
         }
 
         $latestRevId  = (int)$latestRev['id'];
-        $sourceParams = $this->formParamModel->where('revision_id', $sourceRevisionId)->orderBy('urutan', 'ASC')->findAll();
+        $sourceParams = $this->formParamModel->where('revision_id', $sourceRevisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         $tree         = $this->buildTree($sourceParams);
 
         $this->formParamModel->where('revision_id', $latestRevId)->delete();
         $this->formRevModel->protect(false)->update($latestRevId, [
-            'kategori_form'  => $sourceRev['kategori_form'] ?? $latestRev['kategori_form'],
-            'layout_mode'    => $sourceRev['layout_mode'] ?? 'standard',
-            'catatan_sop'    => $sourceRev['catatan_sop'] ?? null,
-            'preset_config'  => $sourceRev['preset_config'] ?? null,
-            'history_config' => $sourceRev['history_config'] ?? null,
+            'kategori_form'     => $sourceRev['kategori_form'] ?? $latestRev['kategori_form'],
+            'layout_mode'       => $sourceRev['layout_mode'] ?? 'standard',
+            'catatan_sop'       => $sourceRev['catatan_sop'] ?? null,
+            'preset_config'     => $sourceRev['preset_config'] ?? null,
+            'model_std_targets' => $sourceRev['model_std_targets'] ?? null,
+            'history_config'    => $sourceRev['history_config'] ?? null,
         ]);
 
         $restoredCount = 0;
@@ -4450,6 +4813,9 @@ class FormBuilder extends BaseController
         }
 
         $res = $this->buildOperatorFormPayload($processCode, $selectedType, null, null, null);
+        if (($res['status'] ?? '') === 'error' && (int)($res['http'] ?? 200) === 404) {
+            return $this->response->setStatusCode(404)->setJSON($res);
+        }
         return $this->response->setJSON($res);
     }
 
@@ -4488,6 +4854,13 @@ class FormBuilder extends BaseController
 
         if (!$revision) {
             $procRow = $this->processModel->where('process_code', $processCode)->first();
+            if (!$procRow) {
+                return [
+                    'status'  => 'error',
+                    'http'    => 404,
+                    'message' => "Proses '{$processCode}' tidak terdaftar pada tabel master proses."
+                ];
+            }
             $revCode = $procRow['revisi'] ?? '0';
             $this->formRevModel->protect(false)->insert([
                 'process_code'  => $processCode,
@@ -4501,11 +4874,11 @@ class FormBuilder extends BaseController
             $revisionId = $revision['id'];
         }
 
-        $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+        $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         if (empty($rawParams)) {
             $this->parseSingleProcess($processCode, $revisionId, $detectedKategori);
             $revision  = $this->formRevModel->find($revisionId);
-            $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->findAll();
+            $rawParams = $this->formParamModel->where('revision_id', $revisionId)->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         }
 
         $treeParams    = $this->buildTree($rawParams);
@@ -4517,15 +4890,45 @@ class FormBuilder extends BaseController
 
         $procInfo = $this->processModel->where('process_code', $processCode)->first();
 
+        // Jika membuka dokumen edit (Production / Foregoing) yang sudah memiliki Model Name,
+        // muat Standar Model-nya secara read-only agar langsung aktif saat halaman edit terbuka.
+        $initialModelName      = '';
+        $initialModelStandards = null;
+        $rawEditModel = (is_array($alldata) && !empty($alldata[0]['model'])) ? strtoupper(trim((string)$alldata[0]['model'])) : '';
+        if ($rawEditModel !== '' && $rawEditModel !== '-') {
+            $initialModelName = $rawEditModel;
+            try {
+                $modelListModel = new \App\Models\ModelListModel();
+                $procLow = strtolower(trim($processCode));
+                $mRow = $modelListModel->groupStart()
+                    ->where('process_code', $procLow)
+                    ->orWhere('process_code', strtoupper($procLow))
+                    ->orWhere('LOWER(TRIM(process_code))', $procLow)
+                    ->groupEnd()
+                    ->where('model_name', $rawEditModel)
+                    ->first();
+                if ($mRow && !empty($mRow['standards_json'])) {
+                    $decStd = json_decode((string)$mRow['standards_json'], true);
+                    if (is_array($decStd) && !empty($decStd)) {
+                        $initialModelStandards = $decStd;
+                    }
+                }
+            } catch (\Throwable $e) {
+                log_message('error', 'Gagal memuat initial model standards: ' . $e->getMessage());
+            }
+        }
+
         $viewData = [
-            'process_code'  => $processCode,
-            'process_name'  => $procInfo['name'] ?? $processCode,
-            'revision'      => $revision,
-            'kategori_form' => $revision['kategori_form'] ?? $detectedKategori,
-            'treeParams'    => $treeParams,
-            'maxTableDepth' => max(1, $maxTableDepth),
-            'alldata'       => $alldata,
-            'number'        => $number,
+            'process_code'            => $processCode,
+            'process_name'            => $procInfo['name'] ?? $processCode,
+            'revision'                => $revision,
+            'kategori_form'           => $revision['kategori_form'] ?? $detectedKategori,
+            'treeParams'              => $treeParams,
+            'maxTableDepth'           => max(1, $maxTableDepth),
+            'alldata'                 => $alldata,
+            'number'                  => $number,
+            'initial_model_name'      => $initialModelName,
+            'initial_model_standards' => $initialModelStandards,
         ];
 
         $html = view('form_input_dynamic', $viewData);
@@ -4570,11 +4973,11 @@ class FormBuilder extends BaseController
             }
         }
 
-        $rawParams = $this->formParamModel->where('revision_id', $activeRevRow['id'])->orderBy('urutan', 'ASC')->findAll();
+        $rawParams = $this->formParamModel->where('revision_id', $activeRevRow['id'])->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         if (empty($rawParams)) {
             $this->parseSingleProcess($processCode, $activeRevRow['id'], $typeProcess);
             $activeRevRow = $this->formRevModel->find($activeRevRow['id']);
-            $rawParams    = $this->formParamModel->where('revision_id', $activeRevRow['id'])->orderBy('urutan', 'ASC')->findAll();
+            $rawParams    = $this->formParamModel->where('revision_id', $activeRevRow['id'])->orderBy('urutan', 'ASC')->orderBy('id', 'ASC')->findAll();
         }
 
         $treeParams = $this->buildTree($rawParams);

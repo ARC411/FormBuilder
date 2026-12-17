@@ -512,13 +512,56 @@ if (!function_exists('histBuildStartupRows')) {
 if (!function_exists('histBuildHorizontalHeaders')) {
     function histBuildHorizontalHeaders($nodes, $level, &$headerRows, &$headerLeaves, $maxDepth) {
         if (!isset($headerRows[$level])) $headerRows[$level] = [];
-        foreach ($nodes as $node) {
-            $hasGridChildren = (!empty($node['children']) && !empty($node['children'][0]['posisi_grid']));
-            $isHeaderLeaf    = (empty($node['children']) || $hasGridChildren);
+        $nodesList = array_values($nodes);
+        $nCount    = count($nodesList);
+        $i         = 0;
 
-            $colspan  = histCountLeaves($node, true);
-            $subDepth = histGetSubtreeDepth($node, true);
-            $rowspan  = max(1, ($maxDepth - $level) - ($subDepth - 1));
+        while ($i < $nCount) {
+            $node            = $nodesList[$i];
+            $hasGridChildren = (!empty($node['children']) && !empty($node['children'][0]['posisi_grid']));
+            $isPureLeaf      = empty($node['children']);
+            $isHeaderLeaf    = ($isPureLeaf || $hasGridChildren);
+
+            // Gabungkan otomatis 2+ leaf sejajar berurutan yang bernama sama persis (cth: (1) Usage Qty: [Angka] | [Wires/Point])
+            if ($isPureLeaf && empty($node['standar_dinamis'])) {
+                $normCur = preg_replace('/\s+/', ' ', trim((string)($node['nama_parameter'] ?? '')));
+                if ($normCur !== '') {
+                    $run = [$node];
+                    $j   = $i + 1;
+                    while ($j < $nCount) {
+                        $nxt = $nodesList[$j];
+                        if (!empty($nxt['children']) || !empty($nxt['standar_dinamis'])) {
+                            break;
+                        }
+                        $normNxt = preg_replace('/\s+/', ' ', trim((string)($nxt['nama_parameter'] ?? '')));
+                        if ($normNxt !== $normCur) {
+                            break;
+                        }
+                        $run[] = $nxt;
+                        $j++;
+                    }
+                    if (count($run) >= 2) {
+                        $startLeaf = count($headerLeaves);
+                        $rowspan   = max(1, $maxDepth - $level);
+                        $headerRows[$level][] = [
+                            'name'       => $node['nama_parameter'],
+                            'colspan'    => count($run),
+                            'rowspan'    => $rowspan,
+                            'start_leaf' => $startLeaf,
+                            'node_data'  => $node,
+                        ];
+                        foreach ($run as $rNode) {
+                            $headerLeaves[] = $rNode;
+                        }
+                        $i = $j;
+                        continue;
+                    }
+                }
+            }
+
+            $colspan   = histCountLeaves($node, true);
+            $subDepth  = histGetSubtreeDepth($node, true);
+            $rowspan   = max(1, ($maxDepth - $level) - ($subDepth - 1));
             $startLeaf = count($headerLeaves);
 
             $headerDisplay = $node['nama_parameter'];
@@ -539,23 +582,72 @@ if (!function_exists('histBuildHorizontalHeaders')) {
             } else {
                 histBuildHorizontalHeaders($node['children'], $level + $rowspan, $headerRows, $headerLeaves, $maxDepth);
             }
+            $i++;
         }
     }
 }
 
 $isExportMode = !empty($is_export);
-$preparedTree = histPrepareTree($treeParams ?? []);
-$lenData      = count($alldata ?? []);
-
 $histCatGrp     = \App\Libraries\StartupHistoryConfig::getCategoryGroup((string)($kategori_form ?? ''));
 $histCfg        = \App\Libraries\StartupHistoryConfig::resolve($revision ?? null, (string)($kategori_form ?? ''));
 $histMode       = $histCfg['template_mode'] ?? 'default';
 $histHandledSop = false;
+
+$preparedTree = histPrepareTree($treeParams ?? []);
+$kopBoundCols = \App\Libraries\StartupHistoryConfig::getKopBoundParamCols($histCfg);
+if (!empty($kopBoundCols)) {
+    $preparedTree = \App\Libraries\StartupHistoryConfig::filterOutKopParamNodes($preparedTree, $kopBoundCols);
+}
+$lenData = count($alldata ?? []);
+
+$kopRenderCtx = [
+    'namaProduk'  => (string)($namaProduk ?? ''),
+    'judulProses' => (string)($judul_proses ?? $process_code),
+    'prosesInfo'  => is_array($prosesInfo ?? null) ? $prosesInfo : [],
+    'machNo'      => (string)($machNo ?? 'ALL MACHINES'),
+    'noDok'       => (string)($noDok ?? '-'),
+    'revisi'      => (string)($revisi_label ?? '00'),
+    'process'     => (string)$process_code,
+    'alldata'     => $alldata ?? [],
+];
+$kopResolvedData  = \App\Libraries\StartupHistoryConfig::resolveKopData($histCfg, $kopRenderCtx);
+$kopPreviewBanner = !$isExportMode
+    ? \App\Libraries\StartupHistoryConfig::renderKopPreviewBannerHtml($histCfg, $kopRenderCtx, !empty($is_preview))
+    : '';
+if (!empty($kopResolvedData['is_custom']) && !empty($kopResolvedData['title'])) {
+    $judul_proses = $kopResolvedData['title'];
+}
+
+$machFallbackActive = \App\Libraries\StartupHistoryConfig::shouldFallbackMachCol(
+    $histCfg,
+    (string)($kategori_form ?? ''),
+    (string)($machNo ?? ''),
+    $alldata ?? [],
+    $isExportMode,
+    !empty($is_split_export)
+);
 ?>
 
 <div class="table-responsive mt-3" id="<?= esc($process_code) ?>">
     <?= !is_cli() ? csrf_field() : ''; ?>
     <input type="hidden" id="cnt-table" value="1">
+
+    <?php if ($kopPreviewBanner !== ''): ?>
+        <?= $kopPreviewBanner ?>
+    <?php endif; ?>
+
+    <?php if (!$isExportMode && $machFallbackActive): ?>
+        <?php $mmDispMode = $histCfg['multi_machine_mode'] ?? 'auto'; ?>
+        <div class="alert alert-info py-1 px-2 mb-2 small">
+            <i class="fas fa-info-circle me-1"></i>
+            Filter <b>Semua Mesin</b> aktif &amp; data berisi lebih dari 1 mesin: kolom <b>Mch. No.</b> ditampilkan sementara di layar agar data tidak ambigu.
+            <?php if ($mmDispMode === 'fallback_col'): ?>
+                Saat <b>Export Excel/PDF</b>, tabel tetap digabung dengan kolom <b>Mch. No.</b> otomatis.
+            <?php else: ?>
+                Saat <b>Export Excel/PDF</b>, dokumen otomatis <b>di-split per mesin</b> (1 sheet/halaman per mesin sesuai Kop Surat).
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
 
     <?php if ($histCatGrp === 'startup' && in_array($histMode, ['monthly_1x', 'monthly_shift', 'horizontal_custom'], true)): ?>
         <?php
@@ -563,6 +655,9 @@ $histHandledSop = false;
         $hcItems     = $itemsInfo['items'] ?? [];
         $hcNoteItem  = $itemsInfo['note_item'] ?? null;
         $hcLeftCols  = $histCfg['left_cols'] ?? [];
+        if ($histMode === 'horizontal_custom' && $machFallbackActive) {
+            $hcLeftCols = \App\Libraries\StartupHistoryConfig::injectMachColIntoList($hcLeftCols);
+        }
         $hcRightCols = $histCfg['right_cols'] ?? [];
         $hcLegend    = \App\Libraries\StartupHistoryConfig::buildContentsLegend($itemsInfo, $revision ?? [], $histCfg);
         $hcCheckHdr  = $histCfg['check_item_header'] ?? 'Start Up Check Item';
@@ -1563,6 +1658,9 @@ $histHandledSop = false;
         // Pengaturan kolom sistem custom untuk Production / Foregoing (bila template_mode != default)
         $useCustomMetaCols  = ($histCatGrp !== 'startup' && $histMode !== 'default');
         $customLeftCols     = $useCustomMetaCols ? ($histCfg['left_cols'] ?? []) : [];
+        if ($useCustomMetaCols && $machFallbackActive) {
+            $customLeftCols = \App\Libraries\StartupHistoryConfig::injectMachColIntoList($customLeftCols);
+        }
         $customRightCols    = $useCustomMetaCols ? ($histCfg['right_cols'] ?? []) : [];
         $customDayLang      = $histCfg['day_lang'] ?? 'id';
         $customHasTimeInOut = $useCustomMetaCols && in_array('time_in_out', $customLeftCols, true);

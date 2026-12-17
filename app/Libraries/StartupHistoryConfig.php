@@ -65,6 +65,35 @@ class StartupHistoryConfig
         'note'            => 'Note',
     ];
 
+    public const KOP_VALID_PRESETS = [
+        'standard',
+        'record_sheet',
+        'compact_center',
+        'custom',
+    ];
+
+    public const KOP_VALID_SOURCES = [
+        'machno',
+        'device',
+        'process_name',
+        'static',
+        'param_col',
+    ];
+
+    public const KOP_VALID_POSITIONS = [
+        'left_bottom',
+        'center_bottom',
+        'right_info',
+    ];
+
+    public const MULTI_MACHINE_MODES = [
+        'auto',
+        'split_sheet',
+        'fallback_col',
+    ];
+
+    public const DEFAULT_COMPANY_LINES = "PT. FOXCONN TECHNOLOGIES INDONESIA\nProduction Engineering Department\nProcess Engineering Section";
+
     private static ?array $empNameCache = null;
 
     /**
@@ -607,6 +636,11 @@ class StartupHistoryConfig
         if (!empty($stackedClean)) {
             $cfg['stacked_tables'] = $stackedClean;
         }
+
+        // Sanitasi konfigurasi Kop Surat Custom (kop_config) & perilaku multi-mesin
+        $cfg['kop_config'] = self::normalizeKopConfig($rawConfig['kop_config'] ?? null);
+        $mmMode = strtolower(trim((string)($rawConfig['multi_machine_mode'] ?? 'auto')));
+        $cfg['multi_machine_mode'] = in_array($mmMode, self::MULTI_MACHINE_MODES, true) ? $mmMode : 'auto';
 
         return $cfg;
     }
@@ -1598,5 +1632,590 @@ class StartupHistoryConfig
             'sop_extra'    => (!$allShort && $sopRaw !== '') ? $sopRaw : '',
             'symbol_notes' => $symbolNotes,
         ];
+    }
+
+    // =========================================================================
+    // KONFIGURASI KOP SURAT CUSTOM & MULTI-MESIN (AUTO-SPLIT / AUTO-FALLBACK)
+    // =========================================================================
+
+    /**
+     * Preset default untuk masing-masing gaya Kop Surat.
+     */
+    public static function getKopPreset(string $presetKey = 'standard'): array
+    {
+        $p = strtolower(trim($presetKey));
+        switch ($p) {
+            case 'record_sheet':
+                return [
+                    'preset'                => 'record_sheet',
+                    'custom_title'          => '',
+                    'show_product_subtitle' => false,
+                    'company_lines'         => '',
+                    'meta_fields'           => [
+                        ['label' => 'Product', 'source' => 'device', 'value' => '', 'position' => 'left_bottom'],
+                        ['label' => 'Process', 'source' => 'static', 'value' => '', 'position' => 'left_bottom'],
+                        ['label' => 'Equipment No', 'source' => 'machno', 'value' => '', 'position' => 'center_bottom'],
+                    ],
+                ];
+
+            case 'compact_center':
+                return [
+                    'preset'                => 'compact_center',
+                    'custom_title'          => '',
+                    'show_product_subtitle' => false,
+                    'company_lines'         => '',
+                    'meta_fields'           => [
+                        ['label' => 'Machine No', 'source' => 'machno', 'value' => '', 'position' => 'left_bottom'],
+                        ['label' => 'Product', 'source' => 'device', 'value' => '', 'position' => 'center_bottom'],
+                        ['label' => 'Process', 'source' => 'process_name', 'value' => '', 'position' => 'center_bottom'],
+                    ],
+                ];
+
+            case 'custom':
+                return [
+                    'preset'                => 'custom',
+                    'custom_title'          => '',
+                    'show_product_subtitle' => true,
+                    'company_lines'         => '',
+                    'meta_fields'           => [
+                        ['label' => 'MACHINE No', 'source' => 'machno', 'value' => '', 'position' => 'left_bottom'],
+                    ],
+                ];
+
+            default:
+                return [
+                    'preset'                => 'standard',
+                    'custom_title'          => '',
+                    'show_product_subtitle' => true,
+                    'company_lines'         => '',
+                    'meta_fields'           => [
+                        ['label' => 'MACHINE No', 'source' => 'machno', 'value' => '', 'position' => 'left_bottom'],
+                    ],
+                ];
+        }
+    }
+
+    /**
+     * Normalisasi struktur kop_config agar aman dan konsisten.
+     */
+    public static function normalizeKopConfig($rawKop): array
+    {
+        if (is_string($rawKop) && trim($rawKop) !== '') {
+            $dec = json_decode($rawKop, true);
+            $rawKop = is_array($dec) ? $dec : [];
+        } elseif (!is_array($rawKop)) {
+            $rawKop = [];
+        }
+
+        $preset = strtolower(trim((string)($rawKop['preset'] ?? 'standard')));
+        if (!in_array($preset, self::KOP_VALID_PRESETS, true)) {
+            $preset = 'standard';
+        }
+        $def = self::getKopPreset($preset);
+
+        $customTitle = trim((string)($rawKop['custom_title'] ?? $def['custom_title']));
+        if (mb_strlen($customTitle) > 200) {
+            $customTitle = mb_substr($customTitle, 0, 200);
+        }
+
+        $showSub = array_key_exists('show_product_subtitle', $rawKop)
+            ? !empty($rawKop['show_product_subtitle'])
+            : (bool)$def['show_product_subtitle'];
+
+        $companyLines = str_replace(["\r\n", "\r"], "\n", (string)($rawKop['company_lines'] ?? $def['company_lines']));
+        $companyLines = trim($companyLines);
+        if (mb_strlen($companyLines) > 500) {
+            $companyLines = mb_substr($companyLines, 0, 500);
+        }
+
+        $metaFields = [];
+        if (array_key_exists('meta_fields', $rawKop) && is_array($rawKop['meta_fields'])) {
+            foreach ($rawKop['meta_fields'] as $mf) {
+                if (!is_array($mf)) continue;
+                $label = trim((string)($mf['label'] ?? ''));
+                $source = strtolower(trim((string)($mf['source'] ?? 'static')));
+                if (!in_array($source, self::KOP_VALID_SOURCES, true)) {
+                    $source = 'static';
+                }
+                $val = trim((string)($mf['value'] ?? ''));
+                $pos = strtolower(trim((string)($mf['position'] ?? 'left_bottom')));
+                if (!in_array($pos, self::KOP_VALID_POSITIONS, true)) {
+                    $pos = 'left_bottom';
+                }
+                if ($label === '' && $val === '' && $source === 'static') {
+                    continue;
+                }
+                $metaFields[] = [
+                    'label'    => mb_substr($label, 0, 80),
+                    'source'   => $source,
+                    'value'    => mb_substr($val, 0, 120),
+                    'position' => $pos,
+                ];
+                if (count($metaFields) >= 12) {
+                    break;
+                }
+            }
+        } else {
+            $metaFields = $def['meta_fields'];
+        }
+
+        return [
+            'preset'                => $preset,
+            'custom_title'          => $customTitle,
+            'show_product_subtitle' => $showSub,
+            'company_lines'         => $companyLines,
+            'meta_fields'           => $metaFields,
+        ];
+    }
+
+    /**
+     * Cek apakah kop_config berbeda dari bawaan Standar FTI.
+     */
+    public static function hasCustomKop(array $cfg): bool
+    {
+        $kop = self::normalizeKopConfig($cfg['kop_config'] ?? null);
+        $def = self::getKopPreset('standard');
+
+        if ($kop['preset'] !== 'standard') return true;
+        if ($kop['custom_title'] !== '') return true;
+        if ($kop['show_product_subtitle'] !== true) return true;
+        if ($kop['company_lines'] !== '') return true;
+        if (count($kop['meta_fields']) !== count($def['meta_fields'])) return true;
+
+        $f0 = $kop['meta_fields'][0] ?? null;
+        $d0 = $def['meta_fields'][0] ?? null;
+        if (!$f0 || !$d0) return true;
+        if (
+            $f0['label'] !== $d0['label'] ||
+            $f0['source'] !== $d0['source'] ||
+            $f0['value'] !== $d0['value'] ||
+            $f0['position'] !== $d0['position']
+        ) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Cek apakah history_config punya setelan non-default (template, stacked, kop custom, multi-machine, atau legenda bawah).
+     */
+    public static function hasAnyNonDefaultConfig(array $cfg): bool
+    {
+        if (($cfg['template_mode'] ?? 'default') !== 'default') return true;
+        if (!empty($cfg['stacked_tables'])) return true;
+        if (self::hasCustomKop($cfg)) return true;
+        if (($cfg['multi_machine_mode'] ?? 'auto') !== 'auto') return true;
+        if (!empty($cfg['show_contents_box'])) return true;
+        return false;
+    }
+
+    /**
+     * Resolve seluruh teks siap-cetak untuk Kop Surat (dipakai bersama oleh ExcelGenerator, PdfGenerator, dan Web/Preview).
+     */
+    public static function resolveKopData(array $cfg, array $context): array
+    {
+        $kop        = self::normalizeKopConfig($cfg['kop_config'] ?? null);
+        $isCustom   = self::hasCustomKop($cfg);
+        $namaProduk = trim((string)($context['namaProduk'] ?? ''));
+        $judulAuto  = trim((string)($context['judulProses'] ?? ''));
+        $prosesInfo = is_array($context['prosesInfo'] ?? null) ? $context['prosesInfo'] : [];
+        $rawProcNm  = trim((string)($prosesInfo['name'] ?? ($context['rawProcessName'] ?? '')));
+        $machNo     = trim((string)($context['machNo'] ?? 'ALL MACHINES'));
+
+        // 1. Judul dokumen utama
+        if ($kop['custom_title'] !== '') {
+            $title = $kop['custom_title'];
+        } elseif ($kop['preset'] === 'record_sheet' && $rawProcNm !== '') {
+            $title = $rawProcNm;
+        } else {
+            $title = $judulAuto !== '' ? $judulAuto : ($rawProcNm !== '' ? $rawProcNm : strtoupper((string)($context['process'] ?? '')));
+        }
+
+        // 2. Subjudul produk di bawah judul
+        $subtitle = (!empty($kop['show_product_subtitle']) && $namaProduk !== '')
+            ? ('(' . $namaProduk . ')')
+            : '';
+
+        // 3. Field identitas dinamis sesuai lokasi
+        $leftBottomLines   = [];
+        $centerBottomLines = [];
+        $rightExtraFields  = [];
+        $hasDeviceInMeta   = false;
+        $ctxRows           = is_array($context['alldata'] ?? null) ? $context['alldata'] : [];
+
+        foreach ($kop['meta_fields'] as $mf) {
+            $src = $mf['source'] ?? 'static';
+            $lbl = trim((string)($mf['label'] ?? ''));
+            $pos = $mf['position'] ?? 'left_bottom';
+
+            if ($src === 'device' || stripos($lbl, 'product') !== false || stripos($lbl, 'device') !== false) {
+                $hasDeviceInMeta = true;
+            }
+
+            if ($src === 'machno') {
+                $val = ($machNo !== '') ? $machNo : '-';
+            } elseif ($src === 'device') {
+                $val = ($namaProduk !== '') ? $namaProduk : '-';
+            } elseif ($src === 'process_name') {
+                $val = ($rawProcNm !== '') ? $rawProcNm : ($judulAuto !== '' ? $judulAuto : '-');
+            } elseif ($src === 'param_col') {
+                $colKey = strtolower(trim((string)($mf['value'] ?? '')));
+                $val    = self::extractKopParamValue($ctxRows, $colKey);
+            } else {
+                $val = trim((string)($mf['value'] ?? ''));
+                if ($val === '') $val = '-';
+            }
+
+            $formatted = ($lbl !== '') ? ($lbl . ' : ' . $val) : $val;
+
+            if ($pos === 'center_bottom') {
+                $centerBottomLines[] = $formatted;
+            } elseif ($pos === 'right_info') {
+                $rightExtraFields[] = [
+                    'label' => $lbl !== '' ? $lbl : 'Info',
+                    'value' => $val,
+                ];
+            } else {
+                $leftBottomLines[] = $formatted;
+            }
+        }
+
+        // 4. Blok perusahaan kiri atas
+        $baseComp = ($kop['company_lines'] !== '') ? $kop['company_lines'] : self::DEFAULT_COMPANY_LINES;
+        if (!$isCustom || ($kop['preset'] === 'standard' && !$hasDeviceInMeta && $kop['company_lines'] === '')) {
+            $companyText = ($namaProduk !== '') ? ($baseComp . "\n" . $namaProduk) : $baseComp;
+        } else {
+            $companyText = $baseComp;
+        }
+
+        return [
+            'is_custom'           => $isCustom,
+            'preset'              => $kop['preset'],
+            'company_text'        => $companyText,
+            'title'               => $title,
+            'subtitle'            => $subtitle,
+            'left_bottom_lines'   => $leftBottomLines,
+            'center_bottom_lines' => $centerBottomLines,
+            'right_extra_fields'  => $rightExtraFields,
+            'multi_machine_mode'  => $cfg['multi_machine_mode'] ?? 'auto',
+        ];
+    }
+
+    /**
+     * Render pratinjau visual Kop Surat untuk tampilan Web History & Live Preview (di luar <table id="table1">).
+     */
+    public static function renderKopPreviewBannerHtml(array $cfg, array $context, bool $forceShow = false): string
+    {
+        $kopData = self::resolveKopData($cfg, $context);
+        if (!$forceShow && !$kopData['is_custom']) {
+            return '';
+        }
+
+        $docNoRaw    = trim((string)($context['noDok'] ?? '-'));
+        $revisiRaw   = trim((string)($context['revisi'] ?? '00'));
+        $revisiClean = ($revisiRaw !== '') ? str_pad($revisiRaw, 2, '0', STR_PAD_LEFT) : '00';
+        $docNoClean  = $docNoRaw;
+        $docParts    = explode('-', $docNoRaw);
+        if (count($docParts) >= 4 && ctype_digit(end($docParts))) {
+            array_pop($docParts);
+            $docNoClean = implode('-', $docParts);
+        }
+
+        $compHtml = nl2br(htmlspecialchars($kopData['company_text'], ENT_QUOTES, 'UTF-8'));
+        $titleHtml = '<div class="fw-bold text-uppercase" style="font-size:1rem; text-decoration:underline;">'
+            . htmlspecialchars($kopData['title'], ENT_QUOTES, 'UTF-8') . '</div>';
+        if ($kopData['subtitle'] !== '') {
+            $titleHtml .= '<div class="small fw-semibold text-muted">'
+                . htmlspecialchars($kopData['subtitle'], ENT_QUOTES, 'UTF-8') . '</div>';
+        }
+
+        $leftBotHtml = '';
+        foreach ($kopData['left_bottom_lines'] as $ln) {
+            $leftBotHtml .= '<div>' . htmlspecialchars($ln, ENT_QUOTES, 'UTF-8') . '</div>';
+        }
+        $centerBotHtml = '';
+        foreach ($kopData['center_bottom_lines'] as $ln) {
+            $centerBotHtml .= '<div>' . htmlspecialchars($ln, ENT_QUOTES, 'UTF-8') . '</div>';
+        }
+        $rightExtraHtml = '';
+        foreach ($kopData['right_extra_fields'] as $rf) {
+            $rightExtraHtml .= '<div><strong>' . htmlspecialchars($rf['label'], ENT_QUOTES, 'UTF-8') . ':</strong> '
+                . htmlspecialchars($rf['value'], ENT_QUOTES, 'UTF-8') . '</div>';
+        }
+
+        $presetLabels = [
+            'standard'       => 'Kop Standar FTI',
+            'record_sheet'   => 'Kop Record Sheet (EG-LS)',
+            'compact_center' => 'Kop Info Tengah',
+            'custom'         => 'Kop Custom',
+        ];
+        $presetBadge = $presetLabels[$kopData['preset']] ?? 'Kop Custom';
+
+        return '<div class="kop-preview-banner border border-dark rounded bg-white mb-2 shadow-sm" style="font-size:0.82rem; overflow:hidden;">'
+            . '<div class="row g-0">'
+            . '  <div class="col-md-4 border-end border-dark d-flex flex-column justify-content-between">'
+            . '    <div class="p-2 fw-bold" style="line-height:1.35;">' . $compHtml . '</div>'
+            . ($leftBotHtml !== '' ? '    <div class="p-2 border-top border-dark fw-bold bg-light" style="line-height:1.35;">' . $leftBotHtml . '</div>' : '')
+            . '  </div>'
+            . '  <div class="col-md-5 border-end border-dark d-flex flex-column justify-content-between text-center">'
+            . '    <div class="p-2 d-flex flex-column justify-content-center flex-grow-1">' . $titleHtml . '</div>'
+            . ($centerBotHtml !== '' ? '    <div class="p-2 border-top border-dark fw-bold bg-light text-center" style="line-height:1.35;">' . $centerBotHtml . '</div>' : '')
+            . '  </div>'
+            . '  <div class="col-md-3 p-2 bg-white" style="line-height:1.45;">'
+            . '    <div class="d-flex justify-content-between align-items-center mb-1"><span class="badge bg-info text-dark" style="font-size:0.68rem;">' . htmlspecialchars($presetBadge, ENT_QUOTES, 'UTF-8') . '</span></div>'
+            . '    <div><strong>Doc No:</strong> ' . htmlspecialchars($docNoClean, ENT_QUOTES, 'UTF-8') . '</div>'
+            . '    <div><strong>Revisi:</strong> ' . htmlspecialchars($revisiClean, ENT_QUOTES, 'UTF-8') . '</div>'
+            . $rightExtraHtml
+            . '  </div>'
+            . '</div>'
+            . '</div>';
+    }
+
+    /**
+     * Cek apakah kolom Mch. No. disembunyikan dari tabel pada konfigurasi aktif.
+     */
+    public static function isMachColHidden(array $cfg, string $kategoriForm): bool
+    {
+        $catGrp = self::getCategoryGroup($kategoriForm);
+        $mode   = $cfg['template_mode'] ?? 'default';
+
+        if ($catGrp === 'startup') {
+            if (in_array($mode, ['monthly_1x', 'monthly_shift', 'horizontal_custom'], true)) {
+                return !in_array('machno', $cfg['left_cols'] ?? [], true);
+            }
+            if (self::isVerticalStartupMode($mode)) {
+                return !in_array('machno', $cfg['vertical_header_rows'] ?? [], true);
+            }
+            return false;
+        }
+
+        if ($mode === 'default') {
+            return false;
+        }
+        return !in_array('machno', $cfg['left_cols'] ?? [], true);
+    }
+
+    /**
+     * Ambil daftar unik nomor mesin non-kosong dari dataset transaksi.
+     */
+    public static function extractDistinctMachines(array $alldata): array
+    {
+        $seen = [];
+        foreach ($alldata as $row) {
+            if (!is_array($row)) continue;
+            $m = strtoupper(trim((string)($row['machno'] ?? $row['machine_no'] ?? '')));
+            if ($m === '' || $m === '-' || $m === 'NULL' || $m === 'ALL' || $m === 'ALL MACHINES') {
+                continue;
+            }
+            if (!isset($seen[$m])) {
+                $seen[$m] = true;
+            }
+        }
+        return array_keys($seen);
+    }
+
+    /**
+     * Kelompokkan baris data per nomor mesin untuk keperluan Auto-Split Export (Excel multi-sheet / PDF page-break).
+     */
+    public static function partitionRowsByMachine(
+        array $alldata,
+        array $cfg,
+        string $kategoriForm,
+        string $machFilter = ''
+    ): array {
+        $cleanFilter = strtoupper(trim($machFilter));
+        $isSpecific  = ($cleanFilter !== '' && $cleanFilter !== 'NULL' && $cleanFilter !== 'ALL' && $cleanFilter !== 'ALL MACHINES');
+
+        if ($isSpecific) {
+            return [
+                'should_split'   => false,
+                'effective_mach' => $cleanFilter,
+                'groups'         => [],
+            ];
+        }
+
+        $mmMode     = $cfg['multi_machine_mode'] ?? 'auto';
+        $machHidden = self::isMachColHidden($cfg, $kategoriForm);
+        $hasKop     = self::hasCustomKop($cfg);
+
+        $grouped = [];
+        $distinctReal = [];
+        foreach ($alldata as $row) {
+            $m = strtoupper(trim((string)($row['machno'] ?? $row['machine_no'] ?? '')));
+            if ($m === '' || $m === '-' || $m === 'NULL' || $m === 'ALL' || $m === 'ALL MACHINES') {
+                $mKey = '-';
+            } else {
+                $mKey = $m;
+                $distinctReal[$mKey] = true;
+            }
+            $grouped[$mKey][] = $row;
+        }
+
+        $realList = array_keys($distinctReal);
+
+        // Jika di data sebenarnya hanya ada 1 mesin dan kop custom / kolom mesin disembunyikan / split aktif,
+        // langsung isi Kop Surat dengan nomor mesin tersebut daripada "ALL MACHINES".
+        if (count($realList) === 1 && ($machHidden || $hasKop || $mmMode === 'split_sheet')) {
+            return [
+                'should_split'   => false,
+                'effective_mach' => $realList[0],
+                'groups'         => [],
+            ];
+        }
+
+        if (count($realList) >= 2) {
+            $wantSplit = ($mmMode === 'split_sheet') || ($mmMode === 'auto' && $machHidden);
+            if ($wantSplit) {
+                $groups = [];
+                foreach ($grouped as $mKey => $rows) {
+                    $groups[] = [
+                        'machno' => $mKey,
+                        'rows'   => $rows,
+                    ];
+                }
+                return [
+                    'should_split'   => true,
+                    'effective_mach' => null,
+                    'groups'         => $groups,
+                ];
+            }
+        }
+
+        return [
+            'should_split'   => false,
+            'effective_mach' => null,
+            'groups'         => [],
+        ];
+    }
+
+    /**
+     * Cek apakah kolom Mch. No. perlu diselipkan sementara (Auto-Fallback) agar baris antar-mesin tidak ambigu.
+     */
+    public static function shouldFallbackMachCol(
+        array $cfg,
+        string $kategoriForm,
+        string $machNo,
+        array $alldata,
+        bool $isExport,
+        bool $isSplitExport = false
+    ): bool {
+        if ($isSplitExport) return false;
+        if (!self::isMachColHidden($cfg, $kategoriForm)) return false;
+
+        $mUp = strtoupper(trim($machNo));
+        $isAllFilter = ($mUp === '' || $mUp === 'ALL MACHINES' || $mUp === 'ALL' || $mUp === 'NULL');
+        if (!$isAllFilter) return false;
+
+        $distinct = self::extractDistinctMachines($alldata);
+        $mmMode   = $cfg['multi_machine_mode'] ?? 'auto';
+
+        if (!$isExport) {
+            return count($distinct) >= 2;
+        }
+        return ($mmMode === 'fallback_col') && (count($distinct) >= 1);
+    }
+
+    /**
+     * Sisipkan 'machno' secara rapi ke daftar left_cols (setelah 'no' atau di awal).
+     */
+    public static function injectMachColIntoList(array $leftCols): array
+    {
+        if (in_array('machno', $leftCols, true)) {
+            return $leftCols;
+        }
+        $out = [];
+        $inserted = false;
+        foreach ($leftCols as $col) {
+            $out[] = $col;
+            if (!$inserted && $col === 'no') {
+                $out[] = 'machno';
+                $inserted = true;
+            }
+        }
+        if (!$inserted) {
+            array_unshift($out, 'machno');
+        }
+        return $out;
+    }
+
+    /**
+     * Ambil nilai unik non-kosong dari kolom parameter (parXXX) milik data transaksi untuk ditampilkan di Kop Surat.
+     */
+    public static function extractKopParamValue(array $rows, string $colKey): string
+    {
+        if ($colKey === '' || empty($rows)) {
+            return '-';
+        }
+        $seen = [];
+        foreach ($rows as $r) {
+            if (!is_array($r)) continue;
+            $raw = $r[$colKey] ?? ($r[strtoupper($colKey)] ?? null);
+            $val = trim((string)($raw ?? ''));
+            if ($val === '' || $val === '-') continue;
+            if (!isset($seen[$val])) {
+                $seen[$val] = true;
+            }
+        }
+        if (empty($seen)) {
+            return '-';
+        }
+        $vals = array_keys($seen);
+        if (count($vals) <= 3) {
+            return implode(' / ', $vals);
+        }
+        return implode(' / ', array_slice($vals, 0, 3)) . ' ...';
+    }
+
+    /**
+     * Ambil daftar kolom_db parameter (lowercase) yang diikat ke Kop Surat (source = 'param_col').
+     */
+    public static function getKopBoundParamCols(array $cfg): array
+    {
+        $kop  = self::normalizeKopConfig($cfg['kop_config'] ?? null);
+        $cols = [];
+        foreach (($kop['meta_fields'] ?? []) as $mf) {
+            if (($mf['source'] ?? '') === 'param_col') {
+                $c = strtolower(trim((string)($mf['value'] ?? '')));
+                if ($c !== '' && !in_array($c, $cols, true)) {
+                    $cols[] = $c;
+                }
+            }
+        }
+        return $cols;
+    }
+
+    /**
+     * Saring keluar node parameter yang dipindahkan ke Kop Surat dari tree tabel History/Export
+     * (tanpa menghapusnya dari Form Input Operator).
+     */
+    public static function filterOutKopParamNodes(array $treeParams, array $boundCols): array
+    {
+        if (empty($boundCols) || empty($treeParams)) {
+            return $treeParams;
+        }
+        $boundSet = array_flip(array_map('strtolower', $boundCols));
+        $filtered = [];
+
+        foreach ($treeParams as $node) {
+            $colDb       = strtolower(trim((string)($node['kolom_db'] ?? '')));
+            $hasChildren = !empty($node['children']) && is_array($node['children']);
+
+            if (!$hasChildren) {
+                if ($colDb !== '' && isset($boundSet[$colDb])) {
+                    continue;
+                }
+                $filtered[] = $node;
+                continue;
+            }
+
+            $node['children'] = self::filterOutKopParamNodes($node['children'], $boundCols);
+            // Jika semua anak dipindah ke Kop dan node induk ini hanyalah pembungkus tanpa kolom_db sendiri, ikut sembunyikan
+            if (empty($node['children']) && $colDb === '') {
+                continue;
+            }
+            $filtered[] = $node;
+        }
+
+        return $filtered;
     }
 }

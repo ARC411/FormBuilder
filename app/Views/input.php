@@ -728,35 +728,101 @@ $(document).ready(function()
     });
 });
 
-function applyDynamicModelStandards(stds, modelName) {
+function applyDynamicModelStandards(stds, modelName, customContainer) {
     window.activeModelStandards = stds;
-    var container = document.getElementById($('#process-txt').val()) || document.getElementById('form-input') || document.body;
+    var container = customContainer || document.getElementById($('#process-txt').val()) || document.getElementById('form-input') || document.body;
 
-    $(container).find('.dyn-number-input').each(function() {
-        var el = this;
+    function resolveStd(el) {
+        if (!stds || typeof stds !== 'object') return null;
+        var colDb     = (el.getAttribute('data-col-db') || el.id || '').trim().toLowerCase();
+        var baseCol   = (el.getAttribute('data-base-col') || '').trim().toLowerCase();
         var colName   = (el.getAttribute('data-col-name') || '').trim();
         var gridPos   = (el.getAttribute('data-grid-pos') || '').trim();
         var paramName = (el.getAttribute('data-param-name') || '').trim();
+        var ancList   = [];
+        var ancRaw    = el.getAttribute('data-ancestor-names') || '';
+        if (ancRaw) {
+            try {
+                var parsedAnc = JSON.parse(ancRaw);
+                if (Array.isArray(parsedAnc)) {
+                    ancList = parsedAnc.map(function(s) { return String(s || '').trim(); }).filter(Boolean);
+                }
+            } catch (e) {}
+        }
 
-        var cfg = null;
-        if (stds) {
-            var matchedKey = Object.keys(stds).find(function(k) {
-                return (colName && (colName === k || colName.startsWith(k) || k.startsWith(colName))) ||
-                       (gridPos && (gridPos === k || gridPos.startsWith(k) || k.startsWith(gridPos))) ||
-                       (paramName && (paramName === k || paramName.startsWith(k) || k.startsWith(paramName)));
-            });
-            if (matchedKey) {
-                cfg = stds[matchedKey];
+        var keys = Object.keys(stds);
+
+        // 1. Target Kolom Spesifik
+        for (var i = 0; i < keys.length; i++) {
+            var k = keys[i], c = stds[k];
+            if (!c || typeof c !== 'object') continue;
+            var t = String(c.target_type || '').toLowerCase();
+            if (t === 'column' || k.indexOf('col:') === 0) {
+                var targetCol = String(c.col || k.replace(/^col:/, '')).trim().toLowerCase();
+                if (targetCol && (colDb === targetCol || baseCol === targetCol)) return c;
             }
         }
 
+        // 2. Target Grup Parameter
+        for (var j = 0; j < keys.length; j++) {
+            var kg = keys[j], cg = stds[kg];
+            if (!cg || typeof cg !== 'object') continue;
+            var tg = String(cg.target_type || '').toLowerCase();
+            if (tg === 'group' || kg.indexOf('grp:') === 0) {
+                var gName = String(cg.group_name || cg.label || kg.replace(/^grp:/, '')).trim();
+                var gPath = String(cg.label || '').trim();
+                var ancPath = ancList.join(' ➔ ');
+                var matchByAnc = (gName && ancList.indexOf(gName) !== -1) || (gPath && (ancPath === gPath || ancPath.indexOf(gPath + ' ➔ ') === 0));
+                var matchByCol = Array.isArray(cg.cols) && cg.cols.some(function(cc) {
+                    var cl = String(cc || '').trim().toLowerCase();
+                    return cl && (colDb === cl || baseCol === cl);
+                });
+                if (matchByAnc || matchByCol) return cg;
+            }
+        }
+
+        // 3. Target Baris Matriks 2D eksplisit
+        for (var m = 0; m < keys.length; m++) {
+            var kr = keys[m], cr = stds[kr];
+            if (!cr || typeof cr !== 'object') continue;
+            var tr = String(cr.target_type || '').toLowerCase();
+            if (tr === 'grid_row' || kr.indexOf('grid:') === 0) {
+                var targetPos = String(cr.grid_pos || kr.replace(/^grid:/, '')).trim();
+                if (targetPos && gridPos && gridPos === targetPos) return cr;
+            }
+        }
+
+        // 4. Mode Legacy
+        for (var n = 0; n < keys.length; n++) {
+            var kl = keys[n], cl = stds[kl];
+            if (!cl || typeof cl !== 'object') continue;
+            if (cl.target_type || kl.indexOf('col:') === 0 || kl.indexOf('grp:') === 0 || kl.indexOf('grid:') === 0) continue;
+            if (
+                (colName && (colName === kl || colName.indexOf(kl) === 0 || kl.indexOf(colName) === 0)) ||
+                (gridPos && (gridPos === kl || gridPos.indexOf(kl) === 0 || kl.indexOf(gridPos) === 0)) ||
+                (paramName && (paramName === kl || paramName.indexOf(kl) === 0 || kl.indexOf(paramName) === 0))
+            ) {
+                return cl;
+            }
+        }
+        return null;
+    }
+
+    $(container).find('.dyn-number-input').each(function() {
+        var el = this;
+        var cfg = resolveStd(el);
         var stdLabelEl = el.parentNode ? el.parentNode.querySelector('.dyn-std-label') : null;
+        var origRo = (el.getAttribute('data-orig-readonly') === '1');
+        var wasModelLocked = (el.getAttribute('data-model-locked') === '1');
 
         if (cfg) {
             var isAct = (cfg.active === undefined || parseInt(cfg.active) === 1);
             if (!isAct) {
+                el.setAttribute('data-model-locked', '1');
+                el.setAttribute('type', 'text');
                 el.value = '-';
                 el.readOnly = true;
+                el.removeAttribute('required');
                 el.style.backgroundColor = '#e9ecef';
                 el.dataset.hasError = "0";
                 if (stdLabelEl) {
@@ -764,8 +830,19 @@ function applyDynamicModelStandards(stds, modelName) {
                     stdLabelEl.textContent = (modelName ? modelName + ': ' : '') + 'Tidak Diukur';
                 }
             } else {
-                el.readOnly = false;
-                el.style.backgroundColor = '';
+                if (wasModelLocked) {
+                    el.removeAttribute('data-model-locked');
+                    el.setAttribute('type', 'number');
+                    if (el.value === '-') el.value = '';
+                    el.readOnly = origRo;
+                    el.style.backgroundColor = origRo ? '#e9ecef' : '';
+                    if (!origRo && el.getAttribute('data-is-required') === '1') {
+                        el.setAttribute('required', 'required');
+                    }
+                } else if (!origRo) {
+                    el.readOnly = false;
+                    el.style.backgroundColor = '';
+                }
                 if (cfg.min !== '' && cfg.min !== null && cfg.min !== undefined) {
                     el.setAttribute('data-min', cfg.min);
                 } else {
@@ -782,25 +859,37 @@ function applyDynamicModelStandards(stds, modelName) {
                 if (stdLabelEl) {
                     stdLabelEl.className = 'dyn-std-label text-primary fw-semibold d-block mt-1';
                     stdLabelEl.style.fontSize = '10px';
-                    stdLabelEl.textContent = 'Std: ' + minLbl + ' ~ ' + maxLbl;
+                    stdLabelEl.textContent = ((cfg.min !== '' && cfg.min !== null && cfg.min !== undefined) || (cfg.max !== '' && cfg.max !== null && cfg.max !== undefined))
+                        ? ('Std: ' + minLbl + ' ~ ' + maxLbl)
+                        : '';
                 }
             }
         } else {
+            if (wasModelLocked) {
+                el.removeAttribute('data-model-locked');
+                el.setAttribute('type', 'number');
+                if (el.value === '-') el.value = '';
+                el.readOnly = origRo;
+                el.style.backgroundColor = origRo ? '#e9ecef' : '';
+                if (!origRo && el.getAttribute('data-is-required') === '1') {
+                    el.setAttribute('required', 'required');
+                }
+            }
             var origMin = el.getAttribute('data-orig-min');
             var origMax = el.getAttribute('data-orig-max');
-            if (origMin) el.setAttribute('data-min', origMin); else el.removeAttribute('data-min');
-            if (origMax) el.setAttribute('data-max', origMax); else el.removeAttribute('data-max');
+            if (origMin !== null && origMin !== '') el.setAttribute('data-min', origMin); else el.removeAttribute('data-min');
+            if (origMax !== null && origMax !== '') el.setAttribute('data-max', origMax); else el.removeAttribute('data-max');
             if (stdLabelEl) {
-                var defMin = origMin ? origMin : '-∞';
-                var defMax = origMax ? origMax : '∞';
+                var defMin = (origMin !== null && origMin !== '') ? origMin : '-∞';
+                var defMax = (origMax !== null && origMax !== '') ? origMax : '∞';
                 stdLabelEl.className = 'dyn-std-label text-muted d-block mt-1';
                 stdLabelEl.style.fontSize = '10px';
-                stdLabelEl.textContent = (origMin || origMax) ? ('Std: ' + defMin + ' ~ ' + defMax) : '';
+                stdLabelEl.textContent = ((origMin !== null && origMin !== '') || (origMax !== null && origMax !== '')) ? ('Std: ' + defMin + ' ~ ' + defMax) : '';
             }
         }
 
-        if (typeof checkInputMinMax === 'function') {
-            checkInputMinMax(el, false);
+        if (typeof window.checkInputMinMax === 'function') {
+            window.checkInputMinMax(el, false);
         }
     });
 }
