@@ -863,14 +863,38 @@ class Socialization extends BaseController
 
         $user          = $this->getCurrentUser();
         $recipients    = $this->recipientModel->getByFormId((int) $id);
+        $canManage     = $this->canManageForm($form, $user);
         $visibleTabs   = $this->getVisibleTabs($form, $user);
         $canSubmitExec = $this->canSubmitExecSecHead($form, $user);
         $canSubmitOrig = $this->canSubmitOrigSecHead($form, $user);
         $canSubmitQa   = $this->canSubmitQaQc($form, $user);
         $qaEmpIdsList  = $this->parseEmpIds($form['qa_empids'] ?? null);
 
-        $requestedTab = (string) ($this->request->getGet('tab') ?: 'seg1');
-        $activeTab    = in_array($requestedTab, $visibleTabs, true) ? $requestedTab : 'seg1';
+        $signedCount = 0;
+        foreach ($recipients as $r) {
+            if ((int) $r['is_signed'] === 1) {
+                $signedCount++;
+            }
+        }
+
+        $requestedTab = trim((string) $this->request->getGet('tab'));
+        if ($requestedTab === '') {
+            // Arahkan otomatis ke tab tugas yang menunggu persetujuan user (selain Originator) agar Section Head / QA tidak keliru klik Sign Peserta di Tab 1
+            if (!$canManage) {
+                if ($canSubmitExec && empty($form['exec_confirmed_at']) && $signedCount >= 1) {
+                    $requestedTab = 'seg2';
+                } elseif ($canSubmitOrig && empty($form['confirmed_at']) && !empty($form['impl_submitted_at'])) {
+                    $requestedTab = 'seg3';
+                } elseif ($canSubmitQa && !empty($form['confirmed_at']) && empty($form['return_doc_control_at'])) {
+                    $requestedTab = 'seg4';
+                } else {
+                    $requestedTab = 'seg1';
+                }
+            } else {
+                $requestedTab = 'seg1';
+            }
+        }
+        $activeTab = in_array($requestedTab, $visibleTabs, true) ? $requestedTab : 'seg1';
 
         $currentUserRecipient = null;
         foreach ($recipients as $r) {
@@ -901,7 +925,7 @@ class Socialization extends BaseController
             'materialViewed'       => $materialViewed,
             'recipients'           => $recipients,
             'user'                 => $user,
-            'canManage'            => $this->canManageForm($form, $user),
+            'canManage'            => $canManage,
             'currentUserRecipient' => $currentUserRecipient,
             'docTypeOptions'       => self::DOC_TYPE_OPTIONS,
             'affectedDocOptions'   => self::AFFECTED_DOC_OPTIONS,
@@ -1048,13 +1072,6 @@ class Socialization extends BaseController
             'socialization_date'        => $this->normalizeDate($this->request->getPost('socialization_date')),
             'socialization_note'        => $socializationNote !== '' ? $socializationNote : null,
             'socialization_attachments' => !empty($finalAttachments) ? json_encode($finalAttachments) : null,
-            'exec_sec_head_email'       => trim((string) $this->request->getPost('exec_sec_head_email')) ?: null,
-            'implementation_record' => trim((string) $this->request->getPost('implementation_record')) ?: null,
-            'orig_sec_head_email'   => trim((string) $this->request->getPost('orig_sec_head_email')) ?: null,
-            'qa_email'              => trim((string) $this->request->getPost('qa_email')) ?: null,
-            'model_name'            => trim((string) $this->request->getPost('model_name')) ?: null,
-            'lot_number'            => trim((string) $this->request->getPost('lot_number')) ?: null,
-            'remarks'               => trim((string) $this->request->getPost('remarks')) ?: null,
         ]);
 
         return redirect()->to(base_url('sosialisasi/detail/' . $id))

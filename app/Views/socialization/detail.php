@@ -519,6 +519,41 @@
                     </div>
                 </div>
 
+                <!-- BANNER PENGINGAT TUGAS APPROVAL KHUSUS SECTION HEAD / QA-QC AGAR TIDAK SALAH KLIK SIGN PESERTA -->
+                <?php if (!empty($canSubmitExec) && !$execDone && $hasMinOneSigned): ?>
+                    <div class="alert alert-danger border-danger shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                        <div>
+                            <strong><i class="fas fa-exclamation-circle me-1"></i> Tugas Anda: Approve sebagai Section Head Objek (Executor)</strong><br>
+                            <small>Jangan gunakan tombol hijau Sign Peserta di bawah jika Anda bermaksud melakukan konfirmasi Section Head. Silakan buka tab <strong>Sec. Head Objek</strong>.</small>
+                        </div>
+                        <a href="<?= base_url('sosialisasi/detail/' . $form['id'] . '?tab=seg2') ?>" class="btn btn-danger btn-sm fw-bold">
+                            <i class="fas fa-stamp me-1"></i> Buka Tab Approve Sec. Head Objek
+                        </a>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($canSubmitOrig) && !$origDone && !empty($form['impl_submitted_at'])): ?>
+                    <div class="alert alert-danger border-danger shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                        <div>
+                            <strong><i class="fas fa-exclamation-circle me-1"></i> Tugas Anda: Approve sebagai Section Head Originator</strong><br>
+                            <small>Jangan gunakan tombol hijau Sign Peserta di bawah jika Anda bermaksud menyetujui Implementation Record. Silakan buka tab <strong>Segment 3: Impl. Record</strong>.</small>
+                        </div>
+                        <a href="<?= base_url('sosialisasi/detail/' . $form['id'] . '?tab=seg3') ?>" class="btn btn-danger btn-sm fw-bold">
+                            <i class="fas fa-stamp me-1"></i> Buka Tab Approve Sec. Head Originator
+                        </a>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($canSubmitQa) && $origDone && !$qaDone): ?>
+                    <div class="alert alert-success border-success shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                        <div>
+                            <strong><i class="fas fa-check-double me-1"></i> Tugas Anda: Validasi Return to Document Control (QA/QC)</strong><br>
+                            <small>Silakan buka tab <strong>Segment 4: QA/QC Return</strong> untuk mencatat tanggal pengembalian dokumen.</small>
+                        </div>
+                        <a href="<?= base_url('sosialisasi/detail/' . $form['id'] . '?tab=seg4') ?>" class="btn btn-success btn-sm fw-bold">
+                            <i class="fas fa-check-double me-1"></i> Buka Tab Segment 4 QA/QC
+                        </a>
+                    </div>
+                <?php endif; ?>
+
                 <!-- SELF-SIGN STAMP BANNER (Jelas, Besar, Ber-outline Hijau agar User Langsung Fokus) -->
                 <?php if ($alreadySigned): ?>
                     <div class="card border-0 shadow-sm mb-4 border-start border-4 border-success">
