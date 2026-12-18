@@ -1,165 +1,135 @@
+<?php
+/**
+ * FORM INPUT - SL38-P-HT (SM-HT-003 Revisi 01)
+ * Production Control Sheet Hot Test (Single Laser 3.8t)
+ */
+if (!function_exists('hcGetInputVal')) {
+    function hcGetInputVal($alldata, int $rowIdx, string $colDb): string {
+        if (!is_array($alldata) || $colDb === '') return '';
+        $baseCol = preg_replace('/[a-z]$/i', '', $colDb);
+        if (isset($alldata[$rowIdx][$colDb])) return (string)$alldata[$rowIdx][$colDb];
+        if (isset($alldata[$rowIdx][$baseCol])) return (string)$alldata[$rowIdx][$baseCol];
+        if ($rowIdx === 0 && isset($alldata[0][$colDb])) return (string)$alldata[0][$colDb];
+        return '';
+    }
+}
+$row1Items = [
+    ['col' => 'par017', 'lbl' => 'LDs.Err <01>'],
+    ['col' => 'par018', 'lbl' => 'LDo.Err <02>'],
+    ['col' => 'par019', 'lbl' => 'Iop.Err/PIop.Err <03>'],
+    ['col' => 'par020', 'lbl' => 'Kink.Err <04>'],
+    ['col' => 'par021', 'lbl' => 'SP1.Err/SP2.Err <05>'],
+    ['col' => 'par022', 'lbl' => 'LDIr.Err <06>'],
+    ['col' => 'par023', 'lbl' => 'TIop.Err <07>'],
+    ['col' => 'par024', 'lbl' => 'TKink.Err <08>'],
+    ['col' => 'par025', 'lbl' => 'TSP1.Err/TSP2.Err <09>'],
+    ['col' => 'par026', 'lbl' => 'If LD <11>'],
+    ['col' => 'par027', 'lbl' => 'LD.Ir <12>'],
+    ['col' => 'par028', 'lbl' => 'RdPo/RdI <13>'],
+    ['col' => 'par029', 'lbl' => 'Vop1/Vop2 <14>'],
+];
+$row2Items = [
+    ['col' => 'par017', 'lbl' => 'Iop1/Iop2 <15>'],
+    ['col' => 'par018', 'lbl' => 'Ith <16>'],
+    ['col' => 'par019', 'lbl' => 'Eta0/1/2 <17>'],
+    ['col' => 'par020', 'lbl' => 'L.Kink1-4 <18>'],
+    ['col' => 'par021', 'lbl' => 'Pmax/Ppmax <19>'],
+    ['col' => 'par022', 'lbl' => 'Tith <1A>'],
+    ['col' => 'par023', 'lbl' => 'TEta0/1/2 <1B>'],
+    ['col' => 'par024', 'lbl' => 'TLKink1-4 <1C>'],
+    ['col' => 'par025', 'lbl' => 'Imax/Pimax <20>'],
+    ['col' => 'par026', 'lbl' => 'Tipnt <21>'],
+    ['col' => 'par027', 'lbl' => 'TLp <22>'],
+    ['col' => 'par028', 'lbl' => 'Wop1 <26>'],
+    ['col' => 'par029', 'lbl' => 'Wop2 <27>'],
+];
+$row3Items = [
+    ['col' => 'par017', 'lbl' => 'TWop1 <28>'],
+    ['col' => 'par018', 'lbl' => 'TWop2 <29>'],
+    ['col' => 'par019', 'lbl' => 'Lp <2A>'],
+    ['col' => 'par020', 'lbl' => 'TVop1/TVop2 <2B>'],
+    ['col' => 'par021', 'lbl' => 'TIop1/TIop2 <2C>'],
+    ['col' => 'par022', 'lbl' => 'Tpmax <2D>'],
+    ['col' => 'par023', 'lbl' => 'TImax <2E>'],
+    ['col' => 'par024', 'lbl' => 'dLp(P1)_1 <2F>'],
+    ['col' => 'par025', 'lbl' => 'Rank 2'],
+    ['col' => 'par026', 'lbl' => 'Rank 3'],
+    ['col' => 'par027', 'lbl' => 'Other'],
+    ['col' => '',       'lbl' => ''],
+    ['col' => '',       'lbl' => ''],
+];
+$isEdit = !empty($alldata);
+?>
 <div class="table-responsive" id="sl38-p-ht">
-<?= csrf_field(); ?>
-<input type="hidden" name="cnt-proses" value="3">
-<input type="hidden" id="number-edit" name="number-edit" value=<?php if(isset($alldata)){echo $number;} ?>>
-          <table class="table table-striped-columns" 
-            >
-            <thead align="center">
-              <tr>
-                <th colspan="19" scope="col"><?php echo nl2br("HOT TEST")?></th>
-              </tr>
-            </thead>
-            <thead align="center">
-              <tr>
-                <th class="input-form" colspan="4" scope="col" >Quantity</th>
-                <th class="input-form" colspan="13" scope="col" >Failure Item</th>
-              </tr>
+    <?= csrf_field(); ?>
+    <input type="hidden" id="cnt-proses" name="cnt-proses" value="3">
+    <input type="hidden" id="number-edit" name="number-edit" value="<?= ($isEdit && isset($number)) ? esc($number) : '' ?>">
 
-              <tr>
-                <th class="input-form" rowspan="3" >Input</th>
-                <th class="input-form" rowspan="3" >Output</th>
-                <th class="input-form" rowspan="3" >Reject</th>
-                <th class="input-form" rowspan="3" >Yield (%)</th>
-                <th class="input-form"  >LDs.Err (01)</th>
-                <th class="input-form"  >LDo.Err (02)</th>
-                <th class="input-form"  >lop.Err / Plop.Err (03)</th>
-                <th class="input-form"  >Kink.Err (04)</th>
-                <th class="input-form"  >SP1.Err / SP2.Err (05)</th>
-                <th class="input-form"  >LDlr.Err (06)</th>
-                <th class="input-form"  >Tlop.Err (07)</th>
-                <th class="input-form"  >TKink.Err (08)</th>
-                <th class="input-form"  >TSP1.Err / TSP2.Err (09)</th>
-                <th class="input-form"  >lf LD (11)</th>
-                <th class="input-form"  >LD.lr (12)</th>
-                <th class="input-form"  >RdPo/ Rdl (13)</th>
-                <th class="input-form"  >Vop1/Vop2 (14)</th>
-              </tr>
-
-            <tr>              
-                <th class="input-form" scope="col">lop1/lop2 (15)</th>
-                <th class="input-form" scope="col">lth (16)</th>
-                <th class="input-form" scope="col">Eta0/1/2 (17)</th>
-                <th class="input-form" scope="col">L.Kink1-4 (18)</th>
-                <th class="input-form" scope="col">Pmax/ Ppmax (19)</th>
-                <th class="input-form" scope="col">Tith (1a)</th>
-                <th class="input-form" scope="col">TEta0/1/2 (1B)</th>
-                <th class="input-form" scope="col">TLKink1-4 (1C)</th>
-                <th class="input-form" scope="col">lmax/ Pimax (20)</th>
-                <th class="input-form" scope="col">Tipnt (21)</th>
-                <th class="input-form" scope="col">TLp (22)</th>
-                <th class="input-form" scope="col">Wop1 (26)</th>
-                <th class="input-form" scope="col">Wop2 (27)</th>
-            </tr>
-
+    <table class="table table-striped-columns table-bordered align-middle text-center">
+        <thead align="center">
             <tr>
-                <th class="input-form" scope="col">TWop1 (28)</th>
-                <th class="input-form" scope="col">Twop2 (29)</th>
-                <th class="input-form" scope="col">Lp (2A)</th>
-                <th class="input-form" scope="col">TVop1/ TVop2 (2B)</th>
-                <th class="input-form" scope="col">Tlop1/Tlop2 (2C)</th>
-                <th class="input-form" scope="col">Tpmax (2D)</th>
-                <th class="input-form" scope="col">Tlmax (2E)</th>
-                <th class="input-form" scope="col">dLp(P1)_1 (2F)</th>
-                <th class="input-form" scope="col">Rank 2</th>
-                <th class="input-form" scope="col">Rank 3</th>
-                <th class="input-form" scope="col">Other</th>
-                <th class="input-form" scope="col"></th>
-                <th class="input-form" scope="col"></th>
+                <th colspan="16" scope="col">
+                    PRODUCTION CONTROL SHEET HOT TEST (Single Laser 3.8t - SM-HT-003 REV. 01)
+                </th>
             </tr>
-
-            </thead>
-            <tbody>
-                <td rowspan="1" >
-                  <input type="number"  oninput="" step="1" class="form-control" id="par013" name="par013" onkeyup="quantityChange1()" onchange="quantityChange1()" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par013']." readonly";} ?>>
+            <tr>
+                <th class="input-form" colspan="3">Quantity</th>
+                <th class="input-form" colspan="13">Failure Item</th>
+            </tr>
+            <tr>
+                <th class="input-form" rowspan="3" style="min-width: 90px;">Input</th>
+                <th class="input-form" rowspan="3" style="min-width: 90px;">Output</th>
+                <th class="input-form" rowspan="3" style="min-width: 90px;">Reject</th>
+                <?php foreach ($row1Items as $it): ?>
+                    <th class="input-form"><?= esc($it['lbl']) ?></th>
+                <?php endforeach; ?>
+            </tr>
+            <tr>
+                <?php foreach ($row2Items as $it): ?>
+                    <th class="input-form"><?= esc($it['lbl']) ?></th>
+                <?php endforeach; ?>
+            </tr>
+            <tr>
+                <?php foreach ($row3Items as $it): ?>
+                    <th class="input-form"><?= $it['lbl'] !== '' ? esc($it['lbl']) : '&nbsp;' ?></th>
+                <?php endforeach; ?>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td rowspan="3">
+                    <input type="number" step="1" min="0" class="form-control text-center" id="par013" name="par013" onkeyup="quantityChange4()" onchange="quantityChange4()" value="<?= esc(hcGetInputVal($alldata ?? null, 0, 'par013')) ?>" <?= $isEdit ? 'readonly' : '' ?> placeholder="Input">
                 </td>
-                <td rowspan="2" >
-                  <input type="number"  oninput="" step="1" class="form-control" id="par014" name="par014" onkeyup="quantityChange1()" onchange="quantityChange1()" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par014'];} ?>>
+                <td rowspan="3">
+                    <input type="number" step="1" min="0" class="form-control text-center" id="par014" name="par014" onkeyup="quantityChange4()" onchange="quantityChange4()" value="<?= esc(hcGetInputVal($alldata ?? null, 0, 'par014')) ?>" placeholder="Output">
                 </td>
-                 <td rowspan="2" >
-                  <input type="number" step="1"class="form-control" id="par015" name="par015" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par015'];} ?> readonly>
+                <td rowspan="3">
+                    <input type="number" step="1" min="0" class="form-control text-center" id="par015" name="par015" value="<?= esc(hcGetInputVal($alldata ?? null, 0, 'par015')) ?>" readonly placeholder="Reject">
                 </td>
-                <td rowspan="2" >
-                  <input type="number" step="0.01" class="form-control" id="par016" name="par016" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par016'];} ?> readonly>
+                <?php foreach ($row1Items as $it): $cid = $it['col'] . 'a'; ?>
+                <td>
+                    <input type="number" step="1" min="0" class="form-control text-center" style="min-width: 72px;" id="<?= $cid ?>" name="<?= $cid ?>" value="<?= esc(hcGetInputVal($alldata ?? null, 0, $it['col'])) ?>" title="<?= esc($it['lbl']) ?>" placeholder="0">
                 </td>
-                <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par017a" name="par017a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par017'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par017b" name="par017b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par017'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par017c" name="par017c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par017'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par018a" name="par018a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par018'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par018b" name="par018b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par018'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par018c" name="par018c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par018'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par019a" name="par019a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par019'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par019b" name="par019b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par019'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par019c" name="par019c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par019'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par020a" name="par020a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par020'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par020b" name="par020b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par020'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par020c" name="par020c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par020'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par021a" name="par021a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par021'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par021b" name="par021b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par021'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par021c" name="par021c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par021'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par022a" name="par022a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par022'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par022b" name="par022b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par022'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par022c" name="par022c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par022'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par023a" name="par023a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par023'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par023b" name="par023b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par023'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par023c" name="par023c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par023'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par024a" name="par024a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par024'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par024b" name="par024b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par024'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par024c" name="par024c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par024'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par025a" name="par025a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par025'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par025b" name="par025b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par025'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par025c" name="par025c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par025'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par026a" name="par026a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par026'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par026b" name="par026b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par026'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par026c" name="par026c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par026'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par027a" name="par027a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par027'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par027b" name="par027b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par027'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par027c" name="par027c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par027'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par028a" name="par028a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par028'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par028b" name="par028b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par028'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par028c" name="par028c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par028'];} ?>>
-                </td> <td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par029a" name="par029a" <?php if(isset($alldata)){echo 'value='.$alldata[0]['par029'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par029b" name="par029b" <?php if(isset($alldata)){echo 'value='.$alldata[1]['par029'];} ?>>
-                </td<td rowspan="2" >
-                  <input type="number" step="0.00000001"class="form-control" id="par029c" name="par029c" <?php if(isset($alldata)){echo 'value='.$alldata[2]['par029'];} ?>>
+                <?php endforeach; ?>
+            </tr>
+            <tr>
+                <?php foreach ($row2Items as $it): $cid = $it['col'] . 'b'; ?>
+                <td>
+                    <input type="number" step="1" min="0" class="form-control text-center" style="min-width: 72px;" id="<?= $cid ?>" name="<?= $cid ?>" value="<?= esc(hcGetInputVal($alldata ?? null, 1, $it['col'])) ?>" title="<?= esc($it['lbl']) ?>" placeholder="0">
                 </td>
-            </tbody>
-          </table>
-        </div>
+                <?php endforeach; ?>
+            </tr>
+            <tr>
+                <?php foreach ($row3Items as $it): ?>
+                    <?php if ($it['col'] !== ''): $cid = $it['col'] . 'c'; ?>
+                    <td>
+                        <input type="number" step="1" min="0" class="form-control text-center" style="min-width: 72px;" id="<?= $cid ?>" name="<?= $cid ?>" value="<?= esc(hcGetInputVal($alldata ?? null, 2, $it['col'])) ?>" title="<?= esc($it['lbl']) ?>" placeholder="0">
+                    </td>
+                    <?php else: ?>
+                    <td class="bg-light text-muted">-</td>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </tr>
+        </tbody>
+    </table>
+</div>

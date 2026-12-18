@@ -1,196 +1,206 @@
-<div class="table-responsive w-auto mt-3" id="sl56-p-ft1">
-<input type="hidden" id="cnt-table" value="1">
-    <?= csrf_field(); ?>
-    <table class="table table-bordered table-hover"  id="table1">
-        <thead align="center">
-            <tr>
-            <th colspan="27" scope="col"><?php echo nl2br("FINAL TEST \n (Blue Laser/ Green Laser/ Violet/ Cyan Laser)")?></th>
-            </tr>
-        </thead>
-        <thead align="center">
-            <tr>
-                <th rowspan="5" >No.</th>
-                <th rowspan="5" >Operator Start</th>         
-                <th rowspan="5" >Shift/Group </th>
-                <th rowspan="5" >Operator Finish</th>         
-                <th rowspan="5" >Shift/Group </th>
-                <th rowspan="5" >Mch. No.</th>         
-                <th rowspan="5" >Model</th>
-                <th rowspan="5" >Lot No.</th> 
-                <th rowspan="5" >Date (dd/mm/yyyy)</th>
-                <th colspan="4" scope="col" >Quantity</th>
-                <th colspan="14" scope="col" >Failure Item</th>
-            </tr>
-        
-            <tr>            
-                <th  rowspan="4">Input</th>
-                <th  rowspan="4">Output</th>
-                <th  rowspan="4">Reject</th> 
-                <th  rowspan="4">Yield</th>
-                <th  >lmop <br> (00)</th>
-                <th  >lf.LD <br> (01)</th>
-                <th  >LD.Ir <br> (02)</th>
-                <th  >Vop <br> (03)</th>
-                <th  >lop <br> (04)</th>
-                <th  >lth <br> (05)</th>
-                <th  >Eta <br> (06)</th>
-                <th  >L.Kink2 <br> (07)</th>
-                <th  >Pmax <br> (08)</th>
-                <th  >Imax<br> (09)</th>
-                <th  >Pol <br> (0A)</th>
-                <th  >PhPI <br> (0B)</th>
-                <th  >Thv <br> (0C)</th>
-                <th  >Thh <br> (0D)</th>
-            </tr>
-        
-            <tr>                
-                <th scope="col">Phv <br> (0E)</th>
-                <th scope="col">Phh <br> (0F)</th>
-                <th scope="col">Rpv <br> (10)</th>
-                <th scope="col">Rph <br> (11)</th>
-                <th scope="col">Lp <br> (12)</th>
-                <th scope="col">LD Short <br> (13)</th>
-                <th scope="col">LD Open <br> (14)</th>
-                <th scope="col">lop. Err <br> (15)</th>
-                <th scope="col">Kink.Err <br> (16)</th>
-                <th scope="col">Pol.Err <br> (17)</th>
-                <th scope="col">FFV.Err <br> (18)</th>
-                <th scope="col">FFh.Err <br> (19)</th>
-                <th scope="col">SP.Err <br> (1A)</th>
-                <th scope="col">LDIr.Err <br> (1B)</th>
-            </tr>
-            <tr>  
-                <th scope="col">lm.Err/ Vnr/ ldark/ lfPD/ m.Kink/PDIr.Err <br> (1C)</th>
-                <th scope="col">L.Kink3 <br> (1D)</th>
-                <th scope="col">L.Kink4 <br> (1E)</th>
-                <th scope="col">RdPo <br> (1F)</th>
-                <th scope="col">CP(lmax) <br> (20)</th>
-                <th scope="col">HPlop1 <br> (21)</th>
-                <th scope="col">HPlop 2,3 <br> (22)</th>
-                <th scope="col">HPEta <br> (23)</th>
-                <th scope="col">L.kink1 <br> (24)</th>
-                <th scope="col">HPKink 1,2 <br> (25)</th>
-                <th scope="col">HPKink3 <br> (26)</th>
-                <th scope="col">*Thv <br> (27)</th>
-                <th scope="col">*Thh <br> (28)</th>
-                <th scope="col">*Phv <br> (29)</th>
-            </tr>
+<?php
+/**
+ * TABEL HISTORY - SL56-P-FT1 (SL-FT-007 Revisi 03)
+ * Production Control Sheet Final Test (Blue Laser / Green Laser / Violet / Cyan Laser)
+ */
+if (!function_exists('hcResolveEmpId')) {
+    function hcResolveEmpId($val): string {
+        $clean = trim((string)$val);
+        if ($clean === '' || $clean === '-') return '-';
+        if (class_exists('\App\Models\EmpModel') && method_exists('\App\Models\EmpModel', 'resolveNameToEmpId')) {
+            return \App\Models\EmpModel::resolveNameToEmpId($clean);
+        }
+        return $clean;
+    }
+}
+if (!function_exists('hcFormatCheckedEmpId')) {
+    function hcFormatCheckedEmpId($row): string {
+        if (!is_array($row)) return '-';
+        if (!empty($row['supervisor']) && $row['supervisor'] !== '-') return hcResolveEmpId($row['supervisor']) . ' (Supervisor)';
+        if (!empty($row['leader']) && $row['leader'] !== '-') return hcResolveEmpId($row['leader']) . ' (Leader)';
+        if (!empty($row['foreman']) && $row['foreman'] !== '-') return hcResolveEmpId($row['foreman']) . ' (Foreman)';
+        return '-';
+    }
+}
 
-            <tr>  
-                <th scope="col">*Phh <br> (2A)</th>
-                <th scope="col">Clop. Err <br> (2B)</th>
-                <th scope="col">HPlop. Err <br> (2C)</th>
-                <th scope="col">Ckink. Err <br> (2D)</th>
-                <th scope="col">HHPkink. Err <br> (2E)</th>
-                <th scope="col"> </th>
-                <th scope="col">Others </th>
-                <th scope="col">RANK 2</th>
-                <th scope="col">RANK 3</th>
-                <th scope="col">RANK 4</th>
-                <th scope="col">RANK 5</th>
-                <th scope="col"> </th>
-                <th scope="col"> </th>
-                <th scope="col"> </th>
+$rawRows = is_array($alldata ?? null) ? $alldata : [];
+$groupedLots = [];
+$idxMap = [];
+foreach ($rawRows as $r) {
+    $numKey = isset($r['number']) && $r['number'] !== '' ? (string)$r['number'] : ('row_' . count($groupedLots));
+    $bNo = (int)($r['par001'] ?? 1);
+    if ($bNo < 1 || $bNo > 4) $bNo = 1;
+    if (!isset($idxMap[$numKey])) {
+        $idxMap[$numKey] = count($groupedLots);
+        $groupedLots[] = [1 => null, 2 => null, 3 => null, 4 => null];
+    }
+    $gIdx = $idxMap[$numKey];
+    if ($groupedLots[$gIdx][$bNo] === null) {
+        $groupedLots[$gIdx][$bNo] = $r;
+    } else {
+        for ($k = 1; $k <= 4; $k++) {
+            if ($groupedLots[$gIdx][$k] === null) {
+                $groupedLots[$gIdx][$k] = $r;
+                break;
+            }
+        }
+    }
+}
+$failCols = ['par017','par018','par019','par020','par021','par022','par023','par024','par025','par026','par027','par028','par029','par030'];
+?>
+<div class="table-responsive w-auto mt-3" id="sl56-p-ft1">
+    <?= csrf_field(); ?>
+    <input type="hidden" id="cnt-table" value="1">
+    <input type="hidden" name="cnt-proses" value="4">
+    <table class="table table-bordered table-hover" id="table1">
+        <thead align="center">
+            <tr>
+                <th colspan="27" scope="col">
+                    PRODUCTION CONTROL SHEET FINAL TEST (Blue Laser / Green Laser / Violet / Cyan Laser — SL-FT-007 REV. 03)
+                </th>
+            </tr>
+            <tr>
+                <th rowspan="5">No.</th>
+                <th rowspan="5">Operator Start</th>
+                <th rowspan="5">Shift/Group</th>
+                <th rowspan="5">Operator Finish</th>
+                <th rowspan="5">Shift/Group</th>
+                <th rowspan="5">Mch. No.</th>
+                <th rowspan="5">Model Name</th>
+                <th rowspan="5">Lot No.</th>
+                <th rowspan="5">Date (dd/mm/yyyy)</th>
+                <th colspan="3" scope="col">Quantity</th>
+                <th colspan="14" scope="col">Failure Item</th>
+                <th rowspan="5">Checked By<br>Foreman</th>
+            </tr>
+            <tr>
+                <th rowspan="4">Input</th>
+                <th rowspan="4">Output</th>
+                <th rowspan="4">Reject</th>
+                <th>Imop<br>&lt;00&gt;</th>
+                <th>If.LD<br>&lt;01&gt;</th>
+                <th>LD.Ir<br>&lt;02&gt;</th>
+                <th>Vop<br>&lt;03&gt;</th>
+                <th>Iop<br>&lt;04&gt;</th>
+                <th>Ith<br>&lt;05&gt;</th>
+                <th>Eta<br>&lt;06&gt;</th>
+                <th>L.Kink2<br>&lt;07&gt;</th>
+                <th>Pmax<br>&lt;08&gt;</th>
+                <th>Imax<br>&lt;09&gt;</th>
+                <th>Pol<br>&lt;0A&gt;</th>
+                <th>PhPI<br>&lt;0B&gt;</th>
+                <th>Thv<br>&lt;0C&gt;</th>
+                <th>Thh<br>&lt;0D&gt;</th>
+            </tr>
+            <tr>
+                <th>Phv<br>&lt;0E&gt;</th>
+                <th>Phh<br>&lt;0F&gt;</th>
+                <th>Rpv<br>&lt;10&gt;</th>
+                <th>Rph<br>&lt;11&gt;</th>
+                <th>Lp<br>&lt;12&gt;</th>
+                <th>LD Short<br>&lt;13&gt;</th>
+                <th>LD Open<br>&lt;14&gt;</th>
+                <th>Iop. Err<br>&lt;15&gt;</th>
+                <th>Kink.Err<br>&lt;16&gt;</th>
+                <th>Pol.Err<br>&lt;17&gt;</th>
+                <th>FFV.Err<br>&lt;18&gt;</th>
+                <th>FFh.Err<br>&lt;19&gt;</th>
+                <th>SP.Err<br>&lt;1A&gt;</th>
+                <th>LDIr.Err<br>&lt;1B&gt;</th>
+            </tr>
+            <tr>
+                <th>Im.Err/Vnr/Idark/IfPD/m.Kink/PDIr.Err<br>&lt;1C&gt;</th>
+                <th>L.Kink3<br>&lt;1D&gt;</th>
+                <th>L.Kink4<br>&lt;1E&gt;</th>
+                <th>RdPo<br>&lt;1F&gt;</th>
+                <th>CP(Imax)<br>&lt;20&gt;</th>
+                <th>HPIop1<br>&lt;21&gt;</th>
+                <th>HPIop 2,3<br>&lt;22&gt;</th>
+                <th>HPEta<br>&lt;23&gt;</th>
+                <th>L.kink1<br>&lt;24&gt;</th>
+                <th>HPKink 1,2<br>&lt;25&gt;</th>
+                <th>HPKink3<br>&lt;26&gt;</th>
+                <th>*Thv<br>&lt;27&gt;</th>
+                <th>*Thh<br>&lt;28&gt;</th>
+                <th>*Phv<br>&lt;29&gt;</th>
+            </tr>
+            <tr>
+                <th>*Phh<br>&lt;2A&gt;</th>
+                <th>CIop. Err<br>&lt;2B&gt;</th>
+                <th>HPIop. Err<br>&lt;2C&gt;</th>
+                <th>CKink. Err<br>&lt;2D&gt;</th>
+                <th>HPkink. Err<br>&lt;2E&gt;</th>
+                <th>CPmax<br>&lt;2F&gt;</th>
+                <th>Others</th>
+                <th>RANK 2</th>
+                <th>RANK 3</th>
+                <th>RANK 4</th>
+                <th>RANK 5</th>
+                <th>&nbsp;</th>
+                <th>&nbsp;</th>
+                <th>&nbsp;</th>
             </tr>
         </thead>
         <tbody>
-            <?php for($i = 0; $i < count($alldata); $i=$i+4) { ?>
+            <?php if (count($groupedLots) > 0): ?>
+                <?php foreach ($groupedLots as $lotIdx => $blk):
+                    $r1 = $blk[1] ?? $blk[2] ?? $blk[3] ?? $blk[4] ?? [];
+                    $r2 = $blk[2] ?? [];
+                    $r3 = $blk[3] ?? [];
+                    $r4 = $blk[4] ?? [];
+                    $op1 = hcResolveEmpId(!empty($r1['empid']) && $r1['empid'] !== '-' ? $r1['empid'] : ($r1['name'] ?? '-'));
+                    $sg1 = (!empty($r1['shift']) && $r1['shift'] !== '-') ? ($r1['shift'] . ' / ' . ($r1['group'] ?? '-')) : '-';
+                    $op2Raw = !empty($r1['empid2']) && $r1['empid2'] !== '-' ? $r1['empid2'] : ($r1['name2'] ?? '');
+                    $hasOp2 = ($op2Raw !== '' && $op2Raw !== '-');
+                    $op2 = $hasOp2 ? hcResolveEmpId($op2Raw) : '-';
+                    $sg2 = ($hasOp2 && !empty($r1['shift2']) && $r1['shift2'] !== '-') ? ($r1['shift2'] . ' / ' . ($r1['group2'] ?? '-')) : '-';
+                    $dateStr = function_exists('getRecordWorkDate')
+                        ? getRecordWorkDate($r1, 'd/m/Y')
+                        : (!empty($r1['created_at']) && $r1['created_at'] !== '-' ? date('d/m/Y', strtotime((string)$r1['created_at'])) : '-');
+                ?>
                 <tr>
-                    <td rowspan="4" ><?= $i/4+1; ?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['name'];?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['shift'] .' / '. (string)$alldata[$i]['group'];?></td>
-                    <td rowspan="4" >
-                    <?php
-                        if((string)$alldata[$i]['name2']){
-                        echo  (string)$alldata[$i]['name2'];
-                        }
-                        else{
-                        echo "";
-                        }
-                    ?>
-                    </td>
-                    <td rowspan="4" >
-                    <?php
-                        if((string)$alldata[$i]['shift2']){
-                        echo (string)$alldata[$i]['shift2'] . ' / ' . (string)$alldata[$i]['group2'];
-                        }
-                        else{
-                        echo "";
-                        }
-                    ?>
-                    </td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['machno']; ?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['model']; ?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['lotno']; ?></td>
-                    <td rowspan="4" ><?= date('d/m/Y', strtotime((string)$alldata[$i]['created_at'])); ?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['par013']; ?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['par014']; ?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['par015']; ?></td>
-                    <td rowspan="4" ><?= (string)$alldata[$i]['par016']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par017']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par018']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par019']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par020']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par021']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par022']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par023']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par024']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par025']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par026']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par027']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par028']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par029']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i]['par030']; ?></td>
+                    <td rowspan="4" align="center"><?= $lotIdx + 1 ?></td>
+                    <td rowspan="4" align="center"><?= esc($op1) ?></td>
+                    <td rowspan="4" align="center"><?= esc($sg1) ?></td>
+                    <td rowspan="4" align="center"><?= esc($op2) ?></td>
+                    <td rowspan="4" align="center"><?= esc($sg2) ?></td>
+                    <td rowspan="4" align="center"><?= esc((string)($r1['machno'] ?? '-')) ?></td>
+                    <td rowspan="4" align="center"><?= esc((string)($r1['model'] ?? '-')) ?></td>
+                    <td rowspan="4" align="center"><?= esc((string)($r1['lotno'] ?? '-')) ?></td>
+                    <td rowspan="4" align="center"><?= esc($dateStr) ?></td>
+                    <td rowspan="4" align="center"><?= esc((string)($r1['par013'] ?? '-')) ?></td>
+                    <td rowspan="4" align="center"><?= esc((string)($r1['par014'] ?? '-')) ?></td>
+                    <td rowspan="4" align="center"><?= esc((string)($r1['par015'] ?? '-')) ?></td>
+                    <?php foreach ($failCols as $fc): ?>
+                        <td align="center"><?= ($v = trim((string)($r1[$fc] ?? ''))) !== '' ? esc($v) : '-' ?></td>
+                    <?php endforeach; ?>
+                    <td rowspan="4" align="center"><?= esc(hcFormatCheckedEmpId($r1)) ?></td>
                 </tr>
                 <tr>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par017']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par018']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par019']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par020']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par021']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par022']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par023']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par024']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par025']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par026']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par027']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par028']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par029']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+1]['par030']; ?></td>
+                    <?php foreach ($failCols as $fc): ?>
+                        <td align="center"><?= ($v = trim((string)($r2[$fc] ?? ''))) !== '' ? esc($v) : '-' ?></td>
+                    <?php endforeach; ?>
                 </tr>
                 <tr>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par017']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par018']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par019']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par020']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par021']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par022']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par023']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par024']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par025']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par026']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par027']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par028']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par029']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+2]['par030']; ?></td>
+                    <?php foreach ($failCols as $fc): ?>
+                        <td align="center"><?= ($v = trim((string)($r3[$fc] ?? ''))) !== '' ? esc($v) : '-' ?></td>
+                    <?php endforeach; ?>
                 </tr>
                 <tr>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par017']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par018']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par019']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par020']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par021']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par022']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par023']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par024']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par025']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par026']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par027']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par028']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par029']; ?></td>
-                    <td rowspan="1" ><?= (string)$alldata[$i+3]['par030']; ?></td>
+                    <?php foreach ($failCols as $idxCol => $fc): ?>
+                        <?php if ($idxCol < 11): ?>
+                        <td align="center"><?= ($v = trim((string)($r4[$fc] ?? ''))) !== '' ? esc($v) : '-' ?></td>
+                        <?php else: ?>
+                        <td align="center">-</td>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
                 </tr>
-            <?php } ?>
+                <?php endforeach; ?>
+            <?php else: ?>
+                <tr>
+                    <td colspan="27" class="text-center text-muted">Belum ada data history.</td>
+                </tr>
+            <?php endif; ?>
         </tbody>
     </table>
 </div>

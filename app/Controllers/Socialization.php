@@ -37,6 +37,10 @@ class Socialization extends BaseController
         'Other'             => 'Other',
     ];
 
+    private const ALLOWED_ATTACHMENT_EXTS = ['pdf', 'xlsx', 'xls', 'docx', 'doc', 'pptx', 'ppt', 'jpg', 'jpeg', 'png', 'webp'];
+    private const MAX_ATTACHMENT_SIZE     = 10485760; // 10 MB per file
+    private const MAX_ATTACHMENT_COUNT    = 10;
+
     public function __construct()
     {
         $this->session = \Config\Services::session();
@@ -217,6 +221,198 @@ class Socialization extends BaseController
         }
         $decoded = json_decode($val, true);
         return is_array($decoded) ? $decoded : [];
+    }
+
+    private function getAttachmentDir(): string
+    {
+        $dir = rtrim(WRITEPATH, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'socialization' . DIRECTORY_SEPARATOR;
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        return $dir;
+    }
+
+    private function decodeAttachments(?string $json): array
+    {
+        $items = $this->decodeJsonArray($json);
+        $clean = [];
+        foreach ($items as $item) {
+            if (!is_array($item) || empty($item['id']) || empty($item['stored_name'])) {
+                continue;
+            }
+            $clean[] = $item;
+        }
+        return $clean;
+    }
+
+    private function formHasMaterial(array $form): bool
+    {
+        if (trim((string) ($form['socialization_note'] ?? '')) !== '') {
+            return true;
+        }
+        return !empty($this->decodeAttachments($form['socialization_attachments'] ?? null));
+    }
+
+    private function getMaterialViewedSessionKey(int $formId, string $empid): string
+    {
+        return 'soc_mat_viewed_' . $formId . '_' . strtolower(trim($empid));
+    }
+
+    private function markMaterialViewedInSession(int $formId, string $empid): void
+    {
+        $this->session->set($this->getMaterialViewedSessionKey($formId, $empid), time());
+    }
+
+    private function hasUserViewedMaterial(int $formId, string $empid): bool
+    {
+        return !empty($this->session->get($this->getMaterialViewedSessionKey($formId, $empid)));
+    }
+
+    private function validateMaterialAcknowledgment(array $form, array $user): ?string
+    {
+        if (!$this->formHasMaterial($form)) {
+            return null;
+        }
+        if (!$this->hasUserViewedMaterial((int) $form['id'], (string) ($user['empid'] ?? ''))) {
+            return 'Anda harus membuka/melihat Note atau Dokumen sosialisasi terlebih dahulu sebelum melakukan Sign/Approve.';
+        }
+        if ((string) $this->request->getPost('material_acknowledged') !== '1') {
+            return 'Mohon centang konfirmasi bahwa Anda telah membaca dan memahami materi sosialisasi sebelum melakukan Sign/Approve.';
+        }
+        return null;
+    }
+
+    private function processUploadedAttachments(int $existingCount = 0): array
+    {
+        $rawFiles = $this->request->getFileMultiple('socialization_files');
+        if (!is_array($rawFiles)) {
+            $rawFiles = [];
+        }
+
+        $candidates = [];
+        foreach ($rawFiles as $file) {
+            if (!$file) {
+                continue;
+            }
+            if ($file->getError() === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            $candidates[] = $file;
+        }
+
+        if (empty($candidates)) {
+            return ['ok' => true, 'error' => '', 'files' => []];
+        }
+
+        if (($existingCount + count($candidates)) > self::MAX_ATTACHMENT_COUNT) {
+            return [
+                'ok'    => false,
+                'error' => 'Total dokumen lampiran maksimal ' . self::MAX_ATTACHMENT_COUNT . ' file per form.',
+                'files' => [],
+            ];
+        }
+
+        // Validasi semua file terlebih dahulu sebelum memindahkan ke disk
+        $validated = [];
+        foreach ($candidates as $file) {
+            $origName = (string) ($file->getClientName() ?: 'document');
+            $errCode  = $file->getError();
+
+            if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+                return [
+                    'ok'    => false,
+                    'error' => 'File "' . $origName . '" melebihi batas ukuran unggah (maksimal 10 MB per file).',
+                    'files' => [],
+                ];
+            }
+
+            if (!$file->isValid() || $file->hasMoved()) {
+                return [
+                    'ok'    => false,
+                    'error' => 'File "' . $origName . '" gagal diunggah: ' . $file->getErrorString(),
+                    'files' => [],
+                ];
+            }
+
+            $ext = strtolower((string) $file->getClientExtension());
+            if ($ext === '') {
+                $ext = strtolower((string) pathinfo($origName, PATHINFO_EXTENSION));
+            }
+
+            if (!in_array($ext, self::ALLOWED_ATTACHMENT_EXTS, true)) {
+                return [
+                    'ok'    => false,
+                    'error' => 'Format file "' . $origName . '" tidak diizinkan. Gunakan PDF, Excel, Word, PowerPoint, atau Gambar (JPG/PNG/WEBP).',
+                    'files' => [],
+                ];
+            }
+
+            $size = (int) $file->getSize();
+            if ($size <= 0 || $size > self::MAX_ATTACHMENT_SIZE) {
+                return [
+                    'ok'    => false,
+                    'error' => 'Ukuran file "' . $origName . '" harus antara 1 byte hingga 10 MB.',
+                    'files' => [],
+                ];
+            }
+
+            $validated[] = [
+                'file'      => $file,
+                'orig_name' => $origName,
+                'ext'       => $ext,
+                'mime'      => (string) ($file->getClientMimeType() ?: 'application/octet-stream'),
+                'size'      => $size,
+            ];
+        }
+
+        $dir   = $this->getAttachmentDir();
+        $saved = [];
+        try {
+            foreach ($validated as $item) {
+                /** @var \CodeIgniter\HTTP\Files\UploadedFile $fileObj */
+                $fileObj    = $item['file'];
+                $storedName = $fileObj->getRandomName();
+                $fileObj->move($dir, $storedName);
+
+                $saved[] = [
+                    'id'            => 'att_' . bin2hex(random_bytes(6)),
+                    'stored_name'   => $storedName,
+                    'original_name' => $item['orig_name'],
+                    'ext'           => $item['ext'],
+                    'mime'          => $item['mime'],
+                    'size'          => $item['size'],
+                    'uploaded_at'   => date('Y-m-d H:i:s'),
+                ];
+            }
+        } catch (\Throwable $e) {
+            $this->deleteAttachmentFiles($saved);
+            log_message('error', 'Gagal memindahkan file lampiran sosialisasi: ' . $e->getMessage());
+            return [
+                'ok'    => false,
+                'error' => 'Gagal menyimpan file dokumen ke server. Silakan coba lagi.',
+                'files' => [],
+            ];
+        }
+
+        return ['ok' => true, 'error' => '', 'files' => $saved];
+    }
+
+    private function deleteAttachmentFiles(array $attachments): void
+    {
+        if (empty($attachments)) {
+            return;
+        }
+        $dir = $this->getAttachmentDir();
+        foreach ($attachments as $att) {
+            $stored = basename((string) ($att['stored_name'] ?? ''));
+            if ($stored === '' || $stored === '.' || $stored === '..') {
+                continue;
+            }
+            $path = $dir . $stored;
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
     }
 
     /**
@@ -497,15 +693,16 @@ class Socialization extends BaseController
         $user = $this->getCurrentUser();
 
         return view('socialization/form', [
-            'title'              => 'Buat Form Sosialisasi - EC-EG-001',
-            'mode'               => 'create',
-            'form'               => null,
-            'docTypesSelected'   => [],
-            'affectedSelected'   => [],
-            'user'               => $user,
-            'docTypeOptions'     => self::DOC_TYPE_OPTIONS,
-            'affectedDocOptions' => self::AFFECTED_DOC_OPTIONS,
-            'methodOptions'      => self::METHOD_OPTIONS,
+            'title'               => 'Buat Form Sosialisasi - EC-EG-001',
+            'mode'                => 'create',
+            'form'                => null,
+            'docTypesSelected'    => [],
+            'affectedSelected'    => [],
+            'existingAttachments' => [],
+            'user'                => $user,
+            'docTypeOptions'      => self::DOC_TYPE_OPTIONS,
+            'affectedDocOptions'  => self::AFFECTED_DOC_OPTIONS,
+            'methodOptions'       => self::METHOD_OPTIONS,
         ]);
     }
 
@@ -565,20 +762,34 @@ class Socialization extends BaseController
             $trainerName = $user['name'];
         }
 
+        $socializationNote = trim((string) $this->request->getPost('socialization_note'));
+        $uploadRes         = $this->processUploadedAttachments(0);
+        if (!$uploadRes['ok']) {
+            return redirect()->back()->withInput()
+                ->with('error', $uploadRes['error']);
+        }
+
+        if ($socializationNote === '' && empty($uploadRes['files'])) {
+            return redirect()->back()->withInput()
+                ->with('error', 'Wajib mengisi minimal salah satu materi sosialisasi: Note/Ringkasan Materi atau Upload Dokumen.');
+        }
+
         $data = [
-            'doc_types'             => json_encode(array_values($docTypes)),
-            'document_no'           => $documentNo,
-            'subject'               => $subject,
-            'originator'            => $originator,
-            'effective_date'        => $this->normalizeDate($this->request->getPost('effective_date')),
-            'drf_date'              => $this->normalizeDate($this->request->getPost('drf_date')),
-            'affected_docs'         => json_encode(array_values($affectedDocs)),
-            'method'                => $method !== '' ? $method : 'Direct Training',
-            'method_other'          => $methodOther,
-            'trainer_name'          => $trainerName,
-            'trainer_empid'         => $user['empid'],
-            'socialization_date'    => $this->normalizeDate($this->request->getPost('socialization_date')) ?? date('Y-m-d'),
-            'exec_sec_head_email'   => trim((string) $this->request->getPost('exec_sec_head_email')) ?: null,
+            'doc_types'                 => json_encode(array_values($docTypes)),
+            'document_no'               => $documentNo,
+            'subject'                   => $subject,
+            'originator'                => $originator,
+            'effective_date'            => $this->normalizeDate($this->request->getPost('effective_date')),
+            'drf_date'                  => $this->normalizeDate($this->request->getPost('drf_date')),
+            'affected_docs'             => json_encode(array_values($affectedDocs)),
+            'method'                    => $method !== '' ? $method : 'Direct Training',
+            'method_other'              => $methodOther,
+            'trainer_name'              => $trainerName,
+            'trainer_empid'             => $user['empid'],
+            'socialization_date'        => $this->normalizeDate($this->request->getPost('socialization_date')) ?? date('Y-m-d'),
+            'socialization_note'        => $socializationNote !== '' ? $socializationNote : null,
+            'socialization_attachments' => !empty($uploadRes['files']) ? json_encode($uploadRes['files']) : null,
+            'exec_sec_head_email'       => trim((string) $this->request->getPost('exec_sec_head_email')) ?: null,
             'implementation_record' => trim((string) $this->request->getPost('implementation_record')) ?: null,
             'orig_sec_head_email'   => trim((string) $this->request->getPost('orig_sec_head_email')) ?: null,
             'qa_email'              => trim((string) $this->request->getPost('qa_email')) ?: null,
@@ -652,14 +863,38 @@ class Socialization extends BaseController
 
         $user          = $this->getCurrentUser();
         $recipients    = $this->recipientModel->getByFormId((int) $id);
+        $canManage     = $this->canManageForm($form, $user);
         $visibleTabs   = $this->getVisibleTabs($form, $user);
         $canSubmitExec = $this->canSubmitExecSecHead($form, $user);
         $canSubmitOrig = $this->canSubmitOrigSecHead($form, $user);
         $canSubmitQa   = $this->canSubmitQaQc($form, $user);
         $qaEmpIdsList  = $this->parseEmpIds($form['qa_empids'] ?? null);
 
-        $requestedTab = (string) ($this->request->getGet('tab') ?: 'seg1');
-        $activeTab    = in_array($requestedTab, $visibleTabs, true) ? $requestedTab : 'seg1';
+        $signedCount = 0;
+        foreach ($recipients as $r) {
+            if ((int) $r['is_signed'] === 1) {
+                $signedCount++;
+            }
+        }
+
+        $requestedTab = trim((string) $this->request->getGet('tab'));
+        if ($requestedTab === '') {
+            // Arahkan otomatis ke tab tugas yang menunggu persetujuan user (selain Originator) agar Section Head / QA tidak keliru klik Sign Peserta di Tab 1
+            if (!$canManage) {
+                if ($canSubmitExec && empty($form['exec_confirmed_at']) && $signedCount >= 1) {
+                    $requestedTab = 'seg2';
+                } elseif ($canSubmitOrig && empty($form['confirmed_at']) && !empty($form['impl_submitted_at'])) {
+                    $requestedTab = 'seg3';
+                } elseif ($canSubmitQa && !empty($form['confirmed_at']) && empty($form['return_doc_control_at'])) {
+                    $requestedTab = 'seg4';
+                } else {
+                    $requestedTab = 'seg1';
+                }
+            } else {
+                $requestedTab = 'seg1';
+            }
+        }
+        $activeTab = in_array($requestedTab, $visibleTabs, true) ? $requestedTab : 'seg1';
 
         $currentUserRecipient = null;
         foreach ($recipients as $r) {
@@ -668,6 +903,9 @@ class Socialization extends BaseController
                 break;
             }
         }
+
+        $hasMaterial    = $this->formHasMaterial($form);
+        $materialViewed = !$hasMaterial || $this->hasUserViewedMaterial((int) $id, (string) ($user['empid'] ?? ''));
 
         return view('socialization/detail', [
             'title'                => 'Detail Form Sosialisasi - ' . $form['document_no'],
@@ -681,9 +919,13 @@ class Socialization extends BaseController
             'docTypesSelected'     => $this->decodeJsonArray($form['doc_types'] ?? null),
             'affectedSelected'     => $this->decodeJsonArray($form['affected_docs'] ?? null),
             'implRows'             => $this->decodeImplRows($form),
+            'socializationNote'    => trim((string) ($form['socialization_note'] ?? '')),
+            'attachments'          => $this->decodeAttachments($form['socialization_attachments'] ?? null),
+            'hasMaterial'          => $hasMaterial,
+            'materialViewed'       => $materialViewed,
             'recipients'           => $recipients,
             'user'                 => $user,
-            'canManage'            => $this->canManageForm($form, $user),
+            'canManage'            => $canManage,
             'currentUserRecipient' => $currentUserRecipient,
             'docTypeOptions'       => self::DOC_TYPE_OPTIONS,
             'affectedDocOptions'   => self::AFFECTED_DOC_OPTIONS,
@@ -713,15 +955,16 @@ class Socialization extends BaseController
         }
 
         return view('socialization/form', [
-            'title'              => 'Edit Form Sosialisasi - ' . $form['document_no'],
-            'mode'               => 'edit',
-            'form'               => $form,
-            'docTypesSelected'   => $this->decodeJsonArray($form['doc_types'] ?? null),
-            'affectedSelected'   => $this->decodeJsonArray($form['affected_docs'] ?? null),
-            'user'               => $user,
-            'docTypeOptions'     => self::DOC_TYPE_OPTIONS,
-            'affectedDocOptions' => self::AFFECTED_DOC_OPTIONS,
-            'methodOptions'      => self::METHOD_OPTIONS,
+            'title'               => 'Edit Form Sosialisasi - ' . $form['document_no'],
+            'mode'                => 'edit',
+            'form'                => $form,
+            'docTypesSelected'    => $this->decodeJsonArray($form['doc_types'] ?? null),
+            'affectedSelected'    => $this->decodeJsonArray($form['affected_docs'] ?? null),
+            'existingAttachments' => $this->decodeAttachments($form['socialization_attachments'] ?? null),
+            'user'                => $user,
+            'docTypeOptions'      => self::DOC_TYPE_OPTIONS,
+            'affectedDocOptions'  => self::AFFECTED_DOC_OPTIONS,
+            'methodOptions'       => self::METHOD_OPTIONS,
         ]);
     }
 
@@ -786,25 +1029,49 @@ class Socialization extends BaseController
         $method       = trim((string) $this->request->getPost('method'));
         $methodOther  = $method === 'Other' ? trim((string) $this->request->getPost('method_other')) : null;
 
+        $existingAttachments = $this->decodeAttachments($form['socialization_attachments'] ?? null);
+        $removeIds           = array_map('strval', (array) $this->request->getPost('remove_attachment_ids'));
+        $keptAttachments     = [];
+        $toDeleteAttachments = [];
+        foreach ($existingAttachments as $att) {
+            if (in_array((string) ($att['id'] ?? ''), $removeIds, true)) {
+                $toDeleteAttachments[] = $att;
+            } else {
+                $keptAttachments[] = $att;
+            }
+        }
+
+        $uploadRes = $this->processUploadedAttachments(count($keptAttachments));
+        if (!$uploadRes['ok']) {
+            return redirect()->back()->withInput()
+                ->with('error', $uploadRes['error']);
+        }
+
+        $finalAttachments  = array_values(array_merge($keptAttachments, $uploadRes['files']));
+        $socializationNote = trim((string) $this->request->getPost('socialization_note'));
+
+        if ($this->formHasMaterial($form) && $socializationNote === '' && empty($finalAttachments)) {
+            $this->deleteAttachmentFiles($uploadRes['files']);
+            return redirect()->back()->withInput()
+                ->with('error', 'Form yang sudah memiliki materi sosialisasi tidak boleh dikosongkan seluruhnya. Pertahankan minimal Note atau 1 Dokumen.');
+        }
+
+        $this->deleteAttachmentFiles($toDeleteAttachments);
+
         $this->formModel->update((int) $id, [
-            'doc_types'             => json_encode(array_values($docTypes)),
-            'document_no'           => $documentNo,
-            'subject'               => $subject,
-            'originator'            => $originator,
-            'effective_date'        => $this->normalizeDate($this->request->getPost('effective_date')),
-            'drf_date'              => $this->normalizeDate($this->request->getPost('drf_date')),
-            'affected_docs'         => json_encode(array_values($affectedDocs)),
-            'method'                => $method !== '' ? $method : 'Direct Training',
-            'method_other'          => $methodOther,
-            'trainer_name'          => trim((string) $this->request->getPost('trainer_name')) ?: $form['trainer_name'],
-            'socialization_date'    => $this->normalizeDate($this->request->getPost('socialization_date')),
-            'exec_sec_head_email'   => trim((string) $this->request->getPost('exec_sec_head_email')) ?: null,
-            'implementation_record' => trim((string) $this->request->getPost('implementation_record')) ?: null,
-            'orig_sec_head_email'   => trim((string) $this->request->getPost('orig_sec_head_email')) ?: null,
-            'qa_email'              => trim((string) $this->request->getPost('qa_email')) ?: null,
-            'model_name'            => trim((string) $this->request->getPost('model_name')) ?: null,
-            'lot_number'            => trim((string) $this->request->getPost('lot_number')) ?: null,
-            'remarks'               => trim((string) $this->request->getPost('remarks')) ?: null,
+            'doc_types'                 => json_encode(array_values($docTypes)),
+            'document_no'               => $documentNo,
+            'subject'                   => $subject,
+            'originator'                => $originator,
+            'effective_date'            => $this->normalizeDate($this->request->getPost('effective_date')),
+            'drf_date'                  => $this->normalizeDate($this->request->getPost('drf_date')),
+            'affected_docs'             => json_encode(array_values($affectedDocs)),
+            'method'                    => $method !== '' ? $method : 'Direct Training',
+            'method_other'              => $methodOther,
+            'trainer_name'              => trim((string) $this->request->getPost('trainer_name')) ?: $form['trainer_name'],
+            'socialization_date'        => $this->normalizeDate($this->request->getPost('socialization_date')),
+            'socialization_note'        => $socializationNote !== '' ? $socializationNote : null,
+            'socialization_attachments' => !empty($finalAttachments) ? json_encode($finalAttachments) : null,
         ]);
 
         return redirect()->to(base_url('sosialisasi/detail/' . $id))
@@ -832,6 +1099,7 @@ class Socialization extends BaseController
                 ->with('error', 'Akses ditolak: hanya pembuat form atau Admin yang dapat menghapus.');
         }
 
+        $this->deleteAttachmentFiles($this->decodeAttachments($form['socialization_attachments'] ?? null));
         $this->formModel->delete((int) $id);
 
         return redirect()->to(base_url('sosialisasi'))
@@ -854,6 +1122,11 @@ class Socialization extends BaseController
         }
 
         $user = $this->getCurrentUser();
+        if ($err = $this->validateMaterialAcknowledgment($form, $user)) {
+            return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg1'))
+                ->with('error', $err);
+        }
+
         $wg   = trim((string) $this->request->getPost('wg'));
         if ($wg === '') {
             $wg = $user['deptid'] ?: '-';
@@ -1066,6 +1339,13 @@ class Socialization extends BaseController
         if (!$isOwner && !$this->canManageForm($form, $user)) {
             return redirect()->to(base_url('sosialisasi/detail/' . $formId))
                 ->with('error', 'Akses ditolak untuk memberi stempel peserta ini.');
+        }
+
+        if ($isOwner && !$this->canManageForm($form, $user)) {
+            if ($err = $this->validateMaterialAcknowledgment($form, $user)) {
+                return redirect()->to(base_url('sosialisasi/detail/' . $formId . '?tab=seg1'))
+                    ->with('error', $err);
+            }
         }
 
         $this->recipientModel->update((int) $recipientId, [
@@ -1518,6 +1798,96 @@ class Socialization extends BaseController
 
         return redirect()->to(base_url('sosialisasi/detail/' . $id . '?tab=seg4'))
             ->with('success', 'Tahap 6 (Return to Document Control Section) berhasil divalidasi oleh ' . $user['name'] . ' dan sekarang terkunci.');
+    }
+
+    /**
+     * AJAX: Catat di session bahwa user yang login telah membuka/melihat materi sosialisasi (Note / Dokumen).
+     */
+    public function markMaterialViewed($id)
+    {
+        if ($resp = $this->requireLogin(true)) {
+            return $resp;
+        }
+
+        $form = $this->formModel->find((int) $id);
+        if (!$form) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'ok'      => false,
+                'message' => 'Form Sosialisasi tidak ditemukan.',
+            ]);
+        }
+
+        $user = $this->getCurrentUser();
+        $this->markMaterialViewedInSession((int) $id, (string) ($user['empid'] ?? ''));
+
+        return $this->response->setJSON([
+            'ok'     => true,
+            'viewed' => true,
+        ]);
+    }
+
+    /**
+     * Preview inline (PDF/Gambar) atau Download file dokumen materi sosialisasi + tandai viewed di session.
+     */
+    public function attachment($formId, $attId)
+    {
+        if ($resp = $this->requireLogin()) {
+            return $resp;
+        }
+
+        $form = $this->formModel->find((int) $formId);
+        if (!$form) {
+            return redirect()->to(base_url('sosialisasi'))
+                ->with('error', 'Form Sosialisasi tidak ditemukan.');
+        }
+
+        $attachments = $this->decodeAttachments($form['socialization_attachments'] ?? null);
+        $found       = null;
+        foreach ($attachments as $att) {
+            if ((string) ($att['id'] ?? '') === (string) $attId) {
+                $found = $att;
+                break;
+            }
+        }
+
+        if (!$found) {
+            return redirect()->to(base_url('sosialisasi/detail/' . $formId))
+                ->with('error', 'Dokumen lampiran tidak ditemukan.');
+        }
+
+        $fullPath = $this->getAttachmentDir() . basename((string) $found['stored_name']);
+        if (!is_file($fullPath)) {
+            return redirect()->to(base_url('sosialisasi/detail/' . $formId))
+                ->with('error', 'File dokumen tidak tersedia di server.');
+        }
+
+        $user = $this->getCurrentUser();
+        $this->markMaterialViewedInSession((int) $formId, (string) ($user['empid'] ?? ''));
+
+        $ext           = strtolower((string) ($found['ext'] ?? pathinfo($fullPath, PATHINFO_EXTENSION)));
+        $forceDownload = ($this->request->getGet('download') === '1');
+        $inlineExts    = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+        $origName      = (string) ($found['original_name'] ?: ('document.' . $ext));
+        $safeInlineName = str_replace(['"', "\r", "\n"], '', $origName);
+
+        if (!$forceDownload && in_array($ext, $inlineExts, true)) {
+            $mimeMap = [
+                'pdf'  => 'application/pdf',
+                'jpg'  => 'image/jpeg',
+                'jpeg' => 'image/jpeg',
+                'png'  => 'image/png',
+                'webp' => 'image/webp',
+            ];
+            $contentType = $mimeMap[$ext] ?? ($found['mime'] ?? 'application/octet-stream');
+
+            return $this->response
+                ->setHeader('Content-Type', $contentType)
+                ->setHeader('Content-Disposition', 'inline; filename="' . $safeInlineName . '"')
+                ->setHeader('Cache-Control', 'private, max-age=300')
+                ->setBody((string) file_get_contents($fullPath));
+        }
+
+        return $this->response->download($fullPath, null)->setFileName($origName);
     }
 
     /**
