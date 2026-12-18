@@ -390,6 +390,55 @@
             <span class="small text-muted" id="lh-total-label">Memuat...</span>
           </div>
 
+          <style>
+            #lh-category-tabs .nav-link {
+              color: #495057;
+              background-color: #f8f9fa;
+              border-color: #dee2e6 #dee2e6 transparent;
+              font-size: 0.82rem;
+              transition: background-color 0.15s ease;
+            }
+            #lh-category-tabs .nav-link:hover {
+              background-color: #eef2f7;
+              color: #0d6efd;
+            }
+            #lh-category-tabs .nav-link.active {
+              color: #0d6efd;
+              background-color: #ffffff;
+              border-top: 2px solid #0d6efd;
+              border-left-color: #dee2e6;
+              border-right-color: #dee2e6;
+              border-bottom-color: #ffffff;
+            }
+          </style>
+
+          <ul class="nav nav-tabs nav-fill mb-2" id="lh-category-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+              <button type="button" class="nav-link fw-semibold lh-tab-btn active" data-lh-tab="active" role="tab" aria-selected="true">
+                <i class="fas fa-calendar-check text-success me-1"></i>Sedang Berlangsung
+                <span class="badge rounded-pill bg-secondary bg-opacity-50 ms-1" id="lh-tab-count-active">0</span>
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button type="button" class="nav-link fw-semibold lh-tab-btn" data-lh-tab="upcoming" role="tab" aria-selected="false">
+                <i class="fas fa-clock text-info me-1"></i>Akan Datang
+                <span class="badge rounded-pill bg-secondary bg-opacity-50 ms-1" id="lh-tab-count-upcoming">0</span>
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button type="button" class="nav-link fw-semibold lh-tab-btn" data-lh-tab="past" role="tab" aria-selected="false">
+                <i class="fas fa-history text-secondary me-1"></i>Selesai
+                <span class="badge rounded-pill bg-secondary bg-opacity-50 ms-1" id="lh-tab-count-past">0</span>
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button type="button" class="nav-link fw-semibold lh-tab-btn" data-lh-tab="all" role="tab" aria-selected="false">
+                <i class="fas fa-list text-dark me-1"></i>Semua
+                <span class="badge rounded-pill bg-secondary bg-opacity-50 ms-1" id="lh-tab-count-all">0</span>
+              </button>
+            </li>
+          </ul>
+
           <div class="table-responsive">
             <table class="table table-sm table-bordered table-hover align-middle mb-0" style="width: 100% !important; table-layout: auto;">
               <thead class="table-light text-center small">
@@ -1474,6 +1523,9 @@ $(document).on('change', '#is-libur', function() {
 (function() {
     var lhSchedulesCache = [];
     var lhIsAdmin = <?= $isAdmin ? 'true' : 'false' ?>;
+    var lhActiveTab = 'active';
+    var lhTodayOp = '';
+    var LH_DEFAULT_BTN_TITLE = 'Atur jadwal Libur Panjang (otomatis mengisi Mesin Libur pada semua Startup)';
 
     function escHtml(str) {
         return String(str === null || str === undefined ? '' : str)
@@ -1547,27 +1599,155 @@ $(document).on('change', '#is-libur', function() {
         $note.html(html);
     }
 
-    function renderLhTable(schedules) {
+    function groupAndSortSchedules(schedules) {
+        var groups = {
+            active: [],
+            upcoming: [],
+            past: [],
+            all: []
+        };
+
+        (Array.isArray(schedules) ? schedules : []).forEach(function(item) {
+            var st = (item && item.state) ? String(item.state) : 'past';
+            if (st !== 'active' && st !== 'upcoming' && st !== 'past') {
+                st = 'past';
+            }
+            groups[st].push(item);
+        });
+
+        var cmpAsc = function(a, b) {
+            var sa = String(a.start_date || ''), sb = String(b.start_date || '');
+            if (sa !== sb) return sa.localeCompare(sb);
+            var ea = String(a.end_date || ''), eb = String(b.end_date || '');
+            if (ea !== eb) return ea.localeCompare(eb);
+            return Number(a.id || 0) - Number(b.id || 0);
+        };
+
+        var cmpPastDesc = function(a, b) {
+            var ea = String(a.end_date || ''), eb = String(b.end_date || '');
+            if (ea !== eb) return eb.localeCompare(ea);
+            var sa = String(a.start_date || ''), sb = String(b.start_date || '');
+            if (sa !== sb) return sb.localeCompare(sa);
+            return Number(b.id || 0) - Number(a.id || 0);
+        };
+
+        groups.active.sort(cmpAsc);
+        groups.upcoming.sort(cmpAsc);
+        groups.past.sort(cmpPastDesc);
+        groups.all = groups.active.concat(groups.upcoming, groups.past);
+
+        return groups;
+    }
+
+    function pickDefaultLhTab(groups) {
+        if (groups.active.length > 0) return 'active';
+        if (groups.upcoming.length > 0) return 'upcoming';
+        if (groups.past.length > 0) return 'past';
+        return 'active';
+    }
+
+    function determineStateForRange(startDate, endDate, todayOp) {
+        if (!todayOp || !startDate || !endDate) return null;
+        if (endDate < todayOp) return 'past';
+        if (startDate <= todayOp && endDate >= todayOp) return 'active';
+        return 'upcoming';
+    }
+
+    function updateLhButtonBadge(groups) {
+        var $btnCount = $('#lh-btn-count');
+        var $btn = $('#btn-libur-panjang');
+        if (!$btnCount.length) return;
+
+        var activeCount = groups.active.length;
+        var upcomingCount = groups.upcoming.length;
+
+        $btnCount.removeClass('d-none bg-primary bg-success bg-info text-dark text-white bg-secondary');
+
+        if (activeCount > 0) {
+            $btnCount.text(activeCount).addClass('bg-success text-white');
+            if ($btn.length) {
+                $btn.attr('title', activeCount + ' jadwal Libur Panjang sedang berlangsung');
+            }
+        } else if (upcomingCount > 0) {
+            $btnCount.text(upcomingCount).addClass('bg-info text-dark');
+            if ($btn.length) {
+                $btn.attr('title', upcomingCount + ' jadwal Libur Panjang akan datang');
+            }
+        } else {
+            $btnCount.text('0').addClass('bg-primary d-none');
+            if ($btn.length) {
+                $btn.attr('title', LH_DEFAULT_BTN_TITLE);
+            }
+        }
+    }
+
+    function updateLhTabHeaders(groups) {
+        var tabMeta = [
+            { id: '#lh-tab-count-active', count: groups.active.length, activeCls: 'bg-success text-white' },
+            { id: '#lh-tab-count-upcoming', count: groups.upcoming.length, activeCls: 'bg-info text-dark' },
+            { id: '#lh-tab-count-past', count: groups.past.length, activeCls: 'bg-secondary text-white' },
+            { id: '#lh-tab-count-all', count: groups.all.length, activeCls: 'bg-primary text-white' }
+        ];
+
+        tabMeta.forEach(function(m) {
+            var $el = $(m.id);
+            if (!$el.length) return;
+            $el.text(m.count)
+               .removeClass('bg-success bg-info bg-secondary bg-primary bg-opacity-50 text-dark text-white');
+            if (m.count > 0) {
+                $el.addClass(m.activeCls);
+            } else {
+                $el.addClass('bg-secondary bg-opacity-50 text-white');
+            }
+        });
+
+        $('.lh-tab-btn').each(function() {
+            var tabKey = $(this).data('lh-tab');
+            var isAct = (tabKey === lhActiveTab);
+            $(this).toggleClass('active', isAct).attr('aria-selected', isAct ? 'true' : 'false');
+        });
+    }
+
+    function renderLhTable(schedules, options) {
         lhSchedulesCache = Array.isArray(schedules) ? schedules : [];
         var $tbody = $('#lh-table-body');
-        $('#lh-total-label').text(lhSchedulesCache.length + ' Jadwal Tersimpan');
+        var groups = groupAndSortSchedules(lhSchedulesCache);
 
-        if (lhSchedulesCache.length > 0) {
-            $('#lh-btn-count').text(lhSchedulesCache.length).removeClass('d-none');
-        } else {
-            $('#lh-btn-count').text('0').addClass('d-none');
+        $('#lh-total-label').text(lhSchedulesCache.length + ' Jadwal Tersimpan');
+        updateLhButtonBadge(groups);
+
+        if (options && options.forceTab && groups[options.forceTab]) {
+            lhActiveTab = options.forceTab;
+        } else if (options && options.autoSelectTab) {
+            lhActiveTab = pickDefaultLhTab(groups);
+        } else if (!groups[lhActiveTab]) {
+            lhActiveTab = 'active';
         }
+
+        updateLhTabHeaders(groups);
 
         if (lhSchedulesCache.length === 0) {
             $tbody.html('<tr><td colspan="5" class="text-center text-muted py-3">Belum ada jadwal Libur Panjang yang diatur.</td></tr>');
             return;
         }
 
+        var displayRows = groups[lhActiveTab] || [];
+        if (displayRows.length === 0) {
+            var emptyMessages = {
+                active: 'Tidak ada jadwal Libur Panjang yang sedang berlangsung saat ini.',
+                upcoming: 'Belum ada jadwal Libur Panjang yang akan datang.',
+                past: 'Belum ada riwayat jadwal Libur Panjang yang selesai.',
+                all: 'Belum ada jadwal Libur Panjang yang diatur.'
+            };
+            $tbody.html('<tr><td colspan="5" class="text-center text-muted py-3">' + escHtml(emptyMessages[lhActiveTab] || 'Tidak ada data.') + '</td></tr>');
+            return;
+        }
+
         var rowsHtml = '';
-        lhSchedulesCache.forEach(function(row, idx) {
+        displayRows.forEach(function(row, idx) {
             var stateBadge = '';
             if (row.state === 'active') {
-                stateBadge = '<span class="badge bg-primary ms-1">Sedang Berjalan</span>';
+                stateBadge = '<span class="badge bg-success ms-1">Sedang Berlangsung</span>';
             } else if (row.state === 'upcoming') {
                 stateBadge = '<span class="badge bg-info text-dark ms-1">Akan Datang</span>';
             } else {
@@ -1576,7 +1756,7 @@ $(document).on('change', '#is-libur', function() {
 
             var appCount = parseInt(row.approved_count || 0, 10);
             var appBadge = appCount > 0
-                ? '<div class="mt-1"><span class="badge bg-success-subtle text-success border border-success-subtle">'
+                ? '<div class="mt-1"><span class="badge bg-light text-success border border-success">'
                     + '<i class="fas fa-lock me-1"></i>' + appCount + ' data sudah di-Approve</span></div>'
                 : '';
 
@@ -1615,13 +1795,14 @@ $(document).on('change', '#is-libur', function() {
         return {};
     }
 
-    function loadLongHolidays() {
+    function loadLongHolidays(autoSelectTab) {
         $.getJSON("<?= base_url('long-holiday/list') ?>")
             .done(function(res) {
                 if (res && res.status === 'success') {
                     lhIsAdmin = !!res.is_admin;
+                    lhTodayOp = res.today_op || '';
                     renderStatusNote(res.summary);
-                    renderLhTable(res.schedules);
+                    renderLhTable(res.schedules, { autoSelectTab: !!autoSelectTab });
                 }
             })
             .fail(function() {
@@ -1629,9 +1810,16 @@ $(document).on('change', '#is-libur', function() {
             });
     }
 
+    $(document).on('click', '.lh-tab-btn', function() {
+        var selected = $(this).data('lh-tab');
+        if (!selected || selected === lhActiveTab) return;
+        lhActiveTab = selected;
+        renderLhTable(lhSchedulesCache);
+    });
+
     $('#modalLiburPanjang').on('show.bs.modal', function() {
         hideLhAlert();
-        loadLongHolidays();
+        loadLongHolidays(true);
     });
 
     $('#lh-btn-cancel-edit').on('click', function() {
@@ -1676,10 +1864,12 @@ $(document).on('change', '#is-libur', function() {
         $.post("<?= base_url('long-holiday/save') ?>", payload, function(res) {
             if (res && res.status === 'success') {
                 lhIsAdmin = !!res.is_admin;
+                lhTodayOp = res.today_op || lhTodayOp;
                 showLhAlert('success', res.message || 'Jadwal Libur Panjang berhasil disimpan.');
                 resetLhForm();
                 renderStatusNote(res.summary);
-                renderLhTable(res.schedules);
+                var targetTab = determineStateForRange(startDate, endDate, lhTodayOp);
+                renderLhTable(res.schedules, targetTab ? { forceTab: targetTab } : { autoSelectTab: true });
             } else {
                 showLhAlert('danger', (res && res.message) ? res.message : 'Gagal menyimpan jadwal.');
             }
@@ -1730,6 +1920,7 @@ $(document).on('change', '#is-libur', function() {
         $.post("<?= base_url('long-holiday/delete/') ?>" + id, getCsrfData(), function(res) {
             if (res && res.status === 'success') {
                 lhIsAdmin = !!res.is_admin;
+                lhTodayOp = res.today_op || lhTodayOp;
                 showLhAlert('success', res.message || 'Jadwal Libur Panjang berhasil dihapus.');
                 if (parseInt($('#lh-id').val(), 10) === id) {
                     resetLhForm();
@@ -1747,7 +1938,7 @@ $(document).on('change', '#is-libur', function() {
 
     $(document).ready(function() {
         $('#modalLiburPanjang').appendTo('body');
-        loadLongHolidays();
+        loadLongHolidays(true);
     });
 })();
 <?php endif; ?>
